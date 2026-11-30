@@ -2092,7 +2092,57 @@
     detail(t.title, [["Project", esc(projLabel(t.project_id))], ["Assigned to", esc(staffName(t.assignee_id))], ["Due", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
   }
 
-  function newTask(u) { taskForm(u); }
+  // Common tasks to pick from (anyone can still type their own)
+  const TASK_PRESETS = ["Site survey and measurement", "Prepare shop drawings", "Check and approve shop drawings", "Prepare BOQ / cost estimate", "Material submittal", "Order materials", "Check material delivery", "Setting out", "Formwork and rebar check before concrete", "Concrete pouring", "Brick / block work", "Plastering", "Ceiling works", "Floor tiling", "Painting", "Waterproofing", "Electrical rough-in", "Electrical cable pulling", "Lighting and power fit-out", "Plumbing rough-in", "Drainage works", "Air-conditioning installation", "Fire alarm / fire fighting installation", "ELV: CCTV, data and access control", "Testing and commissioning", "Inspection with client / consultant", "Snag list check and fix", "As-built drawings", "Handover documents", "Weekly progress report", "Site safety check", "Site cleaning"];
+  function taskPresetList() {
+    const u = me(), used = db.tasks.filter((t) => u && inScope(u, t.project_id)).map((t) => String(t.title || "").trim()).filter(Boolean);
+    return [...new Set(TASK_PRESETS.concat(used))];
+  }
+  // New tasks: several tasks at once, each with its own person (from the project team), due date and priority.
+  // Saving creates one task each; every person gets the alert for their task automatically.
+  function newTask(u) {
+    const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
+      <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
+      <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
+    const extra = `<datalist id="task-presets">${taskPresetList().map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+      <div class="mt-head" aria-hidden="true"><span>Task</span><span>Assign to</span><span>Due</span><span>Priority</span><span></span></div>
+      <div class="mt-rows">${rowHtml()}</div>
+      <div class="mt-tools"><button type="button" class="btn small" id="mt-add">+ Add task</button><button type="button" class="btn small" id="mt-pick">Pick from list</button></div>
+      <div class="mt-picks" hidden></div>
+      <p class="muted small">Each person gets an alert for their task as soon as you save.</p>`;
+    formModal("New tasks", [
+      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project }
+    ], async (v) => {
+      const m = document.getElementById("mform"), team = projectPeople(v.project_id).map((x) => x.id);
+      const rows = [...m.querySelectorAll(".mt-row")].map((r) => ({ title: r.querySelector(".mt-title").value.trim(), assignee_id: r.querySelector(".mt-who").value, due_date: r.querySelector(".mt-due").value, priority: r.querySelector(".mt-pri").value })).filter((r) => r.title);
+      if (!rows.length) throw new Error("Add at least one task.");
+      if (rows.some((r) => !r.assignee_id || !team.includes(r.assignee_id))) throw new Error("Choose someone on this project's team for every task.");
+      if (rows.some((r) => !r.due_date)) throw new Error("Set a due date for every task.");
+      for (const r of rows) await save("tasks", Object.assign({ project_id: v.project_id, status: "To do", created_by: u.id }, r), "New task: " + r.title);
+      toast(rows.length === 1 ? "1 task assigned" : rows.length + " tasks assigned");
+    }, "Save and assign", { extraHtml: extra, onReady: (m) => {
+      m.querySelector(".modal").classList.add("wide");
+      const ps = m.querySelector('select[name="project_id"]'), box = m.querySelector(".mt-rows"), picks = m.querySelector(".mt-picks");
+      const fillWho = (sel) => { const cur = sel.value, team = projectPeople(ps.value);
+        sel.innerHTML = '<option value="">Choose…</option>' + team.map((x) => `<option value="${esc(x.id)}"${x.id === cur ? " selected" : ""}>${esc(x.name + " · " + x.title)}</option>`).join("");
+        if (typeof translateNow === "function") translateNow(sel); };
+      const addRow = (title) => { box.insertAdjacentHTML("beforeend", rowHtml()); const r = box.lastElementChild; fillWho(r.querySelector(".mt-who")); if (title) r.querySelector(".mt-title").value = title; if (typeof translateNow === "function") translateNow(r); return r; };
+      box.querySelectorAll(".mt-who").forEach(fillWho);
+      ps.addEventListener("change", () => box.querySelectorAll(".mt-who").forEach(fillWho));
+      box.addEventListener("click", (e) => { const b = e.target.closest(".mt-rm"); if (!b) return; e.preventDefault(); b.closest(".mt-row").remove(); if (!box.children.length) addRow(); });
+      m.querySelector("#mt-add").addEventListener("click", (e) => { e.preventDefault(); addRow().querySelector(".mt-title").focus(); });
+      m.querySelector("#mt-pick").addEventListener("click", (e) => { e.preventDefault();
+        if (!picks.hidden) { picks.hidden = true; return; }
+        picks.innerHTML = `<input type="search" class="mt-q" placeholder="Search tasks" aria-label="Search tasks"><div class="mt-plist">${taskPresetList().map((t) => `<label class="chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join("")}</div><button type="button" class="btn small primary" id="mt-addp">Add ticked tasks</button>`;
+        picks.hidden = false; if (typeof translateNow === "function") translateNow(picks);
+        picks.querySelector(".mt-q").addEventListener("input", (ev) => { const q = ev.target.value.toLowerCase(); picks.querySelectorAll(".mt-plist label").forEach((l) => { l.hidden = q && !l.textContent.toLowerCase().includes(q); }); });
+        picks.querySelector("#mt-addp").addEventListener("click", (ev) => { ev.preventDefault();
+          const ticked = [...picks.querySelectorAll(".mt-plist input:checked")].map((c) => c.value); if (!ticked.length) { toast("Tick one or more tasks first", true); return; }
+          [...box.querySelectorAll(".mt-row")].filter((r) => !r.querySelector(".mt-title").value.trim()).forEach((r) => r.remove());
+          ticked.forEach((t) => addRow(t)); picks.hidden = true; });
+      });
+    } });
+  }
 
   SCREENS.projects = (u) => {
     if (state.pid) { const pp = byId("projects", state.pid); if (pp && inScope(u, pp.id)) return projectPage(u, pp); }
@@ -3942,9 +3992,24 @@
   const ocNode = (s, cls) => `<button type="button" class="ocn${cls ? " " + cls : ""}" data-act="${act(() => openPerson(s))}">${avatar(s, "ocp")}<b>${esc(s.name)}</b><i>${esc(s.title)}</i></button>`;
   // o = { levels: [[staff], [staff]] (top of the chart), branches: [{ label, rows: [[staff]], empty }] }
   function orgChartHtml(o) {
-    const lv = (o.levels || []).filter((l) => l && l.length);
+    const lv = (o.levels || []).filter((l) => l && l.length), land = o.grid === "land";
+    if (land) return `<div class="oc-land" style="--occols:${Math.max(1, o.branches.length)}">${orgChartHtml(Object.assign({}, o, { grid: "landr" }))}</div>`;
     return `<div class="oc">${lv.map((l, i) => `${i ? '<div class="oc-v"></div>' : ""}${l.label ? `<span class="oc-l top">${esc(l.label)}</span>` : ""}<div class="oc-top">${l.map((s) => ocNode(s, i ? "" : "lead")).join("")}</div>`).join("")}
-      ${o.branches.length ? `<div class="oc-v"></div><div class="oc-br${o.grid ? " " + o.grid : ""}${o.branches.length <= 2 ? " few" : ""}"${o.grid ? "" : ` style="--occols:${o.branches.length}"`}>${o.branches.map((b, i, all) => `<section class="oc-d ${b.cls || ((i === 0 ? "rs " : "") + (i === all.length - 1 ? "re" : ""))}">${/trunk/.test(b.cls || "") ? '<i class="oc-trunk"></i>' : ""}<span class="oc-l">${esc(b.label)}</span>${b.rows.length ? b.rows.map((r) => `<div class="oc-r">${r.map((s) => ocNode(s)).join("")}</div>`).join("") : `<p class="muted small oc-none">${esc(b.empty || "Not assigned yet")}</p>`}</section>`).join("")}</div>` : ""}</div>`;
+      ${o.branches.length ? `<div class="oc-v"></div><div class="oc-br${o.grid ? " " + o.grid : ""}${o.branches.length <= 2 ? " few" : ""}"${o.grid && o.grid !== "landr" ? "" : ` style="--occols:${o.branches.length}"`}>${o.branches.map((b, i, all) => `<section class="oc-d ${b.cls || ((i === 0 ? "rs " : "") + (i === all.length - 1 ? "re" : ""))}">${/trunk/.test(b.cls || "") ? '<i class="oc-trunk"></i>' : ""}<span class="oc-l">${esc(b.label)}</span>${b.rows.length ? b.rows.map((r) => `<div class="oc-r">${r.map((s) => ocNode(s)).join("")}</div>`).join("") : `<p class="muted small oc-none">${esc(b.empty || "Not assigned yet")}</p>`}</section>`).join("")}</div>` : ""}</div>`;
+  }
+  // A landscape project chart wider than the screen is shrunk to fit (like a landscape photo on a phone), never wrapped
+  function fitOrgCharts() {
+    document.querySelectorAll(".oc-land").forEach((w) => {
+      if (w.closest(".oc-print")) return;
+      const oc = w.firstElementChild; if (!oc) return;
+      oc.style.zoom = ""; const need = oc.scrollWidth, have = w.clientWidth;
+      if (need > have + 2 && have > 0) oc.style.zoom = String(Math.max(0.42, have / need));
+    });
+  }
+  if (typeof MutationObserver !== "undefined") {
+    let fitQ = 0; const q = () => { if (!fitQ) fitQ = requestAnimationFrame(() => { fitQ = 0; fitOrgCharts(); }); };
+    new MutationObserver((ms) => { if (ms.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches(".oc-land") || n.querySelector(".oc-land"))))) q(); }).observe(document.documentElement, { childList: true, subtree: true });
+    window.addEventListener("resize", q);
   }
   function companyOrg(filter) {
     const list = staffNow().filter(filter || (() => true));
@@ -3968,7 +4033,8 @@
       { label: "Architect", rows: orgRows(mem("DESIGN"), "DESIGN"), empty: "No designer assigned yet" }
     ];
     branches.push({ label: "Engineering & Technical", rows: orgRows(mem("ENG"), "ENG"), empty: "Not assigned" });
-    return { levels: [md ? [md] : [], pm ? Object.assign([pm], { label: "Project Manager" }) : []], branches };
+    // Only the teams this project really has; always laid out side by side (landscape)
+    return { levels: [md ? [md] : [], pm ? Object.assign([pm], { label: "Project Manager" }) : []], branches: branches.filter((b) => b.rows.length), grid: "land" };
   }
   async function orgChartPdf(p, lang) {
     const km = lang === "km", data = projectOrgData(p), host = document.createElement("div");

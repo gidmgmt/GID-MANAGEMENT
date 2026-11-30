@@ -1750,3 +1750,37 @@ small.nx { color: var(--ink-2); }
 .only-phone { display: none; }
 @media (max-width: 640px) { .only-phone { display: block; } }
 .admin-card .chk, .admin-card .gate-chk { color: #cfe3d4 !important; }
+
+/* v28: project org chart always landscape (teams side by side); scrolls sideways on a narrow screen */
+.oc-land { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+.oc-land > .oc { width: calc(var(--occols, 3) * 230px + 40px); min-width: 100%; margin: 0 auto; --ocgap: 18px; }
+.oc-land > .oc.oc { box-sizing: border-box; }
+html .oc-land .oc-br.landr { grid-template-columns: repeat(var(--occols, 3), minmax(190px, 1fr)) !important; gap: 30px var(--ocgap); max-width: none; }
+html .oc-land .oc-br.landr.few { max-width: calc(var(--occols, 1) * 320px); }
+html .oc-land .oc-br.landr .oc-d::before { display: block; }
+.oc-print .oc-land { overflow: visible; }
+/* the same landscape look on every screen size (the phone and tablet stacking rules do not apply here) */
+html .oc-land .oc-br.landr { row-gap: 26px; }
+html .oc-land .oc-d { margin-top: 30px; padding-top: 26px; border-top: 0 !important; grid-column: auto; }
+html .oc-land .oc .oc-d::before { top: -30px; display: block !important; }
+html .oc-land .oc-d::after { top: -30px; height: 18px; display: block; }
+
+/* v28: New tasks panel (several tasks at once) */
+.mt-head, .mt-row { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.8fr) 150px 110px 40px; gap: 8px; align-items: center; }
+.mt-head { font-size: 12px; font-weight: 700; color: #5c6b60; margin: 10px 0 4px; }
+.mt-rows { display: grid; gap: 8px; }
+.mt-row input, .mt-row select { width: 100%; min-width: 0; }
+.mt-row .mt-rm { min-height: 40px; padding: 0; font-size: 18px; }
+.mt-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.mt-picks { border: 1px solid rgba(31, 77, 43, .14); border-radius: 14px; padding: 10px; margin: 6px 0; display: grid; gap: 8px; }
+.mt-plist { max-height: 260px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 10px; }
+.mt-plist label[hidden] { display: none; }
+html[data-theme="dark"] .mt-head { color: #a9bbad; }
+html[data-theme="dark"] .mt-picks { border-color: rgba(255, 255, 255, .1); }
+@media (max-width: 640px) {
+  .mt-head { display: none; }
+  .mt-row { grid-template-columns: 1fr 1fr; padding: 10px; border: 1px solid rgba(31, 77, 43, .14); border-radius: 14px; }
+  .mt-row .mt-title, .mt-row .mt-who { grid-column: 1 / -1; }
+  .mt-row .mt-rm { grid-column: 1 / -1; }
+  html[data-theme="dark"] .mt-row { border-color: rgba(255, 255, 255, .1); }
+}
