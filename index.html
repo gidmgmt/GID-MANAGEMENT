@@ -133,6 +133,78 @@
     function pwIn(id, ac, what) { return '<span class="gate-in"><input id="' + id + '" type="password" autocomplete="' + ac + '" required>' + eyeBtn(id, what) + '</span>'; }
     var OFF = '<div class="gate-off"><p>Sign in needs the shared database. Use the demo passkey.</p><button type="button" class="btn gate-go" data-goto="pk">Use the demo passkey</button></div>';
 
+    // v27: after any account sign-in (staff or administrator)
+    function signedIn(r, rem, admin) {
+      keep(SESSION_KEY, r.token, rem); drop(PASS_KEY); drop(PASS_DAY); keep("gid-gate-tab", "in", true);
+      keep(SESSION_DAY, workDay(), rem); if (r.expires_at) keep(SESSION_EXP, String(r.expires_at), rem); else drop(SESSION_EXP);
+      window.GID_AUTH = { mode: "account", token: r.token, staff_id: r.staff_id, name: r.name, must_change_password: !!r.must_change_password, expires_at: r.expires_at, verified: true, remember: rem, admin: !!admin };
+      if (admin) { try { history.replaceState(null, "", location.pathname + "#admin"); } catch (e) { location.hash = "#admin"; } }
+      document.getElementById("app").innerHTML = '<div class="setup card"><p>Loading…</p></div>'; openGate();
+    }
+    // v27: Forgot password: the System Admin receives a temporary password and gives it in person
+    function showForgot(login) {
+      var app = document.getElementById("app");
+      app.innerHTML = '<main class="gate"><div class="gate-card" id="gcard"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior">' +
+        '<h1>Forgot password</h1><p class="gate-sub">Enter the phone number or email you sign in with. The System Admin receives a temporary password, checks that it is really you, and gives it to you in person.</p>' +
+        '<form id="gfg" novalidate>' + field("Phone number or email", '<input id="fl" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>') +
+        '<div class="gate-err" id="ferr" role="alert"></div><button class="btn primary gate-go" type="submit">Send request</button>' +
+        '<p class="gate-note"><button type="button" class="gate-link" id="fback">Back to sign in</button></p></form></div></main>';
+      var f = document.getElementById("gfg"), fl = document.getElementById("fl"), ferr = document.getElementById("ferr");
+      fl.value = login || ""; document.getElementById("fback").onclick = function () { showGate(); };
+      f.onsubmit = function (e) {
+        e.preventDefault(); var v = fl.value.trim();
+        if (!v) { say2(ferr, "Enter your phone number or email."); return; }
+        var b = f.querySelector(".gate-go"); b.disabled = true; b.textContent = "Sending…";
+        callRpc("gid_forgot_password", { p_login: v }).then(function (r) {
+          b.disabled = false; b.textContent = "Send request";
+          if (r && r.error === "invalid_login") { say2(ferr, "Enter a phone number like 012 345 678 or an email address."); return; }
+          f.innerHTML = '<p class="gate-ok" role="status">Request sent. The System Admin will check that it is you and give you a temporary password. Until then your current password still works.</p>' +
+            '<button type="button" class="btn primary gate-go" id="fdone">Back to sign in</button>';
+          if (typeof window.translateNow === "function") window.translateNow(f);
+          document.getElementById("fdone").onclick = function () { showGate(); };
+        }, function () { b.disabled = false; b.textContent = "Send request"; say2(ferr, NET_MSG); });
+      };
+      if (typeof window.translateNow === "function") window.translateNow(app);
+    }
+    function say2(el, text) { el.textContent = text; if (typeof window.translateNow === "function") window.translateNow(el); }
+    // v27: separate, professional sign-in for the System Admin and backup admin
+    function showAdminGate(msg) {
+      var app = document.getElementById("app");
+      app.innerHTML = '<main class="gate admin-gate"><div class="gate-card admin-card" id="gcard">' +
+        '<div class="admin-shield" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 12l2.4 2.4L15.8 9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>' +
+        '<h1>Administrator sign-in</h1><p class="gate-sub">GID Management System · restricted access. Every administrator sign-in is recorded.</p>' +
+        '<p class="gate-err info gate-msg" id="amsg" role="status"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</p>' +
+        '<form id="gad" autocomplete="on" novalidate>' +
+        field("Administrator phone or email", '<input id="al" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>') +
+        field("Password", pwIn("ap", "current-password", "password")) +
+        '<label class="chk gate-chk"><input type="checkbox" id="arem"> Remember this device</label>' +
+        '<div class="gate-err" id="aerr" role="alert"></div>' +
+        '<button class="btn primary gate-go" type="submit">Sign in as administrator</button>' +
+        '<p class="gate-note">Not an administrator? <button type="button" class="gate-link" id="aback">Staff sign-in</button></p></form></div></main>';
+      var card = document.getElementById("gcard"), f = document.getElementById("gad"), aerr = document.getElementById("aerr");
+      card.addEventListener("click", function (e) { var eye = e.target.closest("[data-eye]"); if (eye) { var inp = document.getElementById(eye.dataset.eye), show = inp.type === "password"; inp.type = show ? "text" : "password"; eye.textContent = show ? "Hide" : "Show"; } });
+      document.getElementById("aback").onclick = function () { try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ } showGate(); };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        var login = document.getElementById("al").value.trim(), pw = document.getElementById("ap").value, rem = document.getElementById("arem").checked;
+        if (!login || !pw) { say2(aerr, "Enter your phone number or email and your password."); return; }
+        var b = f.querySelector(".gate-go"); b.disabled = true; b.textContent = "Checking…"; say2(aerr, "");
+        callRpc("gid_admin_sign_in", { p_login: login, p_password: pw, p_device: store("gid-device-id") || "" }).then(function (r) {
+          b.disabled = false; b.textContent = "Sign in as administrator";
+          if (r && r.ok && r.token) return signedIn(r, rem, true);
+          var c = (r && r.error) || "";
+          var text = c === "not_admin" ? "This account is not a System Admin. Use the staff sign-in."
+            : c === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes."
+            : c === "pending" ? "Your account is waiting for approval by HR or the System Admin."
+            : c === "rejected" || c === "disabled" ? "This account cannot sign in. Ask HR."
+            : c === "invalid_login" ? "Enter a phone number like 012 345 678 or an email address."
+            : c === "wrong" ? "Wrong phone/email or password." : SERVER_MSG;
+          if (c === "wrong") { document.getElementById("ap").value = ""; card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); }
+          say2(aerr, text);
+        }, function () { b.disabled = false; b.textContent = "Sign in as administrator"; say2(aerr, NET_MSG); });
+      };
+      if (typeof window.translateNow === "function") window.translateNow(app);
+    }
     function showGate(msg) {
       var app = document.getElementById("app");
       var tab = SHARED ? "in" : "pk";
@@ -151,7 +223,7 @@
           '<label class="chk gate-chk"><input type="checkbox" id="lrem" checked> Remember this device</label>' +
           '<div class="gate-err" id="lerr" role="alert"></div>' +
           '<button class="btn primary gate-go" type="submit">Sign in</button>' +
-          '<p class="gate-note">New here? Choose Create account. Forgot your password? Ask HR.</p></form>' : OFF) + '</div>' +
+          '<p class="gate-note">New here? Choose Create account. <button type="button" class="gate-link" id="lforgot">Forgot password?</button></p></form>' : OFF) + '</div>' +
         // Create account
         '<div class="gate-pane" id="p-up" role="tabpanel" aria-labelledby="t-up">' + (SHARED ? '<form id="gup" autocomplete="on" novalidate>' +
           field("Full name", '<input id="un" type="text" autocomplete="name" required>') +
@@ -170,6 +242,7 @@
           '<p class="gate-err" id="pkerr" role="alert"></p>' +
           '<button class="btn primary gate-go" type="submit">Unlock</button>' +
           '<p class="gate-note">Demo with sample data only. Ask the system admin for the passkey.</p></form></div>' +
+        (SHARED ? '<p class="gate-admin-link"><button type="button" class="gate-link" id="gadmin">System Admin sign-in</button></p>' : '') +
         '</div></main>';
       var card = document.getElementById("gcard");
       function shake() { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); }
@@ -211,12 +284,7 @@
           busy(fin, true, "Signing in…"); say(lerr, "");
           callRpc("gid_sign_in", { p_login: login, p_password: pw, p_device: store("gid-device-id") || "" }).then(function (r) {
             busy(fin, false);
-            if (r && r.ok && r.token) {
-              keep(SESSION_KEY, r.token, rem); drop(PASS_KEY); drop(PASS_DAY); keep("gid-gate-tab", "in", true);
-              keep(SESSION_DAY, workDay(), rem); if (r.expires_at) keep(SESSION_EXP, String(r.expires_at), rem); else drop(SESSION_EXP);
-              window.GID_AUTH = { mode: "account", token: r.token, staff_id: r.staff_id, name: r.name, must_change_password: !!r.must_change_password, expires_at: r.expires_at, verified: true, remember: rem };
-              app.innerHTML = '<div class="setup card"><p>Loading…</p></div>'; openGate(); return;
-            }
+            if (r && r.ok && r.token) return signedIn(r, rem, false);
             var c = (r && r.error) || "";
             var text = c === "pending" ? "Your account is waiting for approval by HR or the System Admin."
               : c === "rejected" || c === "disabled" ? "This account cannot sign in. Ask HR."
@@ -227,6 +295,8 @@
             say(lerr, text);
           }, function (err) { busy(fin, false); failed(lerr, fin, err); });
         };
+        document.getElementById("lforgot").onclick = function () { showForgot(document.getElementById("li").value.trim()); };
+        document.getElementById("gadmin").onclick = function () { showAdminGate(); };
         var fup = document.getElementById("gup"), uerr = document.getElementById("uerr");
         // A message under one box (and the cursor put there)
         function fieldErr(id, text) {
@@ -293,6 +363,7 @@
     else if (SHARED && store(SESSION_KEY)) { window.GID_AUTH = { mode: "account", token: store(SESSION_KEY), verified: false, remember: (function () { try { return !!localStorage.getItem(SESSION_KEY); } catch (e) { return false; } })() }; openGate(); }
     else if (savedPass() === PASS_HASH && stillToday(PASS_DAY)) { window.GID_AUTH = { mode: "passkey" }; openGate(); }
     else if (savedPass() === PASS_HASH) { drop(PASS_KEY); drop(PASS_DAY); showGate(DAILY_MSG); }
+    else if (SHARED && /[?&]admin\b/.test(location.search)) showAdminGate();
     else showGate();
     // Start loading the app straight away, even while the sign-in screen is showing
     bootApp();

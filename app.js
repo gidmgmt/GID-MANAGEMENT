@@ -251,7 +251,8 @@
     return new Set();
   }
   const inScope = (u, pid) => { const s = projectScope(u); return !pid || !s || s.has(pid); };
-  const myProjects = (u) => db.projects.filter((p) => inScope(u, p.id));
+  const myProjects = (u) => db.projects.filter((p) => inScope(u, p.id) && !p.archived_on);   // v27: archived projects are hidden
+  const archivedProjects = (u) => db.projects.filter((p) => inScope(u, p.id) && p.archived_on);
   // v23 rules: a PM acts only on their own projects (the project's PM, or listed as a PM in its team). The MD is checked separately where the MD may act.
   const projectPMs = (pid) => { const p = byId("projects", pid); if (!p) return [];
     const ids = [p.pm_id].concat(db.project_members.filter((m) => m.project_id === pid && (/project manager/i.test(m.role || "") || isPMRole(byId("staff", m.staff_id) || { groups: "", tags: "" }))).map((m) => m.staff_id));
@@ -2097,11 +2098,20 @@
     if (state.pid) { const pp = byId("projects", state.pid); if (pp && inScope(u, pp.id)) return projectPage(u, pp); }
     const T = tabs("projects", [["projects", "Projects"], ["tasks", "Tasks"]]);
     if (T.cur === "projects") {
-      const rows = myProjects(u).filter((p) => matchSearch(p, ["code", "name", "client"]));
-      return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { project: false, buttons: canManageProject(u) ? btn("New project", () => newProject(u), "primary") : "" })}
-        ${table([{ label: "Code", get: (p) => esc(p.code) }, { label: "Project", get: (p) => `<b>${esc(p.name)}</b><br><small>${esc(p.client)}</small>` },
+      const arch = !!state.projArch, archN = archivedProjects(u).length;
+      const rows = (arch ? archivedProjects(u) : myProjects(u)).filter((p) => matchSearch(p, ["code", "name", "client"]));
+      const canArch = (p) => p.status === "Completed" && canManageProject(u, p.id);
+      const archCol = { label: "", get: (p) => arch ? (canManageProject(u, p.id) ? `<span class="proj-arch">${btn("Restore", () => restoreProject(p), "small")}</span>` : "")
+        : canArch(p) ? `<span class="proj-arch">${btn("Archive", () => archiveProject(p), "small")}</span>` : "" };
+      const toggle = archN || arch ? `<button class="bt small${arch ? " primary" : ""}" data-act="${act(() => { state.projArch = !arch; render(); })}">${arch ? "Back to active projects" : "Archived (" + archN + ")"}</button>` : "";
+      const html = table([{ label: "Code", get: (p) => esc(p.code) }, { label: "Project", get: (p) => `<b>${esc(p.name)}</b><br><small>${esc(p.client)}</small>` },
           { label: "PM", get: (p) => esc(staffName(p.pm_id)) }, { label: "Progress", get: (p) => bar(p.progress) + `<small>${esc(p.progress)}%</small>` },
-          { label: "Finish", get: (p) => fmtDate(p.end_date) }, { label: "Status", get: (p) => badge(p.status) }], rows, openProject)}`;
+          { label: "Finish", get: (p) => fmtDate(p.end_date) }, { label: arch ? "Archived" : "Status", get: (p) => arch ? fmtDate(p.archived_on) : badge(p.status) }, archCol], rows, openProject)
+        .replace(/<tr ([^>]*)>(?=(?:(?!<\/tr>)[\s\S])*?proj-arch)/g, (m, a) => `<tr ${a.replace('class="click"', 'class="click swipe"')}>`);
+      AFTER.push(swipeRows);
+      return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { project: false, extra: toggle, buttons: !arch && canManageProject(u) ? btn("New project", () => newProject(u), "primary") : "" })}
+        ${arch ? '<p class="muted small">Archived projects are hidden from every list. Nothing is deleted: open one to see its records, or restore it.</p>' : ""}${html}
+        ${!arch && rows.some(canArch) ? '<p class="muted small only-phone">Swipe a completed project to the left to archive it.</p>' : ""}`;
     }
     const lv = level(u, "projects");
     let rows = db.tasks.filter((t) => inScope(u, t.project_id)).filter(byProjectFilter).filter((t) => matchSearch(t, ["title"]));
@@ -2112,6 +2122,37 @@
       ${table([{ label: "Task", get: (t) => `<b>${esc(t.title)}</b>` }, { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "Assigned to", get: (t) => esc(staffName(t.assignee_id)) },
         { label: "Due", get: (t) => fmtDate(t.due_date) + (t.status !== "Done" && t.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Priority", get: (t) => esc(t.priority) }, { label: "Status", get: (t) => badge(t.status) }], rows, openTask)}`;
   };
+
+  // v27: archive a completed project (hidden from the lists, never deleted) and restore it
+  function archiveProject(p) {
+    formModal("Archive project", [], async () => {
+      const cur = byId("projects", p.id) || p;
+      if (cur.status !== "Completed") throw new Error("Only completed projects can be archived. Set the status to Completed first.");
+      if (!canManageProject(me(), p.id)) throw new Error("Only the project's PM, the MD or the System Admin can archive it.");
+      await patch("projects", p.id, { archived_on: today(), archived_by: state.user }, "Archived: " + p.code + " " + p.name);
+      toast("Project archived."); render();
+    }, "Archive", { extraHtml: `<p><b>${esc(p.code)}</b> · ${esc(p.name)}</p><p class="muted">It disappears from the project lists, filters and dashboards. Nothing is deleted: you can find it under Projects → Archived and restore it at any time.</p>` });
+  }
+  async function restoreProject(p) {
+    if (!canManageProject(me(), p.id)) return toast("Only the project's PM, the MD or the System Admin can restore it.", true);
+    await patch("projects", p.id, { archived_on: null, archived_by: null }, "Restored: " + p.code + " " + p.name);
+    toast("Project restored."); render();
+  }
+  // Phone: swipe a row to the left to show its button, to the right to hide it
+  function swipeRows() {
+    document.querySelectorAll("table.list tr.swipe").forEach((tr) => {
+      if (tr.dataset.sw) return; tr.dataset.sw = "1"; let x0 = null, y0 = null;
+      tr.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+      tr.addEventListener("touchend", (e) => {
+        if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+        if (Math.abs(dx) < 50 || Math.abs(dy) > Math.abs(dx)) return;
+        if (dx < 0) { document.querySelectorAll("tr.swipe.swiped").forEach((o) => o.classList.remove("swiped")); tr.classList.add("swiped"); tr.dataset.justSwiped = "1"; setTimeout(() => delete tr.dataset.justSwiped, 400); }
+        else tr.classList.remove("swiped");
+      });
+      // a swipe is not a tap: do not open the project
+      tr.addEventListener("click", (e) => { if (tr.dataset.justSwiped && !e.target.closest(".proj-arch")) { e.stopPropagation(); e.preventDefault(); } }, true);
+    });
+  }
 
   // ---------- DAILY REPORTS (site engineers and designers) ----------
   const isDesigner = (u) => groupsOf(u).includes("DESIGN");
@@ -5406,7 +5447,7 @@
     if (ACC.loading) return; ACC.loading = true;
     try {
       const r = await authRpc("gid_accounts", { p_token: AUTH().token });
-      if (r.ok) { ACC.list = r.accounts || []; ACC.err = ""; }
+      if (r.ok) { ACC.list = r.accounts || []; ACC.err = ""; ACC.canRemove = !!r.can_remove; }
       else if (r.error === "no_session") { ACC.loading = false; return signOut(SIGNED_OUT_MSG); }
       else ACC.err = r.error === "not_allowed" ? "Only HR, the System Admin and the MD can manage accounts." : SERVER_MSG;
     } catch (e) { ACC.err = e.message; }
@@ -5439,6 +5480,15 @@
   }
   function accSimple(a, action, title, label, text, done, danger) {
     formModal(title, [], async () => { if (await accDecide(a, action, a.staff_id)) { toast(done); accReload(); } }, label, { extraHtml: `<p><b class="notr">${esc(a.full_name)}</b> · <span class="notr">${esc(accLogin(a))}</span></p><p class="muted small">${text}</p>`, onReady: danger ? (m) => { const b = m.querySelector("button[type=submit]"); if (b) b.classList.add("danger"); } : null });
+  }
+  // v27: the System Admin / backup admin removes a disabled or rejected account from the list (kept as history in the database)
+  function accRemove(a) {
+    formModal("Remove account", [], async () => {
+      const r = await authRpc("gid_remove_account", { p_token: AUTH().token, p_account_id: a.id });
+      if (r.error === "no_session") return signOut(SIGNED_OUT_MSG);
+      if (!r.ok) throw new Error(r.error === "not_allowed" ? "Only the System Admin can remove accounts, and only disabled or rejected ones." : SERVER_MSG);
+      toast("Account removed."); accReload();
+    }, "Remove", { extraHtml: `<p><b class="notr">${esc(a.full_name)}</b> · <span class="notr">${esc(accLogin(a))}</span></p><p class="muted">The account leaves this list and its phone number or email is freed, so the person can sign up again later. It is kept in the history; nothing is deleted.</p>` });
   }
   function accReset(a) {
     let temp = "";
@@ -5484,7 +5534,7 @@
         { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions(btn("Reset password", () => accReset(a), "small") + btn("Disable", () => accSimple(a, "disable", "Disable account", "Disable", "This person is signed out everywhere and cannot sign in until the account is enabled again.", "Account disabled.", true), "danger small")) }], "No active accounts yet.")}
       ${sec("Disabled / rejected", off, [{ label: "Name", get: who }, { label: "Login", get: (a) => `<span class="notr">${esc(accLogin(a))}</span>` }, { label: "Status", get: (a) => badge(a.status === "rejected" ? "Rejected" : "Disabled") },
         { label: "Decided", get: (a) => esc([accWhen(a.decided_at), staffName(a.decided_by) || ""].filter(Boolean).join(" · ")) },
-        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions(a.staff_id ? btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "This person can sign in again with the same staff profile.", "Account enabled.")) : btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "The request goes back to Waiting for approval, so you can link it to a staff profile.", "Request moved back to Waiting for approval."), "small")) }], "None.")}
+        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions((ACC.canRemove ? btn("Remove", () => accRemove(a), "danger small") : "") + (a.staff_id ? btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "This person can sign in again with the same staff profile.", "Account enabled.")) : btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "The request goes back to Waiting for approval, so you can link it to a staff profile.", "Request moved back to Waiting for approval."), "small"))) }], "None.")}
     </section>`;
   }
 
@@ -5595,7 +5645,7 @@
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${svgI("menu")}<span>Menu</span></button></nav>`;
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
-        <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
+        <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${AUTH().admin ? '<span class="admin-chip">ADMINISTRATOR</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
         <div class="rail-label">Menu</div>
         <nav class="nav">${nav}</nav>
         <button class="me-card" data-act="${act(() => openPerson(u))}" aria-label="My profile">${avatar(u, "av lg")}<span><b>${esc(u.name)}</b><small>${esc(u.title)}</small></span></button>

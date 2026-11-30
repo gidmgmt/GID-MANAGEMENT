@@ -73,6 +73,8 @@ Staff ids: s01 MD · s02–s05 PM · s06 Site Manager · s07–s17 site engineer
 - Subcontractors: Claimed → QS checked (certified ≤ claimed; retention by contract %, 0% allowed) → PM approved (creates bill) → Paid by Finance. Retention released by bill.
 - IPC: Draft → QS checked → PM verified → MD approved → Invoiced → Paid.
 - Devices: only the System Admin and backup admin can sign devices out.
+- Accounts: only the System Admin / backup admin remove disabled or rejected accounts (soft: removed_at, login freed). Forgot password sends a temporary password to the System Admin (email via Resend key in private.settings, and Telegram); the old password works until the temporary one is used.
+- Projects: only Completed projects are archived (archived_on), by the project PM, MD or System Admin; restore any time.
 - Announcements: System Admin, backup admin, MD and HR can send. Sign-in ends every day at 03:00 Phnom Penh time.
 - Decided by Jack (v23):
   - VO "PM checked": only the PM of that VO's project does it (not the MD; the MD still approves the price at the next step). Nobody does two checks in a row on the same VO.

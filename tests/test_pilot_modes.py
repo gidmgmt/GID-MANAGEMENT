@@ -35,6 +35,8 @@ async def route(r):
             body = {"ok": True, "token": "TOKEN-T1", "staff_id": "s33", "name": "Admin", "must_change_password": False, "expires_at": "2099-01-01T00:00:00Z"}
         elif "/rpc/gid_session" in path:
             body = {"ok": True, "staff_id": "s33", "name": "Admin", "account_id": "a1", "login": "012345678", "must_change_password": False}
+        elif "/rpc/device_beat" in path:
+            body = "active"
         else:
             body = []
         return await r.fulfill(body=json.dumps(body), content_type="application/json")

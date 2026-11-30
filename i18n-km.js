@@ -763,3 +763,45 @@ window.GID_KM_PATTERNS.push([/^(.+) \(released\)$/, (m) => m[1] + " (បាន�
 // v26: pilot (real data) + browser demo
 Object.assign(window.GID_KM, { "The real company data cannot be reset.": "ទិន្នន័យពិតរបស់ក្រុមហ៊ុន មិនអាចកំណត់ឡើងវិញបានទេ។", "Your sign-in could not open the company data. Please sign out and sign in again, or ask the System Admin.": "ការចូលរបស់អ្នក មិនអាចបើកទិន្នន័យក្រុមហ៊ុនបានទេ។ សូមចាកចេញ ហើយចូលម្តងទៀត ឬសួរអ្នកគ្រប់គ្រងប្រព័ន្ធ។" });
 Object.assign(window.GID_KM, { "Demo mode": "របៀបសាកល្បង", "Sample data on this device only; no Telegram. Sign in with your staff account for the real company data.": "ទិន្នន័យគំរូនៅលើឧបករណ៍នេះប៉ុណ្ណោះ គ្មាន Telegram ទេ។ សូមចូលដោយគណនីបុគ្គលិករបស់អ្នក ដើម្បីមើលទិន្នន័យពិតរបស់ក្រុមហ៊ុន។" });
+
+// v27: forgot password, administrator sign-in, account removal, archived projects
+Object.assign(window.GID_KM, {
+  "Forgot password?": "ភ្លេចពាក្យសម្ងាត់?",
+  "Forgot password": "ភ្លេចពាក្យសម្ងាត់",
+  "New here? Choose Create account.": "ទើបមកដំបូង? សូមជ្រើស បង្កើតគណនី។",
+  "Enter the phone number or email you sign in with. The System Admin receives a temporary password, checks that it is really you, and gives it to you in person.": "សូមបញ្ចូលលេខទូរស័ព្ទ ឬអ៊ីមែលដែលអ្នកប្រើចូល។ អ្នកគ្រប់គ្រងប្រព័ន្ធនឹងទទួលបានពាក្យសម្ងាត់បណ្តោះអាសន្ន ពិនិត្យថាពិតជាអ្នក ហើយប្រគល់ជូនអ្នកផ្ទាល់។",
+  "Send request": "ផ្ញើសំណើ",
+  "Sending…": "កំពុងផ្ញើ…",
+  "Back to sign in": "ត្រឡប់ទៅចូលវិញ",
+  "Enter your phone number or email.": "សូមបញ្ចូលលេខទូរស័ព្ទ ឬអ៊ីមែលរបស់អ្នក។",
+  "Request sent. The System Admin will check that it is you and give you a temporary password. Until then your current password still works.": "បានផ្ញើសំណើហើយ។ អ្នកគ្រប់គ្រងប្រព័ន្ធនឹងពិនិត្យថាពិតជាអ្នក ហើយប្រគល់ពាក្យសម្ងាត់បណ្តោះអាសន្នជូនអ្នក។ រហូតដល់ពេលនោះ ពាក្យសម្ងាត់បច្ចុប្បន្នរបស់អ្នកនៅតែប្រើបាន។",
+  "System Admin sign-in": "ការចូលសម្រាប់អ្នកគ្រប់គ្រងប្រព័ន្ធ",
+  "Administrator sign-in": "ការចូលសម្រាប់អ្នកគ្រប់គ្រងប្រព័ន្ធ",
+  "GID Management System · restricted access. Every administrator sign-in is recorded.": "ប្រព័ន្ធគ្រប់គ្រង GID · ការចូលប្រើមានកំណត់។ រាល់ការចូលរបស់អ្នកគ្រប់គ្រងត្រូវបានកត់ត្រាទុក។",
+  "Administrator phone or email": "លេខទូរស័ព្ទ ឬអ៊ីមែលរបស់អ្នកគ្រប់គ្រង",
+  "Sign in as administrator": "ចូលជាអ្នកគ្រប់គ្រងប្រព័ន្ធ",
+  "Checking…": "កំពុងពិនិត្យ…",
+  "Not an administrator?": "មិនមែនជាអ្នកគ្រប់គ្រង?",
+  "Staff sign-in": "ការចូលសម្រាប់បុគ្គលិក",
+  "This account is not a System Admin. Use the staff sign-in.": "គណនីនេះមិនមែនជាអ្នកគ្រប់គ្រងប្រព័ន្ធទេ។ សូមប្រើការចូលសម្រាប់បុគ្គលិក។",
+  "ADMINISTRATOR": "អ្នកគ្រប់គ្រង",
+  "Remove": "ដកចេញ",
+  "Remove account": "ដកគណនីចេញ",
+  "Account removed.": "បានដកគណនីចេញ។",
+  "Only the System Admin can remove accounts, and only disabled or rejected ones.": "មានតែអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចដកគណនីចេញបាន ហើយបានតែគណនីដែលបិទ ឬបដិសេធ។",
+  "The account leaves this list and its phone number or email is freed, so the person can sign up again later. It is kept in the history; nothing is deleted.": "គណនីនឹងចេញពីបញ្ជីនេះ ហើយលេខទូរស័ព្ទ ឬអ៊ីមែលរបស់វាត្រូវបានដោះលែង ដូច្នេះអ្នកនោះអាចចុះឈ្មោះម្តងទៀតនៅពេលក្រោយ។ វានៅតែរក្សាទុកក្នុងប្រវត្តិ គ្មានអ្វីត្រូវបានលុបទេ។",
+  "Archive": "រក្សាទុកក្នុងប័ណ្ណសារ",
+  "Archived": "ក្នុងប័ណ្ណសារ",
+  "Restore": "យកមកវិញ",
+  "Archive project": "រក្សាគម្រោងទុកក្នុងប័ណ្ណសារ",
+  "Project archived.": "បានរក្សាគម្រោងទុកក្នុងប័ណ្ណសារ។",
+  "Project restored.": "បានយកគម្រោងមកវិញ។",
+  "Back to active projects": "ត្រឡប់ទៅគម្រោងសកម្ម",
+  "Only completed projects can be archived. Set the status to Completed first.": "មានតែគម្រោងដែលបានបញ្ចប់ប៉ុណ្ណោះ ដែលអាចរក្សាទុកក្នុងប័ណ្ណសារបាន។ សូមកំណត់ស្ថានភាពជា បានបញ្ចប់ ជាមុនសិន។",
+  "Only the project's PM, the MD or the System Admin can archive it.": "មានតែអ្នកគ្រប់គ្រងគម្រោងនេះ នាយកគ្រប់គ្រង (MD) ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចរក្សាទុកវាក្នុងប័ណ្ណសារបាន។",
+  "Only the project's PM, the MD or the System Admin can restore it.": "មានតែអ្នកគ្រប់គ្រងគម្រោងនេះ នាយកគ្រប់គ្រង (MD) ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចយកវាមកវិញបាន។",
+  "It disappears from the project lists, filters and dashboards. Nothing is deleted: you can find it under Projects → Archived and restore it at any time.": "វានឹងបាត់ពីបញ្ជីគម្រោង តម្រង និងផ្ទាំងសង្ខេប។ គ្មានអ្វីត្រូវបានលុបទេ៖ អ្នកអាចរកវាឃើញនៅ គម្រោង → ក្នុងប័ណ្ណសារ ហើយយកមកវិញនៅពេលណាក៏បាន។",
+  "Archived projects are hidden from every list. Nothing is deleted: open one to see its records, or restore it.": "គម្រោងក្នុងប័ណ្ណសារត្រូវបានលាក់ពីគ្រប់បញ្ជី។ គ្មានអ្វីត្រូវបានលុបទេ៖ បើកវាដើម្បីមើលកំណត់ត្រា ឬយកវាមកវិញ។",
+  "Swipe a completed project to the left to archive it.": "អូសគម្រោងដែលបានបញ្ចប់ទៅខាងឆ្វេង ដើម្បីរក្សាទុកក្នុងប័ណ្ណសារ។"
+});
+window.GID_KM_PATTERNS.push([/^Archived \((\d+)\)$/, (m) => "ក្នុងប័ណ្ណសារ (" + m[1] + ")"]);

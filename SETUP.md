@@ -209,6 +209,14 @@ Database: `supabase/update-v20.sql` (already installed on the GID database and t
 - Passwords are stored only in scrambled form, in a part of the database the public website key cannot read.
 - Still a demo: the other tables are open to the public key until the next step (per-role database security). Use sample data only.
 
+## Version 27: forgot password, administrator sign-in, removing old accounts, archiving projects
+
+Database change: run `supabase/update-v27.sql` once (safe to run again).
+- **Forgot password** on the sign-in screen: the person types their phone or email. The System Admin gets a temporary password by email (once set up) and Telegram, checks it is really that person, and gives it in person. Their old password keeps working until they use the temporary one (24 hours), and they must choose a new password at first sign-in. At most 3 requests an hour per account.
+- **Administrator sign-in**: its own screen at `admin.html` (also "System Admin sign-in" under the staff sign-in). Only System Admin and backup admin accounts get in; every administrator sign-in is recorded in the activity log, and the app shows an ADMINISTRATOR label.
+- **People → Accounts → Disabled / rejected**: the System Admin can Remove an account. It leaves the list and its phone/email is freed; it is kept in the database history.
+- **Projects**: a Completed project can be archived (Archive button; on phones, swipe the project to the left). Archived projects are hidden from all lists and can be restored from Projects → Archived. Nothing is deleted.
+
 ## Version 26: pilot with real data, demo kept separately
 
 Database change: run `supabase/update-v26.sql` once, AFTER this version of the app is live.

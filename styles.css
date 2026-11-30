@@ -1724,3 +1724,29 @@ html[data-theme="dark"] .dayend { background: #2b2414; }
 .nk { display: inline-block; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: var(--bad); background: var(--bad-l); border-radius: 6px; padding: 1px 6px; margin-bottom: 2px; }
 small.nx { color: var(--ink-2); }
 .annc-h .chip, .card.ann td .chip, .dl .chip { flex: none; overflow: visible; max-width: none; }
+
+/* v27: forgot password link, administrator sign-in, archived projects, account removal */
+.gate-link { background: none; border: 0; padding: 0; font: inherit; color: var(--green, #2e8540); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.gate-admin-link { text-align: center; margin: 16px 0 0; font-size: 12px; }
+.gate-admin-link .gate-link { color: var(--muted); font-weight: 600; }
+.admin-gate { background: radial-gradient(ellipse at 50% 120%, #1f6b2e 0%, #0b2f17 55%, #04140a 100%) !important; }
+.admin-card { background: rgba(10, 30, 18, .82) !important; border: 1px solid rgba(140, 198, 63, .35) !important; color: #e8f3ea; box-shadow: 0 30px 80px rgba(0, 0, 0, .45); }
+.admin-card h1 { color: #fff; }
+.admin-card .gate-sub, .admin-card .gate-note, .admin-card .gate-field > span { color: #b9d3bf; }
+.admin-card input { background: rgba(255, 255, 255, .95); }
+.admin-card .gate-link { color: #b6e37a; }
+.admin-card .gate-err { color: #ffb4b4; }
+.admin-shield { width: 68px; height: 68px; margin: 0 auto 14px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: #b6e37a; background: rgba(140, 198, 63, .14); border: 1px solid rgba(140, 198, 63, .4); }
+.admin-chip { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .6px; background: #0b2f17; color: #b6e37a; vertical-align: middle; }
+.proj-arch { white-space: nowrap; }
+@media (max-width: 640px) {
+  /* swipe a completed project to the left to show Archive */
+  table.list tr.swipe { position: relative; transition: transform .2s ease; }
+  table.list tr.swipe .proj-arch { display: none; }
+  table.list tr.swipe.swiped { transform: translateX(-8px); }
+  table.list tr.swipe.swiped .proj-arch { display: block; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); z-index: 2; }
+  table.list tr.swipe.swiped .proj-arch .bt { box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+}
+.only-phone { display: none; }
+@media (max-width: 640px) { .only-phone { display: block; } }
+.admin-card .chk, .admin-card .gate-chk { color: #cfe3d4 !important; }
