@@ -61,17 +61,28 @@
     connect() {
       if (this.client || !(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY)) return this.client;
       if (!window.supabase) throw new Error("The Supabase library did not load. Check your internet connection.");
-      this.mode = "supabase";
       // Clean up common copy-paste mistakes: spaces, a trailing slash, or "/rest/v1" copied with the address
       const url = String(CFG.SUPABASE_URL).trim().replace(/\/+$/, "").replace(/\/rest\/v1$/i, "").replace(/\/+$/, "");
       const key = String(CFG.SUPABASE_ANON_KEY).trim().replace(/^["']|["']$/g, "");
       if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) throw new Error("The Supabase address in config.js looks wrong: \"" + CFG.SUPABASE_URL + "\". It should look like https://abcdefghijk.supabase.co with nothing after .co");
-      this.client = window.supabase.createClient(url, key);
+      // v26: every request carries the signed-in person's session, so the database opens only for signed-in staff
+      const withSession = (input, init) => {
+        const A = window.GID_AUTH;
+        if (!A || A.mode !== "account" || !A.token) return fetch(input, init);
+        const o = Object.assign({}, init || {});
+        const h = new Headers(o.headers || (input && typeof input === "object" && input.headers) || undefined);
+        h.set("x-gid-session", A.token); o.headers = h;
+        return fetch(input, o);
+      };
+      this.client = window.supabase.createClient(url, key, { global: { fetch: withSession } });
       return this.client;
     },
     async init() {
-      if (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) {
+      // v26: staff accounts use the shared (real) database; the demo passkey runs on sample data kept in this browser only
+      const shared = CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.GID_AUTH && window.GID_AUTH.mode === "account";
+      if (shared) {
         this.connect();
+        this.mode = "supabase";
         await this.loadAllRemote();
       } else {
         this.mode = "local";
@@ -137,6 +148,7 @@
     },
     // Put the demo back to its starting data. keep.telegram keeps each person's Telegram link; keep.settings keeps permissions and alert choices.
     async reset(keep) {
+      if (this.mode !== "local") throw new Error("The real company data cannot be reset."); // v26: only the browser demo resets
       keep = keep || {};
       const fresh = seed();
       const chats = {}; (db.staff || []).forEach((st) => { if (String(st.telegram_chat_id || "").trim()) chats[st.id] = st.telegram_chat_id; });
@@ -4847,6 +4859,7 @@
   }
   // Reset the demo: one clear dialog, then the starting data comes back for everyone using this link
   function resetDemo() {
+    if (Store.mode !== "local") { toast("The real company data cannot be reset.", true); return; }
     const shared = Store.mode === "supabase";
     openModal("Reset demo data", `<div class="reset-box">
       <p><b>Everything entered during testing is replaced by the starting demo data:</b> 40 staff, 5 demo projects, sample requests, reports, drawings, POs and stock.</p>
@@ -4876,7 +4889,7 @@
     const notLinked = staffNow().filter((s) => !String(s.telegram_chat_id || "").trim()).map((s) => s.name);
     const row = (ok, t, sub) => `<li class="${ok === true ? "ok" : ok === false ? "no" : "wait"}"><i>${ok === true ? "✓" : ok === false ? "✕" : "…"}</i><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</span></li>`;
     return `<section class="card health"><div class="card-head"><h2>System health</h2>${db_ ? btn("Check again", async () => { tgStatus.checked = false; await loadTelegramStatus(); swapCard(".health", healthCard); }) : ""}</div><ul class="tg-check">
-      ${row(db_, db_ ? "Shared database connected" : "Shared database not connected", db_ ? "Everyone using this link sees the same data." : "config.js has no Supabase details, so data stays on each device and Telegram cannot send. SETUP.md, Steps 1 to 4.")}
+      ${row(db_, db_ ? "Shared database connected" : (CFG.SUPABASE_URL ? "Demo mode" : "Shared database not connected"), db_ ? "Everyone using this link sees the same data." : CFG.SUPABASE_URL ? "Sample data on this device only; no Telegram. Sign in with your staff account for the real company data." : "config.js has no Supabase details, so data stays on each device and Telegram cannot send. SETUP.md, Steps 1 to 4.")}
       ${!db_ ? row(null, "Telegram bot", "Checked after the database is connected") : !tgStatus.checked ? row(null, "Telegram bot", "Checking…") : tgStatus.late ? row(null, "Telegram bot did not answer", "Check the internet connection, then press Check again.") : tgStatus.missing ? row(false, "Telegram part missing in the database", "Run the new supabase/schema.sql, then telegram-setup.sql.") : tgStatus.ready ? row(true, "Telegram bot ready", "@" + esc(String(tgStatus.bot || "").replace(/^@/, ""))) : row(false, "Telegram bot not set up", "Run supabase/telegram-setup.sql with the token from @BotFather (SETUP.md, Step 5).")}
       ${row(linkedN ? (linkedN === staffNow().length ? true : null) : false, linkedN + " of " + staffNow().length + " staff linked to Telegram", notLinked.length ? "Not linked yet: " + esc(notLinked.slice(0, 12).join(", ")) + (notLinked.length > 12 ? " and " + (notLinked.length - 12) + " more" : "") : "Everyone is linked.")}
     </ul></section>`;
@@ -5196,7 +5209,7 @@
       ${isAdminPage(u) ? devicesCard(u) : ""}
       ${permEditor(u)}
       ${sys ? `<section class="card"><h2>Data</h2><p>${Store.mode === "supabase" ? "Connected to Supabase. Every change is saved in the online database and everyone using this link sees it." : "Browser demo: data is saved only in this browser on this device. Connect Supabase (see SETUP.md) to share data between people."}</p>
-        <div class="quick">${btn("Reset demo data", resetDemo, "danger")}
+        <div class="quick">${Store.mode === "local" ? btn("Reset demo data", resetDemo, "danger") : ""}
         ${btn("Download all data (JSON)", () => { const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "gid-demo-data-" + today() + ".json"; a.click(); })}</div></section>` : ""}
       <section class="card"><h2>Activity log</h2>${table([{ label: "When", get: (a) => fmtDate(a.at) + ` <small>${new Date(a.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</small>` },
         { label: "Who", get: (a) => esc(staffName(a.actor_id)) }, { label: "Action", get: (a) => esc(a.action) }, { label: "Details", get: (a) => esc(a.summary) }], audit)}</section>`;
@@ -5582,7 +5595,7 @@
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${svgI("menu")}<span>Menu</span></button></nav>`;
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
-        <div class="rail-sub"><span class="demo">DEMO</span>${isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
+        <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
         <div class="rail-label">Menu</div>
         <nav class="nav">${nav}</nav>
         <button class="me-card" data-act="${act(() => openPerson(u))}" aria-label="My profile">${avatar(u, "av lg")}<span><b>${esc(u.name)}</b><small>${esc(u.title)}</small></span></button>
@@ -5631,15 +5644,15 @@
   async function start() {
     // Start reading the data now (in the background) while the sign-in screen is open
     let loadErr = null, loaded = false;
-    const loading = Store.init().then(() => { loaded = true; }, (e) => { loadErr = e; });
     try {
       await authGate();
+      // v26: the data is read once we know who signed in: a staff account opens the shared database, the demo passkey the browser demo
+      const loading = Store.init().then(() => { loaded = true; }, (e) => { loadErr = e; });
       await Promise.race([loading, new Promise((res) => setTimeout(() => { if (!loaded && Store.mode === "supabase") loadErr = loadErr || authErr("network"); res(); }, 45000))]);
       if (loadErr) throw loadErr;
-      if (Store.mode === "supabase" && !db.staff.length) {
-        $("#app").innerHTML = `<div class="setup card"><h1>Database is ready</h1><p>Your Supabase tables are empty. Load the demo data (40 staff, 3 demo projects and sample records) to start testing.</p><button class="btn primary" id="load">Load demo data</button></div>`;
-        $("#load").onclick = async () => { $("#load").disabled = true; try { await Store.reset(); start(); } catch (e) { toast(e.message, true); $("#load").disabled = false; } };
-        return;
+      if (Store.mode === "supabase" && !db.staff.length) { // v26: the shared database never loads demo data; no staff = not let in
+        $("#app").innerHTML = `<main class="gate"><div class="gate-card"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior"><h1>Management System</h1><p class="gate-err" role="alert">Your sign-in could not open the company data. Please sign out and sign in again, or ask the System Admin.</p><button class="bt primary" id="outbtn">Sign out</button></div></main>`;
+        $("#outbtn").onclick = () => signOut(); translateNow(); return;
       }
       if (accountMode()) {
         // Signed in with an account: always this person, never switched

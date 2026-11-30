@@ -22,7 +22,8 @@ Give each agent a precise brief: the files, the business rule, the roles involve
 
 ## Hard rules (everyone)
 - **Never put secrets in any file, commit, chat or memory**: no Telegram bot token, no Supabase database password, no `service_role` key. The bot token lives only in Supabase `private.settings`. `config.js` holds only the public URL and anon key.
-- **The demo uses fake data only** until real staff logins and per-role security exist. Say so if Jack asks to load real company data.
+- **Two kinds of data (v26):** staff accounts use the real shared database (pilot, real company data); the demo passkey runs on sample data in the browser only (local mode). Never load demo data into the shared database, and never let Reset demo touch it.
+- **Database lock (v26):** every public table allows only requests carrying a valid `x-gid-session` header (`public.gid_req_staff()`). Per-role row rules are still in the app only; tightening them in the database, and storage (photo) rules, are the next security steps.
 - Do not delete staff or data: use soft delete (`left_on`, status changes). Keep history.
 - Before any push: check that nobody changed `main` since your last pull (`git fetch`, compare); never overwrite Jack's own uploads (for example `splash-particles.js`, the particle intro, came from him).
 - Do not commit test output, screenshots or `tests/.libs/`.

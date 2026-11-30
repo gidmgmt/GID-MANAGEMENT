@@ -759,3 +759,7 @@ Object.assign(window.GID_KM, { "Only HR, the MD or the System Admin can change s
 // v24: released logins
 Object.assign(window.GID_KM, { "This phone number or email now belongs to a newer sign-up, so this old account cannot be used again. Approve the newer one instead.": "លេខទូរស័ព្ទ ឬអ៊ីមែលនេះ ឥឡូវជារបស់ការចុះឈ្មោះថ្មី ដូច្នេះគណនីចាស់នេះមិនអាចប្រើវិញបានទេ។ សូមអនុម័តគណនីថ្មីជំនួសវិញ។" });
 window.GID_KM_PATTERNS.push([/^(.+) \(released\)$/, (m) => m[1] + " (បានដោះលែង)"]);
+
+// v26: pilot (real data) + browser demo
+Object.assign(window.GID_KM, { "The real company data cannot be reset.": "ទិន្នន័យពិតរបស់ក្រុមហ៊ុន មិនអាចកំណត់ឡើងវិញបានទេ។", "Your sign-in could not open the company data. Please sign out and sign in again, or ask the System Admin.": "ការចូលរបស់អ្នក មិនអាចបើកទិន្នន័យក្រុមហ៊ុនបានទេ។ សូមចាកចេញ ហើយចូលម្តងទៀត ឬសួរអ្នកគ្រប់គ្រងប្រព័ន្ធ។" });
+Object.assign(window.GID_KM, { "Demo mode": "របៀបសាកល្បង", "Sample data on this device only; no Telegram. Sign in with your staff account for the real company data.": "ទិន្នន័យគំរូនៅលើឧបករណ៍នេះប៉ុណ្ណោះ គ្មាន Telegram ទេ។ សូមចូលដោយគណនីបុគ្គលិករបស់អ្នក ដើម្បីមើលទិន្នន័យពិតរបស់ក្រុមហ៊ុន។" });

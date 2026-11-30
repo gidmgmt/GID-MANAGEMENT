@@ -209,6 +209,14 @@ Database: `supabase/update-v20.sql` (already installed on the GID database and t
 - Passwords are stored only in scrambled form, in a part of the database the public website key cannot read.
 - Still a demo: the other tables are open to the public key until the next step (per-role database security). Use sample data only.
 
+## Version 26: pilot with real data, demo kept separately
+
+Database change: run `supabase/update-v26.sql` once, AFTER this version of the app is live.
+- **Staff accounts** (Sign in with phone or email) open the **real company data** in the shared database. The database now opens only for staff who are signed in with their own account.
+- **Demo passkey** opens a **demo with sample data on that phone or computer only**: nobody else sees it, no Telegram messages, and "Reset demo data" only resets that device's demo.
+- The shared database was cleared of the demo projects and their records (a full copy is kept in the database schema `backup_v25`). Staff list, accounts, permissions, alert choices and public holidays were kept.
+- "Reset demo" can never touch the real data.
+
 ## Version 25: simple account commands for the owner (Supabase only)
 
 Database change: run `supabase/update-v25.sql` once. Adds eight plain-English account commands for the SQL Editor (list, find staff, kick out, block, unblock, approve, add, reset password). The app is unchanged. Guide: docs/ACCOUNTS-ADMIN.md.
