@@ -1800,3 +1800,13 @@ html[data-theme="dark"] .mt-grp { color: #8fd19e; }
 .projset h3 { margin: 14px 0 6px; font-size: 15px; }
 .projset .chk { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
 @media (max-width: 640px) { .toolbar.fx select { max-width: none; flex: 1 1 45%; } .split-grid { grid-template-columns: 1fr 1fr; } }
+
+/* v29: BOQ budget editor */
+.bq-head, .bq-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) 40px; gap: 8px; align-items: center; }
+.bq-head { font-size: 12px; font-weight: 700; color: #5c6b60; margin: 6px 0 4px; }
+.bq-rows { display: grid; gap: 8px; }
+.bq-row input { width: 100%; min-width: 0; }
+.bq-row .bq-rm { min-height: 40px; padding: 0; font-size: 18px; }
+.bq-total { font-size: 15px; margin: 10px 0 2px; }
+html[data-theme="dark"] .bq-head { color: #a9bbad; }
+@media (max-width: 640px) { .bq-head { display: none; } .bq-row { grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 40px; } }

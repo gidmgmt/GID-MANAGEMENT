@@ -948,3 +948,20 @@ window.GID_KM_PATTERNS.push(
   [/^(AP-\d+) sent to Finance to pay$/, (m) => m[1] + " បានផ្ញើទៅហិរញ្ញវត្ថុដើម្បីបង់"],
   [/^(.+) · (supplier|subcontractor)$/, (m, tr) => m[1] + " · " + tr(m[2])]
 );
+
+// v29: BOQ budget by section
+Object.assign(window.GID_KM, {
+  "BOQ section": "ផ្នែក BOQ", "Preliminaries": "ការងាររៀបចំដំបូង", "Structure works": "ការងាររចនាសម្ព័ន្ធ", "Architectural works": "ការងារស្ថាបត្យកម្ម",
+  "Landscape": "ការងារសួនច្បារ និងបរិស្ថាន", "Not in a BOQ section": "មិនស្ថិតក្នុងផ្នែក BOQ", "All BOQ sections": "ផ្នែក BOQ ទាំងអស់",
+  "Set BOQ budget": "កំណត់ថវិកា BOQ", "Update BOQ budget": "កែថវិកា BOQ", "Pick or type a section": "ជ្រើស ឬវាយឈ្មោះផ្នែក", "Cost amount (USD)": "ចំនួនថ្លៃដើម (USD)",
+  "Remove section": "ដកផ្នែកចេញ", "+ Add section": "+ បន្ថែមផ្នែក", "Total budget:": "ថវិកាសរុប៖",
+  "Pick a standard section or type your own name. Leave a line out to remove it: what was already spent on it still shows.": "ជ្រើសផ្នែកស្តង់ដារ ឬវាយឈ្មោះផ្ទាល់ខ្លួន។ ដកជួរណាមួយចេញដើម្បីលុបវា៖ អ្វីដែលបានចំណាយលើវារួចនៅតែបង្ហាញ។",
+  "Give every amount a section name.": "សូមដាក់ឈ្មោះផ្នែកសម្រាប់ចំនួននីមួយៗ។", "Choose another name for this section.": "សូមជ្រើសឈ្មោះផ្សេងសម្រាប់ផ្នែកនេះ។",
+  "Enter the cost amount for every section.": "សូមបញ្ចូលចំនួនថ្លៃដើមសម្រាប់ផ្នែកនីមួយៗ។", "A section is listed twice.": "មានផ្នែកមួយត្រូវបានដាក់ពីរដង។",
+  "Only QS or the MD can set the budget": "មានតែ QS ឬនាយកប៉ុណ្ណោះដែលអាចកំណត់ថវិកាបាន", "Only QS or the MD can set the budget.": "មានតែ QS ឬនាយកប៉ុណ្ណោះដែលអាចកំណត់ថវិកាបាន។",
+  "Budget saved": "បានរក្សាទុកថវិកា", "No changes": "គ្មានការផ្លាស់ប្តូរ",
+  "Payments to this subcontractor are booked to this section.": "ការទូទាត់ឱ្យអ្នកម៉ៅការបន្តនេះ នឹងកត់ត្រាក្នុងផ្នែកនេះ។",
+  "No budget set yet. Press Set BOQ budget, pick the sections and enter their cost amounts.": "មិនទាន់កំណត់ថវិកានៅឡើយ។ ចុច \"កំណត់ថវិកា BOQ\" ជ្រើសផ្នែក ហើយបញ្ចូលចំនួនថ្លៃដើម។",
+  "Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that section has used more than 15 points above the project's progress.": "ចំណាយជាក់ស្តែងមកពីហិរញ្ញវត្ថុ៖ វិក្កយបត្រអ្នកផ្គត់ផ្គង់ និងអ្នកម៉ៅការបន្ត សំណើដែលបានបង់ និងការចំណាយដែល QS បានបន្ថែម។ បានសន្យា = ការបញ្ជាទិញដែលបានចេញ ប៉ុន្តែមិនទាន់មានវិក្កយបត្រ។ របារពណ៌ទឹកក្រូចមានន័យថាផ្នែកនោះប្រើលើសវឌ្ឍនភាពគម្រោងជាង 15 ពិន្ទុ។"
+});
+window.GID_KM_PATTERNS.push([/^BOQ budget · (.+)$/, (m) => "ថវិកា BOQ · " + m[1]]);

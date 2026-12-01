@@ -374,23 +374,31 @@
   // Budget: the project's total cost budget split over the cost lines by a percentage (company standard, or changed per project).
   // Actual: every supplier/subcontractor bill and paid request on the project (from Finance), plus expenses QS adds.
   // Committed: orders issued but not billed yet. Forecast = Actual + Committed.
-  const COST_CATS = ["Materials", "Labour", "Subcontractors", "Equipment", "Site overheads", "Design and consultants", "Other"];
-  const COST_SPLIT_STD = { Materials: 45, Labour: 20, Subcontractors: 20, Equipment: 5, "Site overheads": 5, "Design and consultants": 3, Other: 2 };
+  // v29: the budget is the project's BOQ sections. QS or the MD picks the sections (standard list or their own name) and types
+  // the cost amount of each, and can update them any time. Every bill, PO, request and expense is booked to one section.
+  const BOQ_DEFAULT = ["Preliminaries", "Structure works", "Architectural works", "MEP", "ELV", "Landscape"];
+  const NO_SECTION = "Not in a BOQ section";
   const settingVal = (key) => { const x = (db.app_settings || []).find((r) => r.key === key); return x ? x.value : null; };
   async function putSetting(key, value, summary) {
     const x = (db.app_settings || []).find((r) => r.key === key), row = { key, value, updated_by: state.user, updated_at: nowIso() };
     if (x) await patch("app_settings", x.id, row, summary); else await save("app_settings", Object.assign({ id: "set-" + key }, row), summary);
   }
-  const companySplit = () => Object.assign({}, COST_SPLIT_STD, settingVal("cost_split") || {});
-  const projectSplit = (p) => (p && p.budget_split && Object.keys(p.budget_split).length ? p.budget_split : companySplit());
-  const reqCat = (r) => (r && r.cost_category) || (r && r.type === "Petty cash" ? "Site overheads" : r && r.type === "Payment" ? "Subcontractors" : "Materials");
+  // the project's BOQ sections (a removed section keeps its row with no budget, so its history stays)
+  const boqRows = (pid) => db.cost_lines.filter((c) => c.project_id === pid).sort((a, b) => {
+    const ia = BOQ_DEFAULT.indexOf(a.category), ib = BOQ_DEFAULT.indexOf(b.category);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a.created_at || "").localeCompare(String(b.created_at || "")) || String(a.category).localeCompare(String(b.category)); });
+  const boqSections = (pid) => boqRows(pid).filter((c) => c.budget != null && c.budget !== "").map((c) => c.category);
+  const sectionOptions = (pid) => { const s = pid ? boqSections(pid) : []; return (s.length ? s : BOQ_DEFAULT).concat([NO_SECTION]); };
+  const reqCat = (r) => (r && r.cost_category) || "";
   function billCat(i) {
     if (i.cost_category) return i.cost_category;
-    if (i.source_type === "sub_payment" || i.source_type === "retention") return "Subcontractors";
+    if (i.source_type === "sub_payment") { const x = byId("sub_payments", i.source_id), k = x && byId("sub_contracts", x.contract_id); return (k && k.boq_section) || ""; }
+    if (i.source_type === "retention") return (byId("sub_contracts", i.source_id) || {}).boq_section || "";
     if (i.source_type === "po") { const po = byId("purchase_orders", i.source_id); return (po && po.cost_category) || reqCat(po && byId("requests", po.request_id)); }
     if (i.source_type === "request") return reqCat(byId("requests", i.source_id));
-    return "Other";
+    return "";
   }
+  const poCat = (o) => o.cost_category || reqCat(byId("requests", o.request_id));
   // who the money went to: a supplier, a subcontractor, or someone else (staff for petty cash)
   function billParty(i) {
     let sup = i.supplier_id || "", sub = i.sub_id || "";
@@ -402,15 +410,28 @@
   }
   const projectBills = (pid) => db.invoices.filter((i) => i.direction === "Payable" && i.project_id === pid);
   const poBilled = (po) => db.invoices.some((i) => i.source_type === "po" && i.source_id === po.id);
+  // Budget, Actual (bills), Committed (orders not billed yet) and Forecast for each BOQ section; spending booked to no
+  // section (or a section not in this project's BOQ) shows on its own line so nothing is lost
   function costLinesOf(pid) {
-    const p = byId("projects", pid), split = projectSplit(p), total = Number(p && p.budget) || 0, bills = projectBills(pid);
+    const secs = boqRows(pid).filter((c) => c.budget != null && c.budget !== ""), names = secs.map((c) => c.category), bills = projectBills(pid);
     const open = db.purchase_orders.filter((o) => o.project_id === pid && o.status !== "Paid" && !poBilled(o));
-    return COST_CATS.map((c) => {
-      const actual = sum(bills.filter((i) => billCat(i) === c), (i) => i.amount), committed = sum(open.filter((o) => (o.cost_category || reqCat(byId("requests", o.request_id))) === c), (o) => o.amount);
-      return { category: c, budget: Math.round(total * (Number(split[c]) || 0) / 100), actual, committed, forecast: actual + committed };
-    });
+    const inSec = (c) => (x) => (c === NO_SECTION ? !names.includes(x) : x === c);
+    const line = (c, budget, id) => { const actual = sum(bills.filter((i) => inSec(c)(billCat(i))), (i) => i.amount), committed = sum(open.filter((o) => inSec(c)(poCat(o))), (o) => o.amount);
+      return { id, category: c, budget, actual, committed, forecast: actual + committed }; };
+    const out = secs.map((c) => line(c.category, Number(c.budget) || 0, c.id)), rest = line(NO_SECTION, 0, "");
+    if (rest.actual || rest.committed) out.push(rest);
+    return out;
   }
-  const canSetBudget = (u) => !!u && (hasTag(u, "MD") || groupsOf(u).includes("QS") || isSysAdmin(u));
+  // the "BOQ section" dropdown follows the chosen project
+  function wireSections(m) {
+    const ps = m.querySelector('select[name="project_id"]'), cs = m.querySelector('select[name="cost_category"]');
+    if (!ps || !cs) return;
+    const fill = () => { const cur = cs.value, opts = sectionOptions(ps.value);
+      cs.innerHTML = opts.map((o) => `<option value="${esc(o === NO_SECTION ? "" : o)}"${o === cur ? " selected" : ""}>${esc(o)}</option>`).join("");
+      if (typeof translateNow === "function") translateNow(cs); };
+    ps.addEventListener("change", fill); fill();
+  }
+  const canSetBudget = (u) => !!u && (hasTag(u, "MD") || groupsOf(u).includes("QS"));
   const canAddExpense = (u) => !!u && groupsOf(u).includes("QS");
   // "Paid to" choices: every supplier and subcontractor
   const partyOptions = () => db.suppliers.slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map((x) => ["sup:" + x.id, x.name + " · supplier"])
@@ -1218,7 +1239,7 @@
       case "suppliers": return pick(() => M({ title: (isNew ? "New supplier: " : "Supplier changed: ") + r.name, title_km: (isNew ? "អ្នកផ្គត់ផ្គង់ថ្មី៖ " : "បានកែប្រែអ្នកផ្គត់ផ្គង់៖ ") + r.name, body: [r.trade, r.phone].filter(Boolean).join(" · ") }));
       case "stock_items": return pick(() => M({ title: (isNew ? "New stock item: " : "Stock item changed: ") + r.name, title_km: (isNew ? "មុខទំនិញស្តុកថ្មី៖ " : "បានកែប្រែមុខទំនិញស្តុក៖ ") + r.name, body: [r.unit, r.min_qty ? "minimum " + r.min_qty : ""].filter(Boolean).join(" · ") }));
       case "stores": return pick(() => M({ title: (isNew ? "New store: " : "Store changed: ") + r.name, title_km: (isNew ? "ឃ្លាំងថ្មី៖ " : "បានកែប្រែឃ្លាំង៖ ") + r.name }));
-      case "cost_lines": return pick(() => M({ amount: money(r.actual), title: `${projFull(r.project_id)} ${r.category}: actual cost now ${money(r.actual)}`, title_km: `${projFull(r.project_id)} ${KMW(r.category)}៖ ចំណាយជាក់ស្តែងឥឡូវ ${money(r.actual)}`, body: "Budget " + money(r.budget), body_km: "ថវិកា " + money(r.budget) }));
+      case "cost_lines": return pick(() => M({ amount: r.budget == null ? "" : money(r.budget), title: `${projFull(r.project_id)} BOQ ${r.category}: ` + (r.budget == null ? "section removed" : "budget " + money(r.budget)), title_km: `${projFull(r.project_id)} BOQ ${KMW(r.category)}៖ ` + (r.budget == null ? "បានដកផ្នែកចេញ" : "ថវិកា " + money(r.budget)), body: e.summary || "", body_km: "" }));
       default: {
         const t = noteTitle(tbl, r, e.summary) || e.summary || "";
         return pick(() => M({ title: t, title_km: KMW(t), body: cut(noteBody(tbl, r, e.summary), 300) }));
@@ -1771,7 +1792,7 @@
       { name: "title", label: type === "Leave" ? "Reason" : "What is it for?", required: true },
       { name: "details", label: "Details", type: "textarea" },
       money_ ? { name: "amount", label: "Amount (USD)", type: "number", required: true, help: "USD " + APPROVAL_LIMIT + " or more also needs MD approval." } : null,
-      money_ ? { name: "cost_category", label: "Cost line", type: "select", options: COST_CATS, value: reqCat({ type }) } : null,
+      money_ ? { name: "cost_category", label: "BOQ section", type: "select", options: sectionOptions(state.project || (projects[0] || [])[0]).map((o) => [o === NO_SECTION ? "" : o, o]) } : null,
       type === "Payment" ? { name: "pay_to", label: "Pay to", type: "select", options: partyOptions(), required: true, help: "The supplier or subcontractor this payment goes to." } : null,
       leave ? { name: "leave_days", label: "Number of days", type: "number", required: true } : null,
       { name: "needed_by", label: leave ? "First day" : "Needed by", type: "date", value: today() }
@@ -1783,7 +1804,7 @@
       const r = await save("requests", Object.assign(v, { type, ref_no: nextNo("requests", "ref_no", "REQ-"), requester_id: u.id, status: "Pending", step_index: 0, steps,
         amount: v.amount || 0, leave_days: v.leave_days || 0, items: [], history: [{ at: nowIso(), by: u.id, action: "Submitted", note: "" }] }), "New " + type + " request");
       toast(r.ref_no + " sent to " + waitingOn(r));
-    }, "Submit");
+    }, "Submit", { onReady: (m) => wireSections(m) });
   }
 
   // Stock available for a project = its site store(s) + the main store
@@ -2669,28 +2690,56 @@
       `<h4>Route</h4><ol class="steps">${CLAIM_FLOW.map((s, i) => `<li class="${i <= CLAIM_FLOW.indexOf(c.status) ? "done" : ""}"><b>${esc(s)}</b></li>`).join("")}</ol>${historyHtml(c.history)}`);
   }
 
-  // v29: the budget is one total, shared over the cost lines by percentage (company standard unless changed for this project)
+  // v29: BOQ budget: pick sections from the standard list or type your own, enter the cost amount of each; update any time.
+  // A section taken off keeps its row (no budget) so its history and spending stay visible.
   function setBudget(u, p) {
-    if (!canSetBudget(u)) return toast("Only QS, the MD or the System Admin can set the budget", true);
-    const split = projectSplit(p), std = companySplit();
-    formModal("Set budget · " + p.code, [
-      { name: "budget", label: "Total cost budget (USD)", type: "number", required: true, value: p.budget || "", help: "One number, for example from the BOQ total. It is shared over the lines below." }
-    ].concat(COST_CATS.map((c) => ({ name: "pc_" + c, label: c + " (%)", type: "number", value: split[c] != null ? split[c] : 0 }))), async (v) => {
-      if (!canSetBudget(me())) throw new Error("Only QS, the MD or the System Admin can set the budget.");
-      const sp = {}; COST_CATS.forEach((c) => { sp[c] = Number(v["pc_" + c]) || 0; });
-      const tot = Math.round(sum(COST_CATS, (c) => sp[c]) * 100) / 100;
-      if (tot !== 100) throw new Error("The percentages add up to " + tot + "%. They must add up to 100%.");
-      if (!(Number(v.budget) >= 0)) throw new Error("Enter the total cost budget.");
-      const same = COST_CATS.every((c) => Number(std[c] || 0) === sp[c]);
-      await patch("projects", p.id, { budget: Number(v.budget), budget_split: same ? null : sp }, p.code + " cost budget " + money(v.budget));
-    }, "Save budget", { extraHtml: `<p class="muted small">The percentages start from the company standard (set in Settings). Change them only if this project is different. They must add up to 100%.</p>` });
+    if (!canSetBudget(u)) return toast("Only QS or the MD can set the budget", true);
+    const cur = boqRows(p.id).filter((c) => c.budget != null && c.budget !== "");
+    const start = cur.length ? cur.map((c) => ({ name: c.category, amount: c.budget })) : BOQ_DEFAULT.map((n) => ({ name: n, amount: "" }));
+    const row = (r) => `<div class="bq-row"><input class="bq-name" list="boq-sections" value="${esc(r.name || "")}" placeholder="Pick or type a section" aria-label="BOQ section" autocomplete="off">
+      <input class="bq-amt" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.amount == null ? "" : r.amount)}" placeholder="Cost amount (USD)" aria-label="Cost amount (USD)">
+      <button type="button" class="btn small bq-rm" aria-label="Remove section">×</button></div>`;
+    const extra = `<datalist id="boq-sections">${BOQ_DEFAULT.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+      <div class="bq-head" aria-hidden="true"><span>BOQ section</span><span>Cost amount (USD)</span><span></span></div>
+      <div class="bq-rows">${start.map(row).join("")}</div>
+      <div class="mt-tools"><button type="button" class="btn small" id="bq-add">+ Add section</button></div>
+      <p class="bq-total">Total budget: <b id="bq-tot">${money(sum(start, (r) => Number(r.amount) || 0))}</b></p>
+      <p class="muted small">Pick a standard section or type your own name. Leave a line out to remove it: what was already spent on it still shows.</p>`;
+    formModal("BOQ budget · " + p.code, [], async () => {
+      if (!canSetBudget(me())) throw new Error("Only QS or the MD can set the budget.");
+      const m = document.getElementById("mform");
+      const rows = [...m.querySelectorAll(".bq-row")].map((r) => ({ name: r.querySelector(".bq-name").value.trim().replace(/\s+/g, " "), amount: r.querySelector(".bq-amt").value }))
+        .filter((r) => r.name || r.amount !== "");
+      if (rows.some((r) => !r.name)) throw new Error("Give every amount a section name.");
+      if (rows.some((r) => r.name === NO_SECTION)) throw new Error("Choose another name for this section.");
+      if (rows.some((r) => r.amount === "" || !(Number(r.amount) >= 0))) throw new Error("Enter the cost amount for every section.");
+      const low = rows.map((r) => r.name.toLowerCase());
+      if (low.some((n, i) => low.indexOf(n) !== i)) throw new Error("A section is listed twice.");
+      const all = boqRows(p.id), changes = [];
+      for (const r of rows) {
+        const ex = all.find((c) => String(c.category).toLowerCase() === r.name.toLowerCase());
+        if (!ex) { await save("cost_lines", { project_id: p.id, category: r.name, budget: Number(r.amount), actual: 0 }, p.code + " BOQ section added: " + r.name + " " + money(r.amount)); changes.push(r.name); }
+        else if (Number(ex.budget) !== Number(r.amount) || ex.budget == null || ex.category !== r.name) { await patch("cost_lines", ex.id, { category: r.name, budget: Number(r.amount) }, p.code + " BOQ " + r.name + ": " + (ex.budget == null ? "added back" : money(ex.budget) + " → " + money(r.amount))); changes.push(r.name); }
+      }
+      for (const c of all.filter((c) => c.budget != null && c.budget !== "" && !low.includes(String(c.category).toLowerCase()))) { await patch("cost_lines", c.id, { budget: null }, p.code + " BOQ section removed: " + c.category); changes.push(c.category); }
+      const total = sum(rows, (r) => Number(r.amount));
+      if (Number(p.budget) !== total) await patch("projects", p.id, { budget: total }, p.code + " cost budget " + money(total));
+      toast(changes.length ? "Budget saved" : "No changes");
+    }, "Save budget", { extraHtml: extra, onReady: (m) => {
+      m.querySelector(".modal").classList.add("wide");
+      const box = m.querySelector(".bq-rows"), tot = m.querySelector("#bq-tot");
+      const recalc = () => { tot.textContent = money(sum([...box.querySelectorAll(".bq-amt")], (i) => Number(i.value) || 0)); };
+      box.addEventListener("input", recalc);
+      box.addEventListener("click", (e) => { const b = e.target.closest(".bq-rm"); if (!b) return; e.preventDefault(); b.closest(".bq-row").remove(); recalc(); });
+      m.querySelector("#bq-add").addEventListener("click", (e) => { e.preventDefault(); box.insertAdjacentHTML("beforeend", row({})); const r = box.lastElementChild; if (typeof translateNow === "function") translateNow(r); r.querySelector(".bq-name").focus(); });
+    } });
   }
   // v29: QS adds an expense (amount and note); it goes to Finance as a bill linked to the supplier or subcontractor
   function addExpense(u, pid) {
     if (!canAddExpense(u)) return toast("Only QS can add an expense", true);
     formModal("Add expense", [
       { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pid || state.project },
-      { name: "cost_category", label: "Cost line", type: "select", options: COST_CATS, value: "Labour" },
+      { name: "cost_category", label: "BOQ section", type: "select", options: sectionOptions(pid || state.project).map((o) => [o === NO_SECTION ? "" : o, o]) },
       { name: "pay_to", label: "Paid to", type: "select", options: partyOptions().concat([["other", "Someone else (write the name)"]]), required: true },
       { name: "other_name", label: "Name (if someone else)", help: "Only when it is not a supplier or subcontractor, for example a labour team." },
       { name: "amount", label: "Amount (USD)", type: "number", required: true },
@@ -2707,12 +2756,13 @@
         supplier_id: sup, sub_id: sub, cost_category: v.cost_category, note: v.note, created_by: u.id, amount: Number(v.amount), due_date: v.due_date || today(), status: "Unpaid", paid_at: null },
         "Expense added by QS: " + party + " " + money(v.amount));
       toast(r.inv_no + " sent to Finance to pay");
-    }, "Add expense");
+    }, "Add expense", { onReady: (m) => wireSections(m) });
   }
   // v29: what makes up one cost line
   function openCostLine(u, p, l) {
-    const bills = projectBills(p.id).filter((i) => billCat(i) === l.category).sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
-    const pos = db.purchase_orders.filter((o) => o.project_id === p.id && o.status !== "Paid" && !poBilled(o) && (o.cost_category || reqCat(byId("requests", o.request_id))) === l.category);
+    const names = boqSections(p.id), inLine = (x) => (l.category === NO_SECTION ? !names.includes(x) : x === l.category);
+    const bills = projectBills(p.id).filter((i) => inLine(billCat(i))).sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
+    const pos = db.purchase_orders.filter((o) => o.project_id === p.id && o.status !== "Paid" && !poBilled(o) && inLine(poCat(o)));
     openModal(p.code + " · " + l.category, `<p class="muted small">Budget ${money(l.budget)} · Actual ${money(l.actual)} · Committed ${money(l.committed)}</p>
       <h3>Bills (actual)</h3>${bills.length ? `<div class="tscroll">${table([{ label: "No.", get: (i) => `<b>${esc(i.inv_no)}</b>` }, { label: "Paid to", get: (i) => esc(billParty(i).name) },
         { label: "Note", get: (i) => esc(i.note || "") }, { label: "Amount", get: (i) => money(i.amount) }, { label: "Status", get: (i) => badge(i.status) }], bills, openInvoice)}</div>` : empty("No bills on this line yet.")}
@@ -2726,15 +2776,15 @@
       const blocks = projs.map((p) => {
         const lines = costLinesOf(p.id), b = sum(lines, (l) => l.budget), a = sum(lines, (l) => l.actual), c = sum(lines, (l) => l.committed);
         const used = (l) => pct(l.actual, l.budget);
-        const btns = (canSetBudget(u) ? btn("Set budget", () => setBudget(u, p), "small") : "") + (canAddExpense(u) ? btn("Add expense", () => addExpense(u, p.id), "small primary") : "");
+        const btns = (canSetBudget(u) ? btn(costLinesOf(p.id).some((l) => l.id) ? "Update BOQ budget" : "Set BOQ budget", () => setBudget(u, p), "small") : "") + (canAddExpense(u) ? btn("Add expense", () => addExpense(u, p.id), "small primary") : "");
         return `<section class="card"><div class="card-head"><h2>${esc(p.code + " " + p.name)}</h2><span class="grow"></span>${btns}</div>
           <p class="muted small">Budget ${money(b)} · Actual ${money(a)} (${pct(a, b)}%) · Committed ${money(c)} · Forecast ${money(a + c)} · Progress ${esc(p.progress)}%</p>
-          ${b ? "" : `<p class="note">No budget set yet.${canSetBudget(u) ? " Press Set budget and enter the total cost budget: it is shared over the lines automatically." : ""}</p>`}
-          <div class="tscroll">${table([{ label: "Cost line", get: (l) => esc(l.category) }, { label: "Budget", get: (l) => money(l.budget) }, { label: "Actual", get: (l) => money(l.actual) },
+          ${b ? "" : `<p class="note">No budget set yet.${canSetBudget(u) ? " Press Set BOQ budget, pick the sections and enter their cost amounts." : ""}</p>`}
+          <div class="tscroll">${table([{ label: "BOQ section", get: (l) => esc(l.category) }, { label: "Budget", get: (l) => (l.id ? money(l.budget) : "") }, { label: "Actual", get: (l) => money(l.actual) },
             { label: "Committed", get: (l) => (l.committed ? money(l.committed) : "") }, { label: "Forecast", get: (l) => money(l.forecast) },
             { label: "Used", get: (l) => (l.budget ? bar(used(l), used(l) > Number(p.progress) + 15) + `<small>${used(l)}%</small>` : "") }], lines, (l) => openCostLine(u, p, l))}</div></section>`;
       }).join("");
-      return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, {})}<p class="muted small">Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that cost line has used more than 15 points above the project's progress.</p>${blocks || empty("No projects.")}`;
+      return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, {})}<p class="muted small">Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that section has used more than 15 points above the project's progress.</p>${blocks || empty("No projects.")}`;
     }
     const rows = db.claims.filter((c) => inScope(u, c.project_id)).filter(byProjectFilter).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, { buttons: can(u, "cost", "admin") ? btn("New IPC claim", () => formModal("New IPC claim", [
@@ -2799,10 +2849,10 @@
       ${toolbar(u, { buttons: can(u, "procurement", "admin") ? btn("New PO", () => formModal("New purchase order", [
         { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
         { name: "supplier_id", label: "Supplier", type: "select", options: db.suppliers.map((s) => [s.id, s.name]), required: true },
-        { name: "cost_category", label: "Cost line", type: "select", options: COST_CATS, value: "Materials" },
+        { name: "cost_category", label: "BOQ section", type: "select", options: sectionOptions(state.project).map((o) => [o === NO_SECTION ? "" : o, o]) },
         { name: "description", label: "Items", required: true }, { name: "amount", label: "Amount (USD)", type: "number", required: true,
           help: "Orders of USD " + APPROVAL_LIMIT + " or more should come through a request so the MD approves first." }
-      ], async (v) => { if (!v.project_id) throw new Error("Choose the project for this PO."); if (v.amount >= APPROVAL_LIMIT) throw new Error("USD " + APPROVAL_LIMIT + " or more needs MD approval: create a Material or Purchase request instead."); await createPO(Object.assign(v, { request_id: "" })); }), "primary") : "" })}
+      ], async (v) => { if (!v.project_id) throw new Error("Choose the project for this PO."); if (v.amount >= APPROVAL_LIMIT) throw new Error("USD " + APPROVAL_LIMIT + " or more needs MD approval: create a Material or Purchase request instead."); await createPO(Object.assign(v, { request_id: "" })); }, "Save", { onReady: (m) => wireSections(m) }), "primary") : "" })}
       ${table([{ label: "PO", get: (p) => `<b>${esc(p.po_no)}</b>` + (p.split_flag ? ' <span class="late">split?</span>' : "") }, { label: "Items", get: (p) => esc(p.description) },
         { label: "Supplier", get: (p) => esc(supplierName(p.supplier_id)) }, { label: "Project", get: (p) => esc(projLabel(p.project_id)) }, { label: "Amount", get: (p) => money(p.amount) },
         { label: "Status", get: (p) => badge(p.status) }], rows, openPO)}`;
@@ -2814,7 +2864,7 @@
     const canPay = i.status === "Unpaid" && isFinance(u); // v23 rules: Finance only
     const pt = i.direction === "Payable" ? billParty(i) : null;
     detail(i.inv_no + " · " + i.party, [["Type", esc(i.direction)], ["Project", esc(projLabel(i.project_id))], ["Amount", money(i.amount)], ["Due", fmtDate(i.due_date)],
-      pt ? ["Paid to", esc(pt.name) + (pt.supplier_id ? " · supplier" : pt.sub_id ? " · subcontractor" : "")] : null, pt ? ["Cost line", esc(billCat(i))] : null,
+      pt ? ["Paid to", esc(pt.name) + (pt.supplier_id ? " · supplier" : pt.sub_id ? " · subcontractor" : "")] : null, pt ? ["BOQ section", esc(billCat(i) || NO_SECTION)] : null,
       i.note ? ["Note", esc(i.note)] : null, i.source_type === "manual" ? ["Added by", esc(staffName(i.created_by) + " (QS)")] : null,
       ["Status", badge(i.status)], ["Paid on", i.paid_at ? fmtDate(i.paid_at) : ""], ["Source", esc(i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no : i.source_type === "claim" ? "IPC claim" : i.source_type === "sub_payment" ? "Subcontractor payment " + ((byId("sub_payments", i.source_id) || {}).pc_no || "") : i.source_type === "retention" ? "Retention release" : i.source_type)]],
       canPay ? btn(i.direction === "Payable" ? "Mark paid" : "Mark received", async () => {
@@ -2841,14 +2891,14 @@
     const filters = `<div class="toolbar fx">${sel("p", "All projects", projs.map((p) => [p.id, p.code + " " + p.name]).concat([["office", "No project (office)"]]))}
       ${sel("sup", "All suppliers", usedSup.map((id) => [id, supplierName(id)]).sort((a, b) => a[1].localeCompare(b[1])))}
       ${sel("sub", "All subcontractors", usedSub.map((id) => [id, (byId("subcontractors", id) || {}).name || id]).sort((a, b) => a[1].localeCompare(b[1])))}
-      ${sel("c", "All cost lines", COST_CATS.map((c) => [c, c]))}${sel("st", "Paid and unpaid", [["Paid", "Paid"], ["Unpaid", "Unpaid"]])}
+      ${sel("c", "All BOQ sections", [...new Set(bills.map((i) => i._c).filter(Boolean))].sort().map((c) => [c, c]))}${sel("st", "Paid and unpaid", [["Paid", "Paid"], ["Unpaid", "Unpaid"]])}
       <input class="search" data-change="search" placeholder="Search" value="${esc(state.search)}"></div>`;
     return `<div class="tiles"><div class="tile"><small>Total expenses</small><b>${money(sum(rows, (i) => i.amount))}</b><span>${rows.length} bills</span></div>
       <div class="tile"><small>Paid</small><b>${money(sum(paid, (i) => i.amount))}</b><span>${paid.length} bills</span></div>
       <div class="tile ${unpaid.length ? "warn" : ""}"><small>Still to pay</small><b>${money(sum(unpaid, (i) => i.amount))}</b><span>${unpaid.length} bills</span></div></div>
       ${filters}<div class="tscroll">${table([{ label: "No.", get: (i) => `<b>${esc(i.inv_no)}</b>` }, { label: "Date", get: (i) => fmtDate(i.paid_at || i.due_date) },
         { label: "Project", get: (i) => esc(projLabel(i.project_id) || "Office") }, { label: "Paid to", get: (i) => esc(i._p.name) + (i._p.supplier_id ? ' <small class="muted">supplier</small>' : i._p.sub_id ? ' <small class="muted">subcontractor</small>' : "") },
-        { label: "Cost line", get: (i) => esc(i._c) }, { label: "Note", get: (i) => esc(i.note || (i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no || "" : "")) },
+        { label: "BOQ section", get: (i) => esc(i._c || "—") }, { label: "Note", get: (i) => esc(i.note || (i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no || "" : "")) },
         { label: "Amount", get: (i) => money(i.amount) }, { label: "Status", get: (i) => badge(i.status) }], rows, (i) => openInvoice(byId("invoices", i.id)))}</div>`;
   }
   SCREENS.finance = (u) => {
@@ -3638,15 +3688,17 @@
     const popts = projectOptions(u).filter((o) => { const id = Array.isArray(o) ? o[0] : (o && o.value != null ? o.value : o); return !id || canAssignSubs(u, id); });
     formModal(k.id ? "Edit contract" : "New contract · " + s.name, [
       { name: "project_id", label: "Project", type: "select", options: popts, required: true, value: k.project_id || state.project },
-      { name: "scope", label: "Scope of work", required: true, value: k.scope || "" }, { name: "contract_value", label: "Contract value (USD)", type: "number", required: true, value: k.contract_value || "" },
+      { name: "scope", label: "Scope of work", required: true, value: k.scope || "" },
+      { name: "cost_category", label: "BOQ section", type: "select", options: sectionOptions(k.project_id || state.project).map((o) => [o === NO_SECTION ? "" : o, o]), value: k.boq_section || "", help: "Payments to this subcontractor are booked to this section." }, { name: "contract_value", label: "Contract value (USD)", type: "number", required: true, value: k.contract_value || "" },
       { name: "retention_pct", label: "Retention", type: "select", options: [["0", "No retention"], ["5", "5%"], ["10", "10%"]], value: String(k.retention_pct == null ? 5 : k.retention_pct), help: "Not every subcontractor has retention. Choose No retention for small teams." },
       { name: "start_date", label: "Start", type: "date", value: k.start_date || today() }, { name: "end_date", label: "Finish", type: "date", value: k.end_date || "" }
     ], async (x) => {
       if (!canAssignSubs(u, x.project_id)) throw new Error("Only the PM of this project, the MD or QS can put a subcontractor on it.");
       x.contract_value = Number(x.contract_value) || 0; x.retention_pct = Number(x.retention_pct) || 0; x.end_date = x.end_date || null;
+      x.boq_section = x.cost_category || ""; delete x.cost_category;
       if (k.id) await patch("sub_contracts", k.id, x, s.name + " contract updated");
       else await save("sub_contracts", Object.assign(x, { sub_id: s.id, status: "Active", ratings: [], retention_released: false }), s.name + " contract on " + projLabel(x.project_id) + ": " + money(x.contract_value));
-    }, k.id ? "Save" : "Add contract");
+    }, k.id ? "Save" : "Add contract", { onReady: (m) => wireSections(m) });
   }
   function newPayment(k) {
     const s = byId("subcontractors", k.sub_id) || {};
@@ -3676,7 +3728,7 @@
       p.certified = cert; p.retention_amt = Math.round(p.certified * (Number(k.retention_pct) || 0)) / 100; if (v.note) p.note = v.note; }
     if (to === "PM approved") {
       const net = Number(x.certified) - Number(x.retention_amt);
-      await save("invoices", { inv_no: nextNo("invoices", "inv_no", "AP-"), direction: "Payable", project_id: k.project_id, party: s.name, source_type: "sub_payment", source_id: x.id, sub_id: k.sub_id || "", cost_category: "Subcontractors", amount: net,
+      await save("invoices", { inv_no: nextNo("invoices", "inv_no", "AP-"), direction: "Payable", project_id: k.project_id, party: s.name, source_type: "sub_payment", source_id: x.id, sub_id: k.sub_id || "", cost_category: k.boq_section || "", amount: net,
         due_date: new Date(Date.now() + 14 * 86400000).toLocaleDateString("en-CA"), status: "Unpaid", paid_at: null }, "Subcontractor bill " + s.name + " " + x.pc_no + ": " + money(net));
     }
     if (to === "Paid") { p.paid_at = nowIso(); const inv = db.invoices.find((i) => i.source_type === "sub_payment" && i.source_id === x.id && i.status === "Unpaid"); if (inv) await patch("invoices", inv.id, { status: "Paid", paid_at: nowIso() }, inv.inv_no + " paid"); }
@@ -3697,7 +3749,7 @@
   async function releaseRetention(k) {
     const s = byId("subcontractors", k.sub_id) || {}, amt = kRetention(k);
     if (!amt) { toast("No retention held on this contract.", true); return; }
-    await save("invoices", { inv_no: nextNo("invoices", "inv_no", "AP-"), direction: "Payable", project_id: k.project_id, party: s.name, source_type: "retention", source_id: k.id, sub_id: k.sub_id || "", cost_category: "Subcontractors", amount: amt, due_date: new Date(Date.now() + 14 * 86400000).toLocaleDateString("en-CA"), status: "Unpaid", paid_at: null }, "Retention release " + s.name + ": " + money(amt));
+    await save("invoices", { inv_no: nextNo("invoices", "inv_no", "AP-"), direction: "Payable", project_id: k.project_id, party: s.name, source_type: "retention", source_id: k.id, sub_id: k.sub_id || "", cost_category: k.boq_section || "", amount: amt, due_date: new Date(Date.now() + 14 * 86400000).toLocaleDateString("en-CA"), status: "Unpaid", paid_at: null }, "Retention release " + s.name + ": " + money(amt));
     await patch("sub_contracts", k.id, { retention_released: true }, s.name + " retention released: " + money(amt)); closeModal(); render(); toast("Retention " + money(amt) + " sent to Finance to pay");
   }
   function openSub(s) {
@@ -5482,27 +5534,19 @@
         { label: "", get: (a) => a.status === "Sent" ? `<button class="btn danger small" data-act="${act(() => annWithdraw(a))}">Withdraw</button>` : "" }], list, openAnnouncement)}</div></section>`;
   }
 
-  // v29: who PMs see, and the company standard for sharing a project budget over the cost lines
+  // v29: who PMs see
   function projectSettingsCard(u) {
-    const pm = canSetPmScope(u), bud = canSetBudget(u);
-    if (!pm && !bud) return "";
-    const all = pmSeesAll(), sp = companySplit();
-    const pmHtml = pm ? `<h3>What Project Managers see</h3>
+    const pm = canSetPmScope(u);
+    if (!pm) return "";
+    const all = pmSeesAll();
+    const pmHtml = `<h3>What Project Managers see</h3>
       <label class="chk"><input type="radio" name="pmscope" value="own" ${all ? "" : "checked"}> Only the projects they manage (standard)</label>
       <label class="chk"><input type="radio" name="pmscope" value="all" ${all ? "checked" : ""}> All projects</label>
-      <p class="muted small">The MD, QS, Finance, Admin and the System Admin always see all projects.</p>` : "";
-    const budHtml = bud ? `<h3>Budget split (company standard)</h3><p class="muted small">When QS enters a project's total cost budget, it is shared over the cost lines by these percentages. A project can still be changed on its own in Cost & Claims → Set budget.</p>
-      <div class="split-grid">${COST_CATS.map((c) => `<label class="field"><span>${esc(c)} (%)</span><input type="number" step="any" min="0" data-split="${esc(c)}" value="${esc(sp[c] != null ? sp[c] : 0)}"></label>`).join("")}</div>
-      <div class="quick">${btn("Save budget split", async () => {
-        if (!canSetBudget(me())) return toast("Only QS, the MD or the System Admin can change this", true);
-        const v = {}; document.querySelectorAll("[data-split]").forEach((el) => { v[el.dataset.split] = Number(el.value) || 0; });
-        const t = Math.round(sum(COST_CATS, (c) => v[c]) * 100) / 100;
-        if (t !== 100) return toast("The percentages add up to " + t + "%. They must add up to 100%.", true);
-        await putSetting("cost_split", v, "Budget split changed"); toast("Saved"); render(); }, "primary small")}</div>` : "";
+      <p class="muted small">The MD, QS, Finance, Admin and the System Admin always see all projects.</p>`;
     if (pm) AFTER.push(() => document.querySelectorAll('input[name="pmscope"]').forEach((el) => el.addEventListener("change", async () => {
       if (!canSetPmScope(me())) return toast("Only the System Admin, MD or QS can change this", true);
       await putSetting("pm_scope", { mode: el.value }, el.value === "all" ? "PMs see all projects" : "PMs see only their own projects"); toast("Saved"); render(); })));
-    return `<section class="card projset"><h2>Projects</h2>${pmHtml}${budHtml}</section>`;
+    return `<section class="card projset"><h2>Projects</h2>${pmHtml}</section>`;
   }
   SCREENS.admin = (u) => {
     const audit = db.audit_log.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);

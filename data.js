@@ -10,7 +10,7 @@
       short_name: "text", telegram_user: "text", start_date: "date", desk: "text", photo: "text", left_on: "date", staff_no: "text" },
     projects: { code: "text", name: "text", client: "text", location: "text", pm_id: "text", status: "text",
       start_date: "date", end_date: "date", contract_value: "numeric", budget: "numeric", progress: "numeric", lat: "numeric", lng: "numeric", scopes: "jsonb",
-      handover_date: "date", dlp_months: "int", archived_on: "date", archived_by: "text", budget_split: "jsonb" },
+      handover_date: "date", dlp_months: "int", archived_on: "date", archived_by: "text" },
     project_members: { project_id: "text", staff_id: "text", role: "text" },
     tasks: { project_id: "text", title: "text", assignee_id: "text", due_date: "date", status: "text", priority: "text", created_by: "text" },
     daily_reports: { project_id: "text", report_date: "date", author_id: "text", weather: "text", manpower: "int",
@@ -58,7 +58,7 @@
       amount: "numeric", status: "text", evidence: "jsonb", client_evidence: "jsonb", client_ref: "text", claim_id: "text", raised_by: "text", history: "jsonb" },
     // Subcontractors, their contracts per project (retention is optional) and their payment certificates (QS → PM → Finance)
     subcontractors: { name: "text", trade: "text", contact: "text", phone: "text", telegram: "text", patent: "boolean", vat: "boolean", insurance_until: "date", status: "text", notes: "text" },
-    sub_contracts: { sub_id: "text", project_id: "text", scope: "text", contract_value: "numeric", retention_pct: "numeric", start_date: "date", end_date: "date", status: "text",
+    sub_contracts: { sub_id: "text", project_id: "text", scope: "text", boq_section: "text", contract_value: "numeric", retention_pct: "numeric", start_date: "date", end_date: "date", status: "text",
       ratings: "jsonb", retention_released: "boolean" },
     sub_payments: { contract_id: "text", pc_no: "text", period_to: "date", claimed: "numeric", certified: "numeric", retention_amt: "numeric", status: "text", note: "text",
       evidence: "jsonb", history: "jsonb", paid_at: "timestamptz" },
