@@ -143,6 +143,15 @@ async def main():
         await pg.locator("#modal .typebtn", has_text="Payment").click(); await pg.wait_for_selector('#modal select[name="pay_to"]')
         ok("Payment request has Pay to and BOQ section", await pg.locator('#modal select[name="cost_category"]').count() == 1)
 
+        # Project codes: GID-<NAME>-<number>, number across all projects
+        await login(pg, "s01", "projects")
+        await pg.evaluate("""() => { const k = 'gid-demo-v6', d = JSON.parse(localStorage.getItem(k)); d.projects.find(p => p.id === 'p5').code = 'GID-ORCHID-001'; localStorage.setItem(k, JSON.stringify(d)); }""")
+        await login(pg, "s01", "projects")
+        await pg.locator(".main .btn", has_text="New project").first.click(); await pg.wait_for_selector('#modal input[name="code_name"]')
+        await pg.fill('#modal input[name="code_name"]', "river side")
+        hint = await pg.inner_text("#modal")
+        ok("code preview shows GID-RIVER-SIDE-002", "GID-RIVER-SIDE-002" in hint)
+        await pg.keyboard.press("Escape")
         ok("no page errors " + str(errs[:2]), not errs)
         await ctx.close()
         await b.close()

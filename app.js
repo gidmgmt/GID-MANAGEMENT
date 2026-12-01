@@ -365,8 +365,10 @@
     await patch("requests", req.id, { step_index: next, status: next >= req.steps.length ? "Approved" : "Pending", history }, req.ref_no + " approved: " + step.label);
   }
 
+  // the next number for this prefix only (AP and AR count separately). The database checks it again when saving
+  // (update-v29.sql), so two people saving at the same moment never get the same number.
   function nextNo(t, field, prefix) {
-    const n = db[t].map((r) => parseInt(String(r[field] || "").replace(/\D/g, ""), 10) || 0);
+    const n = db[t].filter((r) => String(r[field] || "").startsWith(prefix)).map((r) => parseInt(String(r[field] || "").slice(prefix.length).replace(/\D/g, ""), 10) || 0);
     return prefix + String((n.length ? Math.max.apply(null, n) : 0) + 1).padStart(4, "0");
   }
 
@@ -2116,19 +2118,37 @@
       });
     });
   }
+  // v29: project codes are GID-<SHORT NAME>-<number>; the number runs across all projects (GID-ORCHID-001, GID-RIVER-002…).
+  // The database checks it again when saving, so two projects never get the same number.
+  const codeName = (x) => String(x || "").toUpperCase().replace(/^GID-/, "").replace(/-\d+$/, "").replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+  const nextProjNo = () => 1 + Math.max(0, ...db.projects.map((p) => { const m = /^GID-.+-(\d+)$/.exec(String(p.code || "")); return m ? Number(m[1]) : 0; }));
+  const projectCode = (name) => "GID-" + codeName(name) + "-" + String(nextProjNo()).padStart(3, "0");
+  const codeField = (val) => ({ name: "code_name", label: "Short name for the project code", required: true, value: val || "", help: "Letters and numbers, for example ORCHID. The code becomes " + projectCode(val || "NAME") + "." });
+  function codeFromForm(v) {
+    const n = codeName(v.code_name); delete v.code_name;
+    if (!n) throw new Error("Type a short name for the project code, for example ORCHID.");
+    v.code = projectCode(n); return v.code;
+  }
+  function wireCodePreview(m) {
+    const inp = m.querySelector('input[name="code_name"]'); if (!inp) return;
+    const help = inp.closest(".field") && inp.closest(".field").querySelector("small");
+    const upd = () => { if (help) help.textContent = "Letters and numbers, for example ORCHID. The code becomes " + projectCode(inp.value || "NAME") + "."; };
+    inp.addEventListener("input", upd); upd();
+  }
   function newProject(u) {
     formModal("New project", [
-      { name: "code", label: "Code", required: true, value: "DEMO-1" + String(db.projects.length + 1).padStart(2, "0") }, { name: "name", label: "Name", required: true },
+      codeField(""), { name: "name", label: "Name", required: true },
       { name: "client", label: "Client" }, { name: "location", label: "City / province", value: "Phnom Penh" },
       { name: "pm_id", label: "Project Manager", type: "select", options: staffOptions(inGroup("PM")), required: true },
       { name: "start_date", label: "Start", type: "date", value: today() }, { name: "end_date", label: "Finish", type: "date" },
-      { name: "contract_value", label: "Contract value (USD)", type: "number" }, { name: "budget", label: "Cost budget (USD)", type: "number" }
+      { name: "contract_value", label: "Contract value (USD)", type: "number" }
     ], async (v) => {
+      codeFromForm(v);
       const pick = pickedScopes(document.getElementById("mform")); if (!pick.length) throw new Error("Choose the project scope: Full scope, or one or more scopes.");
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc; delete v.scope;
       await save("projects", Object.assign(v, ll, { status: "Active", progress: 0, scopes: defaultShares(pick) }), "New project " + v.code);
-    }, "Create project", { extraHtml: scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Update progress.</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); } });
+    }, "Create project", { extraHtml: scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Update progress.</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
   }
 
   // people who work on a project: its team plus the PM (everyone if the project has no team yet)
@@ -3369,17 +3389,18 @@
     if (status === "Won") {
       const pms = inGroup("PM");
       return formModal("Won · make project from " + v.svr_no, [
-        { name: "code", label: "Project code", required: true, value: "DEMO-1" + String(db.projects.length + 1).padStart(2, "0") },
+        codeField(""),
         { name: "name", label: "Project name", required: true, value: (v.work_type || "Project") + " · " + String(v.client).replace(/\s*\(.*\)$/, "") },
         { name: "pm_id", label: "Project Manager", type: "select", options: staffOptions(pms), required: true },
         { name: "start_date", label: "Start", type: "date" }, { name: "end_date", label: "Finish", type: "date" },
         { name: "contract_value", label: "Contract value (USD)", type: "number", value: v.quote_value || v.est_value || "" }
       ], async (x) => {
         if (!hasSitePin(v)) throw new Error("This site visit has no GPS pin. Edit the SVR and set the site location first.");
+        codeFromForm(x);
         const p = await save("projects", Object.assign(x, { client: v.client, location: v.city || "", lat: v.lat, lng: v.lng, status: "Active", progress: 0, budget: null, scopes: defaultShares(v.scopes && v.scopes.length ? v.scopes : ["Architecture"]) }), "New project " + x.code + " from " + v.svr_no);
         await patch("site_visits", v.id, { status: "Won", project_id: p.id }, v.svr_no + " won: project " + x.code);
-        toast(x.code + " created from " + v.svr_no);
-      }, "Create project");
+        toast(p.code + " created from " + v.svr_no);
+      }, "Create project", { onReady: (m) => wireCodePreview(m) });
     }
   }
   function openSvr(v) {

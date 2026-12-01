@@ -965,3 +965,10 @@ Object.assign(window.GID_KM, {
   "Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that section has used more than 15 points above the project's progress.": "ចំណាយជាក់ស្តែងមកពីហិរញ្ញវត្ថុ៖ វិក្កយបត្រអ្នកផ្គត់ផ្គង់ និងអ្នកម៉ៅការបន្ត សំណើដែលបានបង់ និងការចំណាយដែល QS បានបន្ថែម។ បានសន្យា = ការបញ្ជាទិញដែលបានចេញ ប៉ុន្តែមិនទាន់មានវិក្កយបត្រ។ របារពណ៌ទឹកក្រូចមានន័យថាផ្នែកនោះប្រើលើសវឌ្ឍនភាពគម្រោងជាង 15 ពិន្ទុ។"
 });
 window.GID_KM_PATTERNS.push([/^BOQ budget · (.+)$/, (m) => "ថវិកា BOQ · " + m[1]]);
+
+// v29: project codes GID-<NAME>-001
+Object.assign(window.GID_KM, {
+  "Short name for the project code": "ឈ្មោះខ្លីសម្រាប់លេខកូដគម្រោង",
+  "Type a short name for the project code, for example ORCHID.": "សូមវាយឈ្មោះខ្លីសម្រាប់លេខកូដគម្រោង ឧទាហរណ៍ ORCHID។"
+});
+window.GID_KM_PATTERNS.push([/^Letters and numbers, for example ORCHID\. The code becomes (\S+)\.$/, (m) => "អក្សរ និងលេខ ឧទាហរណ៍ ORCHID។ លេខកូដនឹងក្លាយជា " + m[1] + "។"]);

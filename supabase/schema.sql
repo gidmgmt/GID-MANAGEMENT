@@ -78,8 +78,7 @@ create table public.projects (
   handover_date date,
   dlp_months int,
   archived_on date,
-  archived_by text,
-  budget_split jsonb
+  archived_by text
 );
 
 create table public.project_members (
@@ -466,6 +465,7 @@ create table public.sub_contracts (
   sub_id text,
   project_id text,
   scope text,
+  boq_section text,
   contract_value numeric,
   retention_pct numeric,
   start_date date,
@@ -2415,20 +2415,21 @@ grant execute on function public.gid_accounts(text) to anon, authenticated;
 notify pgrst, 'reload schema';
 
 -- GID Management System - update for version 29. Safe to run twice; keeps all data.
--- 1. Project costs: every request, PO and bill carries a cost line; bills are linked to the supplier or subcontractor;
---    QS can add an expense (amount + note) that goes to Finance as a bill; the budget is one total shared by percentage.
+-- 1. Project costs: the budget is the project's BOQ sections (cost_lines: category = section, budget = cost amount),
+--    set and updated by QS or the MD. Every request, PO, subcontract and bill is booked to a section (cost_category /
+--    boq_section); bills are linked to the supplier or subcontractor; QS can add an expense that goes to Finance as a bill.
 -- 2. The Site Manager role becomes a Senior Site Engineer (sees only his own projects, like the site engineers).
 --    Whether PMs see all projects or only their own is a switch in Settings (app_settings key "pm_scope").
 
 alter table public.requests add column if not exists cost_category text;
 alter table public.requests add column if not exists pay_to text;
+alter table public.sub_contracts add column if not exists boq_section text;
 alter table public.purchase_orders add column if not exists cost_category text;
 alter table public.invoices add column if not exists cost_category text;
 alter table public.invoices add column if not exists supplier_id text;
 alter table public.invoices add column if not exists sub_id text;
 alter table public.invoices add column if not exists note text;
 alter table public.invoices add column if not exists created_by text;
-alter table public.projects add column if not exists budget_split jsonb;
 
 -- Fill the links on bills that already exist (nothing is removed)
 update public.invoices i set supplier_id = po.supplier_id
@@ -2438,12 +2439,58 @@ update public.invoices i set sub_id = k.sub_id
   where i.source_type = 'sub_payment' and i.source_id = x.id and coalesce(i.sub_id, '') = '';
 update public.invoices i set sub_id = k.sub_id
   from public.sub_contracts k where i.source_type = 'retention' and i.source_id = k.id and coalesce(i.sub_id, '') = '';
-update public.invoices set cost_category = 'Subcontractors'
-  where source_type in ('sub_payment', 'retention') and cost_category is null;
 
 -- Eng Phea: Site Manager -> Senior Site Engineer (only if still marked as Site Manager)
 update public.staff set title = 'Senior Site Engineer',
   tags = btrim(regexp_replace(coalesce(tags, ''), '(^|,|\s)SITEMGR(?=$|,|\s)', '', 'g'), ', ')
 where tags ilike '%SITEMGR%';
+
+-- 3. Numbers never repeat. The app proposes the next number (REQ-0001, PO-0001, AP-0001, AR-0001, EV-0001, VO-…, TC-…,
+--    GID-<NAME>-001). When saving, the database checks it: if someone else took that number a moment earlier, it gives
+--    the next free one. Project codes count across all projects (GID-ORCHID-001, GID-RIVER-002…).
+create or replace function private.gid_number() returns trigger
+language plpgsql security definer set search_path = public, private as $$
+declare col text := TG_ARGV[0]; val text; pre text; digits text; num int; mx int; taken boolean; tbl text := format('%I.%I', TG_TABLE_SCHEMA, TG_TABLE_NAME);
+begin
+  val := to_jsonb(NEW) ->> col;
+  if val is null or val !~ '\d+$' then return NEW; end if;
+  pre := substring(val from '^(.*?)\d+$'); digits := substring(val from '(\d+)$');
+  perform pg_advisory_xact_lock(hashtext(tbl || ':' || col));
+  if TG_TABLE_NAME = 'projects' and val like 'GID-%' then
+    -- the number after the name runs across all GID project codes
+    num := digits::int;
+    select exists(select 1 from public.projects where id <> NEW.id and code like 'GID-%' and substring(code from '-(\d+)$')::int = num) into taken;
+    if taken then
+      select coalesce(max(substring(code from '-(\d+)$')::int), 0) + 1 into mx from public.projects where code ~ '^GID-.+-\d+$';
+      NEW := jsonb_populate_record(NEW, jsonb_build_object(col, pre || lpad(mx::text, greatest(length(digits), 3), '0')));
+    end if;
+    return NEW;
+  end if;
+  execute format('select exists(select 1 from %s where %I = $1 and id <> $2)', tbl, col) into taken using val, NEW.id;
+  if taken then
+    execute format('select coalesce(max(substring(%I from ''(\d+)$'')::int), 0) + 1 from %s where left(%I, $1) = $2 and %I ~ ''\d+$''', col, tbl, col, col)
+      into mx using length(pre), pre;
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(col, pre || lpad(mx::text, length(digits), '0')));
+  end if;
+  return NEW;
+end $$;
+revoke all on function private.gid_number() from public, anon, authenticated;
+
+drop trigger if exists gid_number on public.requests;        create trigger gid_number before insert on public.requests        for each row execute function private.gid_number('ref_no');
+drop trigger if exists gid_number on public.purchase_orders; create trigger gid_number before insert on public.purchase_orders for each row execute function private.gid_number('po_no');
+drop trigger if exists gid_number on public.invoices;        create trigger gid_number before insert on public.invoices        for each row execute function private.gid_number('inv_no');
+drop trigger if exists gid_number on public.events;          create trigger gid_number before insert on public.events          for each row execute function private.gid_number('no');
+drop trigger if exists gid_number on public.variations;      create trigger gid_number before insert on public.variations      for each row execute function private.gid_number('vo_no');
+drop trigger if exists gid_number on public.tests;           create trigger gid_number before insert on public.tests           for each row execute function private.gid_number('test_no');
+drop trigger if exists gid_number on public.projects;        create trigger gid_number before insert on public.projects        for each row execute function private.gid_number('code');
+
+-- last guard: the same number can never be stored twice
+create unique index if not exists requests_ref_no_uq on public.requests (ref_no) where ref_no is not null;
+create unique index if not exists purchase_orders_po_no_uq on public.purchase_orders (po_no) where po_no is not null;
+create unique index if not exists invoices_inv_no_uq on public.invoices (inv_no) where inv_no is not null;
+create unique index if not exists events_no_uq on public.events (no) where no is not null;
+create unique index if not exists variations_vo_no_uq on public.variations (vo_no) where vo_no is not null;
+create unique index if not exists tests_test_no_uq on public.tests (test_no) where test_no is not null;
+create unique index if not exists projects_code_uq on public.projects (code) where code is not null;
 
 notify pgrst, 'reload schema';
