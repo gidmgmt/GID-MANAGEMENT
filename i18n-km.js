@@ -905,3 +905,46 @@ Object.assign(window.GID_KM, {
   "As-built drawings": "ប្លង់សាងសង់ជាក់ស្តែង (As-built)"
 });
 window.GID_KM_PATTERNS.push([/^Assign subcontractor · (.+)$/, (m) => "ចាត់តាំងអ្នកម៉ៅការបន្ត · " + m[1]]);
+
+// v29: project costs, expenses in Finance, project settings
+Object.assign(window.GID_KM, {
+  "Set budget": "កំណត់ថវិកា", "Add expense": "បន្ថែមការចំណាយ", "Committed": "បានសន្យា (មិនទាន់ចេញវិក្កយបត្រ)", "Forecast": "ការព្យាករ",
+  "Materials": "សម្ភារៈ", "Labour": "កម្លាំងពលកម្ម", "Equipment": "គ្រឿងចក្រ និងឧបករណ៍", "Site overheads": "ចំណាយទូទៅការដ្ឋាន", "Design and consultants": "ការរចនា និងអ្នកប្រឹក្សា",
+  "No budget set yet.": "មិនទាន់កំណត់ថវិកានៅឡើយ។",
+  "No budget set yet. Press Set budget and enter the total cost budget: it is shared over the lines automatically.": "មិនទាន់កំណត់ថវិកានៅឡើយ។ ចុច \"កំណត់ថវិកា\" ហើយបញ្ចូលថវិកាចំណាយសរុប៖ ប្រព័ន្ធនឹងបែងចែកទៅតាមជួរដោយស្វ័យប្រវត្តិ។",
+  "Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that cost line has used more than 15 points above the project's progress.": "ចំណាយជាក់ស្តែងមកពីហិរញ្ញវត្ថុ៖ វិក្កយបត្រអ្នកផ្គត់ផ្គង់ និងអ្នកម៉ៅការបន្ត សំណើដែលបានបង់ និងការចំណាយដែល QS បានបន្ថែម។ បានសន្យា = ការបញ្ជាទិញដែលបានចេញ ប៉ុន្តែមិនទាន់មានវិក្កយបត្រ។ របារពណ៌ទឹកក្រូចមានន័យថាជួរចំណាយនោះប្រើលើសវឌ្ឍនភាពគម្រោងជាង 15 ពិន្ទុ។",
+  "Total cost budget (USD)": "ថវិកាចំណាយសរុប (USD)",
+  "One number, for example from the BOQ total. It is shared over the lines below.": "លេខតែមួយ ឧទាហរណ៍ពីសរុប BOQ។ វានឹងត្រូវបែងចែកទៅតាមជួរខាងក្រោម។",
+  "Save budget": "រក្សាទុកថវិកា",
+  "The percentages start from the company standard (set in Settings). Change them only if this project is different. They must add up to 100%.": "ភាគរយចាប់ផ្តើមពីស្តង់ដារក្រុមហ៊ុន (កំណត់ក្នុងការកំណត់)។ កែប្រែតែពេលគម្រោងនេះខុសពីធម្មតា។ សរុបត្រូវស្មើ 100%។",
+  "Enter the total cost budget.": "សូមបញ្ចូលថវិកាចំណាយសរុប។",
+  "Only QS, the MD or the System Admin can set the budget": "មានតែ QS នាយក ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះដែលអាចកំណត់ថវិកាបាន",
+  "Only QS, the MD or the System Admin can set the budget.": "មានតែ QS នាយក ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះដែលអាចកំណត់ថវិកាបាន។",
+  "Only QS can add an expense": "មានតែ QS ប៉ុណ្ណោះដែលអាចបន្ថែមការចំណាយបាន", "Only QS can add an expense.": "មានតែ QS ប៉ុណ្ណោះដែលអាចបន្ថែមការចំណាយបាន។",
+  "Paid to": "បង់ទៅ", "Someone else (write the name)": "អ្នកផ្សេង (សរសេរឈ្មោះ)", "Name (if someone else)": "ឈ្មោះ (បើជាអ្នកផ្សេង)",
+  "Only when it is not a supplier or subcontractor, for example a labour team.": "សម្រាប់តែពេលមិនមែនជាអ្នកផ្គត់ផ្គង់ ឬអ្នកម៉ៅការបន្ត ឧទាហរណ៍ក្រុមកម្មករ។",
+  "Enter the amount.": "សូមបញ្ចូលចំនួនទឹកប្រាក់។", "Choose the project.": "សូមជ្រើសគម្រោង។", "Choose who was paid, or write the name.": "សូមជ្រើសអ្នកទទួលប្រាក់ ឬសរសេរឈ្មោះ។",
+  "Bills (actual)": "វិក្កយបត្រ (ជាក់ស្តែង)", "Orders not billed yet (committed)": "ការបញ្ជាទិញមិនទាន់មានវិក្កយបត្រ (បានសន្យា)", "No bills on this line yet.": "មិនទាន់មានវិក្កយបត្រលើជួរនេះទេ។",
+  "Pay to": "បង់ទៅ", "The supplier or subcontractor this payment goes to.": "អ្នកផ្គត់ផ្គង់ ឬអ្នកម៉ៅការបន្តដែលទទួលការទូទាត់នេះ។",
+  "Choose who this payment goes to.": "សូមជ្រើសអ្នកទទួលការទូទាត់នេះ។", "Choose the project for this PO.": "សូមជ្រើសគម្រោងសម្រាប់ PO នេះ។",
+  "Added by": "បន្ថែមដោយ", "supplier": "អ្នកផ្គត់ផ្គង់", "subcontractor": "អ្នកម៉ៅការបន្ត",
+  "Project expenses": "ការចំណាយគម្រោង", "Total expenses": "ការចំណាយសរុប", "Still to pay": "នៅត្រូវបង់", "No project (office)": "គ្មានគម្រោង (ការិយាល័យ)",
+  "All suppliers": "អ្នកផ្គត់ផ្គង់ទាំងអស់", "All subcontractors": "អ្នកម៉ៅការបន្តទាំងអស់", "All cost lines": "ជួរចំណាយទាំងអស់", "Paid and unpaid": "បានបង់ និងមិនទាន់បង់",
+  "Project settings.": "ការកំណត់គម្រោង។", "What Project Managers see": "អ្វីដែលប្រធានគម្រោងមើលឃើញ",
+  "Only the projects they manage (standard)": "តែគម្រោងដែលខ្លួនគ្រប់គ្រង (ស្តង់ដារ)",
+  "The MD, QS, Finance, Admin and the System Admin always see all projects.": "នាយក QS ហិរញ្ញវត្ថុ រដ្ឋបាល និងអ្នកគ្រប់គ្រងប្រព័ន្ធ តែងតែមើលឃើញគម្រោងទាំងអស់។",
+  "Budget split (company standard)": "ការបែងចែកថវិកា (ស្តង់ដារក្រុមហ៊ុន)",
+  "When QS enters a project's total cost budget, it is shared over the cost lines by these percentages. A project can still be changed on its own in Cost & Claims → Set budget.": "ពេល QS បញ្ចូលថវិកាចំណាយសរុបរបស់គម្រោង វានឹងត្រូវបែងចែកទៅតាមជួរចំណាយតាមភាគរយទាំងនេះ។ គម្រោងនីមួយៗនៅតែអាចកែដោយឡែកបាន ក្នុង ថ្លៃដើម និងការទាមទារ → កំណត់ថវិកា។",
+  "Save budget split": "រក្សាទុកការបែងចែកថវិកា",
+  "Only QS, the MD or the System Admin can change this": "មានតែ QS នាយក ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះដែលអាចប្តូរបាន",
+  "Only the System Admin, MD or QS can change this": "មានតែអ្នកគ្រប់គ្រងប្រព័ន្ធ នាយក ឬ QS ប៉ុណ្ណោះដែលអាចប្តូរបាន"
+});
+window.GID_KM_PATTERNS.push(
+  [/^Budget (\S+) · Actual (\S+) \((\d+)%\) · Committed (\S+) · Forecast (\S+) · Progress (\d+)%$/, (m) => "ថវិកា " + m[1] + " · ជាក់ស្តែង " + m[2] + " (" + m[3] + "%) · បានសន្យា " + m[4] + " · ការព្យាករ " + m[5] + " · វឌ្ឍនភាព " + m[6] + "%"],
+  [/^Budget (\S+) · Actual (\S+) · Committed (\S+)$/, (m) => "ថវិកា " + m[1] + " · ជាក់ស្តែង " + m[2] + " · បានសន្យា " + m[3]],
+  [/^Set budget · (.+)$/, (m) => "កំណត់ថវិកា · " + m[1]],
+  [/^(Materials|Labour|Subcontractors|Equipment|Site overheads|Design and consultants|Other) \(%\)$/, (m, tr) => tr(m[1]) + " (%)"],
+  [/^The percentages add up to ([\d.]+)%\. They must add up to 100%\.$/, (m) => "ភាគរយសរុបបាន " + m[1] + "%។ ត្រូវតែស្មើ 100%។"],
+  [/^(AP-\d+) sent to Finance to pay$/, (m) => m[1] + " បានផ្ញើទៅហិរញ្ញវត្ថុដើម្បីបង់"],
+  [/^(.+) · (supplier|subcontractor)$/, (m, tr) => m[1] + " · " + tr(m[2])]
+);

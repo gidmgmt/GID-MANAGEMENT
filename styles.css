@@ -1792,3 +1792,11 @@ html[data-theme="dark"] .mt-picks { border-color: rgba(255, 255, 255, .1); }
 .mt-grp { grid-column: 1 / -1; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #2e7d3a; margin: 8px 0 2px; }
 .mt-grp[hidden] { display: none; }
 html[data-theme="dark"] .mt-grp { color: #8fd19e; }
+
+/* v29: project expenses filters, budget split grid */
+.toolbar.fx { flex-wrap: wrap; gap: 8px; }
+.toolbar.fx select { max-width: 220px; }
+.split-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; margin: 8px 0; }
+.projset h3 { margin: 14px 0 6px; font-size: 15px; }
+.projset .chk { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+@media (max-width: 640px) { .toolbar.fx select { max-width: none; flex: 1 1 45%; } .split-grid { grid-template-columns: 1fr 1fr; } }

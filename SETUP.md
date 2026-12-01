@@ -271,3 +271,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **Design tasks:** when the task is for a designer, the suggestions switch to a design list (Architecture, Structure, MEP, ELV, general design). "Pick from list" has two tabs, Site work and Design, with a search box. Anyone can still type their own task.
 - **Subcontractors on a project:** inside a project → Subcontractors → **Assign subcontractor**. Only the PM of that project, the MD and QS can do it (Finance no longer can).
 - **PMs see only their own projects:** a PM sees the projects where they are the project's PM or listed as PM in its team. The MD, QS, Finance, Admin, System Admin, Site Manager and Head of Design still see all projects.
+- **Project costs (Cost & Claims):** QS (or the MD / System Admin) presses **Set budget** and enters one number, the project's total cost budget. It is shared over the cost lines (Materials, Labour, Subcontractors, Equipment, Site overheads, Design and consultants, Other) by the company standard percentages, which can be changed in Settings or for one project. **Actual** fills itself from Finance (supplier and subcontractor bills, paid requests). **Committed** = orders issued but not billed yet. **Forecast** = Actual + Committed. Tap a line to see the bills behind it.
+- **Add expense (QS):** amount, cost line, who was paid (supplier, subcontractor or another name) and a note. It goes to Finance as a bill to pay.
+- **POs and requests** now carry a cost line. A Payment request must say which supplier or subcontractor is paid. A PO must have a project.
+- **Finance → Project expenses:** every bill in one list, filtered by project, supplier, subcontractor, cost line and paid/unpaid, with totals.
+- **Settings → Projects** (System Admin, MD, QS): choose whether PMs see only their own projects (standard) or all projects; set the company budget split.
+- **Site Manager → Senior Site Engineer:** Eng Phea now works like the site engineers and sees only the projects he is on.
+- Database: run `supabase/update-v29.sql`.
