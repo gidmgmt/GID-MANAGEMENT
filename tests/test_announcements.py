@@ -74,7 +74,7 @@ async def main():
         await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(700)
         ok("confirm asks 'Send to 5 people?'", dialogs[-1] == "Send to 5 people?")
         a2 = await pg.evaluate(f"{DB}.announcements.find(a=>a.title==='Finance team meeting')")
-        ok("department saved as a department", a2["audience"] == {"groups": ["FIN"], "staff": []} and sorted(a2["recipients"]) == ["s34", "s35", "s36", "s37", "s38"])
+        ok("department saved as a department", a2["audience"] == {"groups": ["FIN"], "staff": []} and sorted(a2["recipients"]) == ["s34", "s35", "s36", "s38", "s41"])
         await shot(pg, "ann-history-desktop")
 
         # recipients see the banners

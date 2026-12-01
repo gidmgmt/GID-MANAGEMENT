@@ -2524,4 +2524,32 @@ grant execute on function public.gid_files_check(text) to service_role;
 grant execute on function public.gid_files_get(text) to service_role;
 grant execute on function public.gid_files_set(text, text) to service_role;
 
+-- 5. Staff list from the 2026 company profile (decided by Jack, 2 Dec 2026). Each change applies only if the old value is
+--    still there, so running this twice, or after HR edited someone, changes nothing more. Nobody is deleted.
+update public.staff set title = 'Senior Project Manager' where id = 's02' and title = 'Project Manager';
+update public.staff set name = 'Chev Thuna' where id = 's09' and name = 'Chiev Thuna';
+update public.staff set name = 'Chom Vathanak' where id = 's11' and name = 'Chomreon Vathanak';
+update public.staff set name = 'Yim Chamroen' where id = 's13' and name = 'Yim Chomroen';
+update public.staff set name = 'Vay Thona' where id = 's16' and name = 'Vay Thuna';
+update public.staff set title = 'Architect' where id = 's20' and title = 'Designer';
+update public.staff set name = 'Mach Sophanith' where id = 's22' and name = 'Mach Sophannith';
+update public.staff set title = 'Architect Designer' where id = 's23' and title = 'Designer';
+update public.staff set title = 'Designer' where id in ('s26', 's27') and title = 'Intern';
+update public.staff set name = 'Kontho Sochivo' where id = 's29' and name = 'So Chivo';
+update public.staff set name = 'Kry Meng Long' where id = 's30' and name = 'Kry Menglong';
+update public.staff set name = 'Sou Sorphea' where id = 's36' and name = 'Sou Sophea';
+update public.staff set name = 'Park Vuthy' where id = 's39' and name = 'Park Vuthea';
+update public.staff set name = 'Bo Bun Heng', title = 'Ass. Admin | Delivery' where id = 's40' and name = 'Bo Bunheng';
+-- no longer in the company profile: marked as left (history kept; any sign-in account is switched off by the v24 trigger)
+update public.staff set left_on = date '2026-12-01' where id = 's25' and name = 'Tep Remy' and left_on is null;
+update public.staff set left_on = date '2026-12-01' where id = 's37' and name = 'Moeng Sopheakneath' and left_on is null;
+-- joined (the cleaner gets no group, so no access to any module)
+insert into public.staff (id, name, title, groups, tags, staff_no) values
+  ('s41', 'Pos Danith', 'Ass. Accountant', 'FIN', '', 'GID-041'),
+  ('s42', 'Phan Chin', 'Ass. Procurement', 'ADMIN', '', 'GID-042'),
+  ('s43', 'Lim Phala', 'Cleaner', '', '', 'GID-043'),
+  ('s44', 'Chhon Chhour', 'Structural Design', 'ENG', '', 'GID-044'),
+  ('s45', 'Na Panhapich', 'Internship Site Engineer', 'SITE', '', 'GID-045')
+on conflict (id) do nothing;
+
 notify pgrst, 'reload schema';

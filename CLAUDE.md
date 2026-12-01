@@ -56,7 +56,7 @@ python3 tests/smoke.py       # every screen × 13 roles × desktop/phone × Engl
 python3 tests/workflows.py   # variations, subcontractor payments, retention, test sheets, handover
 ```
 Use `tests/harness.py` (`new_context`, `login(pg, staff_id, route)`) for new tests. It runs offline in local mode, never touches Supabase, and opens the app as a remembered device, so **nobody needs the passkey for testing**. Never ask Jack for the passkey or write it anywhere.
-Staff ids: s01 MD · s02–s05 PM · s06 Site Manager · s07–s17 site engineers · s18 Head of Design · s19–s27 design · s28 structural · s29 QA/QC · s30 Document Engineer (backup admin) · s31–s33 QS (s33 System Admin) · s34–s38 Finance · s35 HR · s39 Procurement · s40 Admin.
+Staff ids: s01 MD · s02 Senior PM · s03–s05 PM · s06 Senior Site Engineer (former Site Manager) · s07–s17 site engineers · s18 Head of Design · s19–s27 design · s28 structural · s29 QA/QC · s30 Document Engineer (backup admin) · s31–s33 QS (s33 System Admin) · s34–s38 Finance · s35 HR · s39 Procurement · s40 Admin · s41 Ass. Accountant · s42 Ass. Procurement · s43 Cleaner (no access) · s44 Structural Design (ENG) · s45 Intern site engineer. Left: s25, s37.
 
 ## Deploying (lead only)
 1. All tests pass; security review done.

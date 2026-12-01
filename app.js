@@ -48,10 +48,10 @@
   }
 
 
-  // Staff photos come from the 2026 org chart (img/staff/s01.jpg ... s40.jpg). New staff without a photo show initials.
-  const hasPhoto = (s) => s && /^s(0[1-9]|[1-3][0-9]|40)$/.test(s.id);
+  // Staff photos (colour) come from the 2026 company profile org chart (img/staff/s01.jpg ... s45.jpg). New staff without a photo show initials.
+  const hasPhoto = (s) => s && /^s(0[1-9]|[1-3][0-9]|4[0-5])$/.test(s.id);
   const initialsOf = (s) => String((s && s.name) || "?").split(" ").map((x) => x[0]).join("").slice(0, 2);
-  function avatar(s, cls) { cls = cls || "av"; const src = s && s.photo ? s.photo : hasPhoto(s) ? `img/staff/${s.id}.jpg?v=16` : ""; return src ? `<img class="${cls} pic" src="${esc(src)}" alt="" loading="lazy">` : `<span class="${cls}">${esc(initialsOf(s))}</span>`; }
+  function avatar(s, cls) { cls = cls || "av"; const src = s && s.photo ? s.photo : hasPhoto(s) ? `img/staff/${s.id}.jpg?v=29` : ""; return src ? `<img class="${cls} pic" src="${esc(src)}" alt="" loading="lazy">` : `<span class="${cls}">${esc(initialsOf(s))}</span>`; }
 
   // ================= data store =================
   const db = {};
@@ -4275,8 +4275,10 @@
   // Rows inside a department: one row for each level, like the company chart
   function orgRows(list, dept) {
     if (dept === "PROJECT") {
+      // like the company chart: the Senior Project Manager on top, then the Project Managers, then the site team in one row
       const pms = list.filter((s) => groupsOf(s)[0] === "PM").sort(orgSort), site = list.filter((s) => groupsOf(s)[0] !== "PM").sort(orgSort);
-      return [pms, site].filter((r) => r.length);
+      const spm = pms.filter((s) => /senior/i.test(s.title)), opm = pms.filter((s) => !/senior/i.test(s.title));
+      return [spm, opm, site].filter((r) => r.length);
     }
     const rows = {}; list.slice().sort(orgSort).forEach((s) => { const t = Math.max(1, orgTier(s)); (rows[t] = rows[t] || []).push(s); });
     return Object.keys(rows).sort().map((k) => rows[k]);

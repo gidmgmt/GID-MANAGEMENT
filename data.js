@@ -163,45 +163,51 @@
       desk: DESK[String(groups).split(",")[0]] || "", start_date: "2024-0" + (1 + Number(id.slice(1)) % 9) + "-01", staff_no: "GID-" + id.slice(1).padStart(3, "0") });
     const staff = [
       S("s01", "Phan Vibol", "Managing Director", "EXEC", "MD"),
-      S("s02", "Suos Piseth", "Project Manager", "PM"),
+      S("s02", "Suos Piseth", "Senior Project Manager", "PM"),
       S("s03", "Kum Sophea", "Project Manager", "PM"),
       S("s04", "Khy Sokhim", "Project Manager", "PM"),
       S("s05", "Chhun Chhay Piseth", "Project Manager", "PM"),
       S("s06", "Eng Phea", "Senior Site Engineer", "SITE", ""),
       S("s07", "Se Sothavan", "Senior Site Engineer", "SITE"),
       S("s08", "Kum Sovann", "Senior Site Engineer", "SITE"),
-      S("s09", "Chiev Thuna", "Senior Site Engineer", "SITE"),
+      S("s09", "Chev Thuna", "Senior Site Engineer", "SITE"),
       S("s10", "Khaun Bunthann", "Senior Site Engineer", "SITE"),
-      S("s11", "Chomreon Vathanak", "Site Engineer", "SITE"),
+      S("s11", "Chom Vathanak", "Site Engineer", "SITE"),
       S("s12", "Kim Keopichmonith", "Site Engineer", "SITE"),
-      S("s13", "Yim Chomroen", "Site Engineer", "SITE"),
+      S("s13", "Yim Chamroen", "Site Engineer", "SITE"),
       S("s14", "Meas Oudom", "Site Engineer", "SITE"),
       S("s15", "Yin Sothearak", "Site Engineer", "SITE"),
-      S("s16", "Vay Thuna", "Site Engineer", "SITE"),
+      S("s16", "Vay Thona", "Site Engineer", "SITE"),
       S("s17", "Boeurn Samros", "Site Engineer", "SITE"),
       S("s18", "Sean Pisal", "Senior Architect", "DESIGN", "HEAD"),
       S("s19", "Panha Sakvita", "Senior Architect", "DESIGN"),
-      S("s20", "Seng Amatak", "Designer", "DESIGN"),
+      S("s20", "Seng Amatak", "Architect", "DESIGN"),
       S("s21", "Oung Russy", "Designer", "DESIGN"),
-      S("s22", "Mach Sophannith", "Designer", "DESIGN"),
-      S("s23", "Chhoeurn Sopheap", "Designer", "DESIGN"),
+      S("s22", "Mach Sophanith", "Designer", "DESIGN"),
+      S("s23", "Chhoeurn Sopheap", "Architect Designer", "DESIGN"),
       S("s24", "Mon Bophavatey", "Designer", "DESIGN"),
-      S("s25", "Tep Remy", "Designer", "DESIGN"),
-      S("s26", "Heng Chhairong", "Intern", "DESIGN"),
-      S("s27", "Kong Sreylen", "Intern", "DESIGN"),
+      Object.assign(S("s25", "Tep Remy", "Designer", "DESIGN"), { left_on: "2026-12-01" }),
+      S("s26", "Heng Chhairong", "Designer", "DESIGN"),
+      S("s27", "Kong Sreylen", "Designer", "DESIGN"),
       S("s28", "Channa Koemty", "Structural Engineer", "ENG"),
-      S("s29", "So Chivo", "MEP Inspector", "ENG", "QAQC"),
-      S("s30", "Kry Menglong", "Document Engineer", "ENG", "DOC,BACKUPADMIN"),
+      S("s29", "Kontho Sochivo", "MEP Inspector", "ENG", "QAQC"),
+      S("s30", "Kry Meng Long", "Document Engineer", "ENG", "DOC,BACKUPADMIN"),
       S("s31", "Sovath Sopharith", "Senior Quantity Surveyor", "QS", "HEAD"),
       S("s32", "Roeurn Rada", "IPC Claim", "QS", "QAQC"),
       S("s33", "Hang Sokpanha", "Quantity Surveyor", "QS", "SYSADMIN"),
       S("s34", "Chan Sreypeov", "Finance Manager", "FIN", "HEAD,FINMGR"),
       S("s35", "Taing Sivgech", "Administration", "FIN,ADMIN", "HR"),
-      S("s36", "Sou Sophea", "Accountant", "FIN"),
-      S("s37", "Moeng Sopheakneath", "Ass. Accountant", "FIN"),
+      S("s36", "Sou Sorphea", "Accountant", "FIN"),
+      Object.assign(S("s37", "Moeng Sopheakneath", "Ass. Accountant", "FIN"), { left_on: "2026-12-01" }),
       S("s38", "Phorn Gekseang", "Book Keeping Officer", "FIN"),
-      S("s39", "Park Vuthea", "Procurement", "ADMIN", "PROC"),
-      S("s40", "Bo Bunheng", "Ass. Admin", "ADMIN")
+      S("s39", "Park Vuthy", "Procurement", "ADMIN", "PROC"),
+      S("s40", "Bo Bun Heng", "Ass. Admin | Delivery", "ADMIN"),
+      // joined in the 2026 company profile
+      S("s41", "Pos Danith", "Ass. Accountant", "FIN"),
+      S("s42", "Phan Chin", "Ass. Procurement", "ADMIN"),
+      S("s43", "Lim Phala", "Cleaner", ""),
+      S("s44", "Chhon Chhour", "Structural Design", "ENG"),
+      S("s45", "Na Panhapich", "Internship Site Engineer", "SITE")
     ];
 
     const projects = [
@@ -231,7 +237,7 @@
       M("p3", "s10", "Senior Site Engineer"), M("p3", "s16", "Site Engineer"), M("p3", "s17", "Site Engineer"),
       M("p4", "s13", "Site Engineer"), M("p5", "s15", "Site Engineer"), M("p3", "s06", "Senior Site Engineer"), M("p5", "s06", "Senior Site Engineer"),
       M("p1", "s20", "Designer"), M("p1", "s22", "Designer"), M("p1", "s26", "Intern"), M("p2", "s21", "Designer"), M("p2", "s24", "Designer"),
-      M("p2", "s27", "Intern"), M("p3", "s23", "Designer"), M("p4", "s25", "Designer"), M("p5", "s21", "Designer")
+      M("p2", "s27", "Designer"), M("p3", "s23", "Designer"), M("p4", "s26", "Designer"), M("p5", "s21", "Designer")
     ];
 
     let t = 0;
