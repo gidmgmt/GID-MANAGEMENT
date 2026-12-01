@@ -857,3 +857,51 @@ Object.assign(window.GID_KM, {
   "Site cleaning": "សម្អាតការដ្ឋាន"
 });
 window.GID_KM_PATTERNS.push([/^(\d+) tasks assigned$/, (m) => "បានចាត់តាំងកិច្ចការ " + m[1]]);
+
+// v29: task giving for QS and MD, default design tasks, assigning subcontractors from a project
+Object.assign(window.GID_KM, {
+  "Assign subcontractor": "ចាត់តាំងអ្នកម៉ៅការបន្ត",
+  "No subcontractors on this project yet.": "មិនទាន់មានអ្នកម៉ៅការបន្តលើគម្រោងនេះនៅឡើយ។",
+  "Add the subcontractor first in Subcontractors": "សូមបន្ថែមអ្នកម៉ៅការបន្តជាមុនសិន ក្នុងផ្នែកអ្នកម៉ៅការបន្ត",
+  "Only the PM of this project, the MD or QS can do this": "មានតែ PM នៃគម្រោងនេះ នាយក ឬ QS ប៉ុណ្ណោះដែលអាចធ្វើបាន",
+  "Only the PM of this project, the MD or QS can put a subcontractor on it.": "មានតែ PM នៃគម្រោងនេះ នាយក ឬ QS ប៉ុណ្ណោះដែលអាចដាក់អ្នកម៉ៅការបន្តលើគម្រោងនេះបាន។",
+  "Choose a subcontractor.": "សូមជ្រើសអ្នកម៉ៅការបន្ត។",
+  "You can't give out tasks.": "អ្នកមិនអាចចាត់តាំងកិច្ចការបានទេ។",
+  "Site work": "ការងារការដ្ឋាន",
+  "All design": "ការរចនាទូទៅ",
+  "Used before": "ធ្លាប់ប្រើ",
+  "MEP": "MEP",
+  "ELV": "ELV",
+  "Site survey and existing measurement": "ស្ទង់ និងវាស់វែងស្ថានភាពបច្ចុប្បន្ន",
+  "Concept design and layout options": "គំនិតរចនា និងជម្រើសប្លង់",
+  "3D model and rendering": "ម៉ូដែល 3D និងរូបភាពបង្ហាញ",
+  "Design development drawings": "ប្លង់អភិវឌ្ឍការរចនា",
+  "Construction (working) drawings": "ប្លង់សាងសង់ (ប្លង់អនុវត្ត)",
+  "Building permit drawings": "ប្លង់សុំលិខិតអនុញ្ញាតសាងសង់",
+  "Interior design drawings": "ប្លង់រចនាផ្ទៃក្នុង",
+  "Facade and elevation details": "លម្អិតមុខអគារ និងរូបមុខ",
+  "Door and window schedule": "តារាងទ្វារ និងបង្អួច",
+  "Material and finishes schedule": "តារាងសម្ភារៈ និងការតុបតែង",
+  "Structural calculation": "ការគណនារចនាសម្ព័ន្ធ",
+  "Foundation and column layout": "ប្លង់គ្រឹះ និងសសរ",
+  "Beam and slab drawings": "ប្លង់ធ្នឹម និងកម្រាលខណ្ឌ",
+  "Rebar detailing and bar schedule": "លម្អិតដែក និងតារាងដែក",
+  "Steel structure details": "លម្អិតរចនាសម្ព័ន្ធដែក",
+  "Electrical layout (lighting and power)": "ប្លង់អគ្គិសនី (ភ្លើងបំភ្លឺ និងព្រីភ្លើង)",
+  "Single-line diagram and load calculation": "ដ្យាក្រាមខ្សែតែមួយ និងការគណនាបន្ទុក",
+  "Plumbing and drainage layout": "ប្លង់បំពង់ទឹក និងលូបង្ហូរ",
+  "Air-conditioning and ventilation layout": "ប្លង់ម៉ាស៊ីនត្រជាក់ និងខ្យល់ចេញចូល",
+  "Fire protection layout": "ប្លង់ការពារអគ្គិភ័យ",
+  "CCTV, data and telephone layout": "ប្លង់កាមេរ៉ា CCTV បណ្តាញ និងទូរស័ព្ទ",
+  "Access control and intercom layout": "ប្លង់ប្រព័ន្ធចូល-ចេញ និង Intercom",
+  "Sound and public address layout": "ប្លង់ប្រព័ន្ធសំឡេង និងផ្សាយសាធារណៈ",
+  "Quantity take-off for BOQ": "គណនាបរិមាណសម្រាប់ BOQ",
+  "Coordination drawings (clash check)": "ប្លង់សម្របសម្រួល (ពិនិត្យការជាន់គ្នា)",
+  "Revise drawings after client comments": "កែប្លង់តាមមតិម្ចាស់គម្រោង",
+  "Client presentation": "បទបង្ហាញជូនម្ចាស់គម្រោង",
+  "Review contractor shop drawings": "ពិនិត្យប្លង់អនុវត្តរបស់អ្នកម៉ៅការ",
+  "Design site inspection": "ចុះពិនិត្យការដ្ឋានផ្នែករចនា",
+  "Issue drawings for construction": "ចេញប្លង់សម្រាប់សាងសង់",
+  "As-built drawings": "ប្លង់សាងសង់ជាក់ស្តែង (As-built)"
+});
+window.GID_KM_PATTERNS.push([/^Assign subcontractor · (.+)$/, (m) => "ចាត់តាំងអ្នកម៉ៅការបន្ត · " + m[1]]);

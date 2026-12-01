@@ -53,8 +53,8 @@ async def main():
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
 
-        # 1. PM s02 creates a meeting tomorrow on DEMO-101, picks s07 by search and the whole QS department
-        await login(pg, "s02", "schedule")
+        # 1. PM s03 (PM of DEMO-101) creates a meeting tomorrow on DEMO-101, picks s07 by search and the whole QS department
+        await login(pg, "s03", "schedule")
         tomorrow = await pg.evaluate("(() => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); })()")
         await pg.locator(".main .btn.primary", has_text="New event").click()
         await pg.wait_for_timeout(300)

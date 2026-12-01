@@ -1784,3 +1784,11 @@ html[data-theme="dark"] .mt-picks { border-color: rgba(255, 255, 255, .1); }
   .mt-row .mt-rm { grid-column: 1 / -1; }
   html[data-theme="dark"] .mt-row { border-color: rgba(255, 255, 255, .1); }
 }
+
+/* v29: site / design switch and group headings in the task pick list */
+.mt-kind { display: flex; gap: 6px; }
+.mt-kind .btn.on { background: #2e7d3a; color: #fff; border-color: #2e7d3a; }
+.mt-plist[hidden] { display: none; }
+.mt-grp { grid-column: 1 / -1; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #2e7d3a; margin: 8px 0 2px; }
+.mt-grp[hidden] { display: none; }
+html[data-theme="dark"] .mt-grp { color: #8fd19e; }

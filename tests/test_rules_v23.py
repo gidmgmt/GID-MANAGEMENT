@@ -103,8 +103,8 @@ async def main():
         vo_st = lambda vid: data(f"return d.variations.find((v) => v.id === '{vid}').status")
         await as_user("s01", "vo"); await open_row("vo", "Rule VO one")
         check(await has_btn("PM checked") == 0, "1 MD has no 'PM checked' button")
-        await as_user("s04", "vo"); await open_row("vo", "Rule VO one")
-        check(await has_btn("PM checked") == 0, "1 PM of another project has no 'PM checked' button")
+        await as_user("s04", "vo")   # v29: a PM sees only their own projects, so the other project's VO is not even listed
+        check(await pg.locator("table.list tbody tr", has_text="Rule VO one").count() == 0, "1 PM of another project does not see the VO")
         await as_user("s03", "vo"); await open_row("vo", "Rule VO one")
         check(await has_btn("PM checked") == 1, "1 the project's PM sees 'PM checked'")
         await click_btn("PM checked")
@@ -149,8 +149,8 @@ async def main():
 
         # ---------- 3. PMs act only on their own projects ----------
         req_st = lambda: data("const r = d.requests.find((x) => x.id === 'tr1'); return r.status + ':' + r.step_index")
-        await as_user("s04", "requests"); await open_row("requests", "Rule request one")
-        check(await has_btn("Approve") == 0, "3 PM of another project cannot approve the PM step")
+        await as_user("s04", "requests")   # v29: not even listed for a PM of another project
+        check(await pg.locator("table.list tbody tr", has_text="Rule request one").count() == 0, "3 PM of another project does not see the request")
         await as_user("s03", "requests"); await open_row("requests", "Rule request one"); await clear_toasts()
         check(await has_btn("Approve") == 1, "3 the project's PM sees Approve")
         await other_tab(ctx, "d.projects.find((p) => p.id === 'p1').pm_id = 's04';")
@@ -162,11 +162,10 @@ async def main():
         check(await req_st() == "Pending:1", "3 the project's PM approves the PM step")
         # IPC 'PM verified' (ipc2 on p1 is waiting for the PM)
         await as_user("s04", "cost"); await pg.click(".tabs .tab >> text=IPC claims"); await pg.wait_for_timeout(250)
-        await pg.locator("table.list tbody tr", has_text="Oct 2026").first.click(); await pg.wait_for_timeout(350)
-        check(await has_btn("PM verified") == 0, "3 PM of another project cannot verify the IPC")
+        check(await pg.locator("table.list tbody tr", has_text="DEMO-101").count() == 0, "3 PM of another project does not see its IPCs")
         # deliveries
-        await as_user("s04", "procurement"); await open_row("procurement", "Rule cable")
-        check(await has_btn("Confirm delivery") == 0, "3 PM of another project cannot confirm a delivery")
+        await as_user("s04", "procurement")
+        check(await pg.locator("table.list tbody tr", has_text="Rule cable").count() == 0, "3 PM of another project does not see the order")
         await as_user("s03", "procurement"); await open_row("procurement", "Rule cable"); await clear_toasts()
         check(await has_btn("Confirm delivery") == 1, "3 the project's PM can confirm a delivery")
         await other_tab(ctx, "d.projects.find((p) => p.id === 'p1').pm_id = 's04';")
@@ -203,9 +202,11 @@ async def main():
         await as_user("s29", "qaqc"); await pg.click(".tabs .tab >> text=Inspections"); await pg.wait_for_timeout(250)
         await pg.locator("table.list tbody tr", has_text="Banking hall").first.click(); await pg.wait_for_timeout(350)
         check(await has_btn("Passed") == 1, "5 QA/QC inspector can pass / fail")
-        for uid, who in (("s28", "structural"), ("s30", "Document Engineer"), ("s04", "PM of another project")):
+        for uid, who in (("s28", "structural"), ("s30", "Document Engineer")):
             await as_user(uid, "qaqc"); await open_row("qaqc", "Rule defect fixed one")
             check(await has_btn("Close") == 0, f"5 {who} ({uid}) cannot close a defect")
+        await as_user("s04", "qaqc")   # v29: a PM of another project does not see it at all
+        check(await pg.locator("table.list tbody tr", has_text="Rule defect fixed one").count() == 0, "5 PM of another project (s04) does not see the defect")
         await as_user("s03", "qaqc"); await open_row("qaqc", "Rule defect fixed one"); await click_btn("Close")
         await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(500)
         check(await f_st("tf1") == "Closed", "5 the project's PM closes a defect")

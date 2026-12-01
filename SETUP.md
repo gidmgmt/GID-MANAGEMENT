@@ -265,3 +265,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 ## Version 28
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
+
+## Version 29
+- **Tasks:** the MD and QS can now give out tasks too (Projects → Tasks → New task).
+- **Design tasks:** when the task is for a designer, the suggestions switch to a design list (Architecture, Structure, MEP, ELV, general design). "Pick from list" has two tabs, Site work and Design, with a search box. Anyone can still type their own task.
+- **Subcontractors on a project:** inside a project → Subcontractors → **Assign subcontractor**. Only the PM of that project, the MD and QS can do it (Finance no longer can).
+- **PMs see only their own projects:** a PM sees the projects where they are the project's PM or listed as PM in its team. The MD, QS, Finance, Admin, System Admin, Site Manager and Head of Design still see all projects.

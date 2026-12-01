@@ -243,10 +243,11 @@
   // Which projects a person works on (null = all projects)
   function projectScope(u) {
     const g = groupsOf(u);
-    if (isSysAdmin(u) || isPMRole(u) || hasTag(u, "SITEMGR")) return null;
+    if (isSysAdmin(u) || hasTag(u, "SITEMGR") || hasTag(u, "MD")) return null;
     if (g.some((x) => ["EXEC", "QS", "FIN", "ADMIN", "ENG"].includes(x))) return null;
+    // v29: a PM sees only the projects they manage (the project's PM, or listed as PM in its team)
+    if (isPMRole(u)) return new Set(db.projects.filter((p) => isPMof(u, p.id)).map((p) => p.id));
     if (g.includes("DESIGN")) return hasTag(u, "HEAD") ? null : new Set(db.project_members.filter((m) => m.staff_id === u.id).map((m) => m.project_id));
-    if (g.includes("PM")) return new Set(db.projects.filter((p) => p.pm_id === u.id).map((p) => p.id));
     if (g.includes("SITE")) return new Set(db.project_members.filter((m) => m.staff_id === u.id).map((m) => m.project_id));
     return new Set();
   }
@@ -258,6 +259,10 @@
     const ids = [p.pm_id].concat(db.project_members.filter((m) => m.project_id === pid && (/project manager/i.test(m.role || "") || isPMRole(byId("staff", m.staff_id) || { groups: "", tags: "" }))).map((m) => m.staff_id));
     return ids.filter((x, i) => x && ids.indexOf(x) === i); };
   const isPMof = (u, pid) => !!(u && pid && projectPMs(pid).includes(u.id));
+  // v29: who may give out tasks: anyone who can edit projects, plus the MD and QS
+  const canAssignTasks = (u) => !!u && (can(u, "projects", "edit") || hasTag(u, "MD") || groupsOf(u).includes("QS"));
+  // v29: who may put a subcontractor on a project: the PM of that project, the MD and QS
+  const canAssignSubs = (u, pid) => !!u && (hasTag(u, "MD") || groupsOf(u).includes("QS") || (pid ? isPMof(u, pid) : isPMRole(u)));
   const isFinance = (u) => groupsOf(u).includes("FIN"); // v23 rules: only Finance marks bills, payments and invoices as paid
   const RULE_MSG = { notPM: "Only the Project Manager of this project (or the MD) can do this.", voPM: "Only the Project Manager of this project can do the PM check.",
     twice: "You did the previous check on this variation, so another person must do this step.", finance: "Only Finance staff can mark this as paid.",
@@ -2094,9 +2099,20 @@
 
   // Common tasks to pick from (anyone can still type their own)
   const TASK_PRESETS = ["Site survey and measurement", "Prepare shop drawings", "Check and approve shop drawings", "Prepare BOQ / cost estimate", "Material submittal", "Order materials", "Check material delivery", "Setting out", "Formwork and rebar check before concrete", "Concrete pouring", "Brick / block work", "Plastering", "Ceiling works", "Floor tiling", "Painting", "Waterproofing", "Electrical rough-in", "Electrical cable pulling", "Lighting and power fit-out", "Plumbing rough-in", "Drainage works", "Air-conditioning installation", "Fire alarm / fire fighting installation", "ELV: CCTV, data and access control", "Testing and commissioning", "Inspection with client / consultant", "Snag list check and fix", "As-built drawings", "Handover documents", "Weekly progress report", "Site safety check", "Site cleaning"];
-  function taskPresetList() {
-    const u = me(), used = db.tasks.filter((t) => u && inScope(u, t.project_id)).map((t) => String(t.title || "").trim()).filter(Boolean);
-    return [...new Set(TASK_PRESETS.concat(used))];
+  // v29: default design tasks, by discipline (anyone can still type their own)
+  const DESIGN_PRESETS = [
+    ["Architecture", ["Site survey and existing measurement", "Concept design and layout options", "3D model and rendering", "Design development drawings", "Construction (working) drawings", "Building permit drawings", "Interior design drawings", "Facade and elevation details", "Door and window schedule", "Material and finishes schedule"]],
+    ["Structure", ["Structural calculation", "Foundation and column layout", "Beam and slab drawings", "Rebar detailing and bar schedule", "Steel structure details"]],
+    ["MEP", ["Electrical layout (lighting and power)", "Single-line diagram and load calculation", "Plumbing and drainage layout", "Air-conditioning and ventilation layout", "Fire protection layout"]],
+    ["ELV", ["CCTV, data and telephone layout", "Access control and intercom layout", "Sound and public address layout"]],
+    ["All design", ["Quantity take-off for BOQ", "Coordination drawings (clash check)", "Revise drawings after client comments", "Client presentation", "Review contractor shop drawings", "Design site inspection", "Issue drawings for construction", "As-built drawings"]]
+  ];
+  const DESIGN_FLAT = DESIGN_PRESETS.flatMap((g) => g[1]);
+  const isDesignStaff = (sid) => { const x = byId("staff", sid); return !!x && groupsOf(x).includes("DESIGN"); };
+  function taskPresetList(kind) {
+    const u = me(), base = kind === "design" ? DESIGN_FLAT : TASK_PRESETS;
+    const used = db.tasks.filter((t) => u && inScope(u, t.project_id) && (kind === "design") === isDesignStaff(t.assignee_id)).map((t) => String(t.title || "").trim()).filter(Boolean);
+    return [...new Set(base.concat(used))];
   }
   // New tasks: several tasks at once, each with its own person (from the project team), due date and priority.
   // Saving creates one task each; every person gets the alert for their task automatically.
@@ -2104,7 +2120,8 @@
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
       <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
       <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
-    const extra = `<datalist id="task-presets">${taskPresetList().map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+    const extra = `<datalist id="task-presets">${taskPresetList("site").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+      <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <div class="mt-head" aria-hidden="true"><span>Task</span><span>Assign to</span><span>Due</span><span>Priority</span><span></span></div>
       <div class="mt-rows">${rowHtml()}</div>
       <div class="mt-tools"><button type="button" class="btn small" id="mt-add">+ Add task</button><button type="button" class="btn small" id="mt-pick">Pick from list</button></div>
@@ -2113,6 +2130,7 @@
     formModal("New tasks", [
       { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project }
     ], async (v) => {
+      if (!canAssignTasks(u)) throw new Error("You can't give out tasks.");
       const m = document.getElementById("mform"), team = projectPeople(v.project_id).map((x) => x.id);
       const rows = [...m.querySelectorAll(".mt-row")].map((r) => ({ title: r.querySelector(".mt-title").value.trim(), assignee_id: r.querySelector(".mt-who").value, due_date: r.querySelector(".mt-due").value, priority: r.querySelector(".mt-pri").value })).filter((r) => r.title);
       if (!rows.length) throw new Error("Add at least one task.");
@@ -2128,14 +2146,25 @@
         if (typeof translateNow === "function") translateNow(sel); };
       const addRow = (title) => { box.insertAdjacentHTML("beforeend", rowHtml()); const r = box.lastElementChild; fillWho(r.querySelector(".mt-who")); if (title) r.querySelector(".mt-title").value = title; if (typeof translateNow === "function") translateNow(r); return r; };
       box.querySelectorAll(".mt-who").forEach(fillWho);
+      box.addEventListener("change", (e) => { const w = e.target.closest(".mt-who"); if (!w) return; w.closest(".mt-row").querySelector(".mt-title").setAttribute("list", isDesignStaff(w.value) ? "task-presets-design" : "task-presets"); });
       ps.addEventListener("change", () => box.querySelectorAll(".mt-who").forEach(fillWho));
       box.addEventListener("click", (e) => { const b = e.target.closest(".mt-rm"); if (!b) return; e.preventDefault(); b.closest(".mt-row").remove(); if (!box.children.length) addRow(); });
       m.querySelector("#mt-add").addEventListener("click", (e) => { e.preventDefault(); addRow().querySelector(".mt-title").focus(); });
       m.querySelector("#mt-pick").addEventListener("click", (e) => { e.preventDefault();
         if (!picks.hidden) { picks.hidden = true; return; }
-        picks.innerHTML = `<input type="search" class="mt-q" placeholder="Search tasks" aria-label="Search tasks"><div class="mt-plist">${taskPresetList().map((t) => `<label class="chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`).join("")}</div><button type="button" class="btn small primary" id="mt-addp">Add ticked tasks</button>`;
+        const box1 = (t) => `<label class="chk"><input type="checkbox" value="${esc(t)}"> ${esc(t)}</label>`;
+        const usedD = taskPresetList("design").filter((t) => !DESIGN_FLAT.includes(t)), usedS = taskPresetList("site").filter((t) => !TASK_PRESETS.includes(t));
+        const designHtml = DESIGN_PRESETS.concat(usedD.length ? [["Used before", usedD]] : []).map((g) => `<div class="mt-grp">${esc(g[0])}</div>` + g[1].map(box1).join("")).join("");
+        const siteHtml = `<div class="mt-grp">Site work</div>` + TASK_PRESETS.map(box1).join("") + (usedS.length ? `<div class="mt-grp">Used before</div>` + usedS.map(box1).join("") : "");
+        const startDesign = isDesignStaff(state.user) || [...box.querySelectorAll(".mt-who")].some((w) => isDesignStaff(w.value));
+        picks.innerHTML = `<div class="mt-kind" role="tablist"><button type="button" class="btn small${startDesign ? "" : " on"}" data-k="site">Site work</button><button type="button" class="btn small${startDesign ? " on" : ""}" data-k="design">Design</button></div>
+          <input type="search" class="mt-q" placeholder="Search tasks" aria-label="Search tasks"><div class="mt-plist" data-k="site"${startDesign ? " hidden" : ""}>${siteHtml}</div><div class="mt-plist" data-k="design"${startDesign ? "" : " hidden"}>${designHtml}</div><button type="button" class="btn small primary" id="mt-addp">Add ticked tasks</button>`;
         picks.hidden = false; if (typeof translateNow === "function") translateNow(picks);
-        picks.querySelector(".mt-q").addEventListener("input", (ev) => { const q = ev.target.value.toLowerCase(); picks.querySelectorAll(".mt-plist label").forEach((l) => { l.hidden = q && !l.textContent.toLowerCase().includes(q); }); });
+        picks.querySelectorAll(".mt-kind .btn").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault();
+          picks.querySelectorAll(".mt-kind .btn").forEach((x) => x.classList.toggle("on", x === b));
+          picks.querySelectorAll(".mt-plist").forEach((l) => { l.hidden = l.dataset.k !== b.dataset.k; }); }));
+        picks.querySelector(".mt-q").addEventListener("input", (ev) => { const q = ev.target.value.toLowerCase(); picks.querySelectorAll(".mt-plist label").forEach((l) => { l.hidden = q && !l.textContent.toLowerCase().includes(q); });
+          picks.querySelectorAll(".mt-plist .mt-grp").forEach((h) => { let n = h.nextElementSibling, any = false; while (n && !n.classList.contains("mt-grp")) { if (!n.hidden) any = true; n = n.nextElementSibling; } h.hidden = !any; }); });
         picks.querySelector("#mt-addp").addEventListener("click", (ev) => { ev.preventDefault();
           const ticked = [...picks.querySelectorAll(".mt-plist input:checked")].map((c) => c.value); if (!ticked.length) { toast("Tick one or more tasks first", true); return; }
           [...box.querySelectorAll(".mt-row")].filter((r) => !r.querySelector(".mt-title").value.trim()).forEach((r) => r.remove());
@@ -2168,7 +2197,7 @@
     if (!state.showAll && !(lv === "admin" || lv === "view")) rows = rows.filter((t) => t.assignee_id === u.id);
     rows.sort((a, b) => (a.status === "Done") - (b.status === "Done") || String(a.due_date).localeCompare(String(b.due_date)));
     const toggle = !(lv === "admin" || lv === "view") ? `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show the whole team</label>` : "";
-    return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { extra: toggle, buttons: can(u, "projects", "edit") ? btn("New task", () => newTask(u), "primary") : "" })}
+    return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { extra: toggle, buttons: canAssignTasks(u) ? btn("New task", () => newTask(u), "primary") : "" })}
       ${table([{ label: "Task", get: (t) => `<b>${esc(t.title)}</b>` }, { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "Assigned to", get: (t) => esc(staffName(t.assignee_id)) },
         { label: "Due", get: (t) => fmtDate(t.due_date) + (t.status !== "Done" && t.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Priority", get: (t) => esc(t.priority) }, { label: "Status", get: (t) => badge(t.status) }], rows, openTask)}`;
   };
@@ -3459,14 +3488,27 @@
       if (s.id) await patch("subcontractors", s.id, x, "Subcontractor updated: " + x.name); else await save("subcontractors", x, "New subcontractor: " + x.name);
     }, s.id ? "Save" : "Add subcontractor");
   }
+  // v29: from inside a project: choose the subcontractor, then fill in the contract for this project
+  function assignSub(u, p) {
+    if (!canAssignSubs(u, p.id)) return toast("Only the PM of this project, the MD or QS can do this", true);
+    const subs = db.subcontractors.filter((x) => x.status === "Active").sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (!subs.length) return toast("Add the subcontractor first in Subcontractors", true);
+    formModal("Assign subcontractor · " + p.code, [
+      { name: "sub_id", label: "Subcontractor", type: "select", required: true, options: [["", "Choose…"]].concat(subs.map((x) => [x.id, x.name + (x.trade ? " · " + x.trade : "")])) }
+    ], async (v) => { const sub = byId("subcontractors", v.sub_id); if (!sub) throw new Error("Choose a subcontractor.");
+      setTimeout(() => contractForm(sub, { project_id: p.id }), 50); }, "Next");
+  }
   function contractForm(s, k) {
     const u = me(); k = k || {};
+    // v29: only projects this person may put a subcontractor on (PM of that project, MD, QS)
+    const popts = projectOptions(u).filter((o) => { const id = Array.isArray(o) ? o[0] : (o && o.value != null ? o.value : o); return !id || canAssignSubs(u, id); });
     formModal(k.id ? "Edit contract" : "New contract · " + s.name, [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: k.project_id || state.project },
+      { name: "project_id", label: "Project", type: "select", options: popts, required: true, value: k.project_id || state.project },
       { name: "scope", label: "Scope of work", required: true, value: k.scope || "" }, { name: "contract_value", label: "Contract value (USD)", type: "number", required: true, value: k.contract_value || "" },
       { name: "retention_pct", label: "Retention", type: "select", options: [["0", "No retention"], ["5", "5%"], ["10", "10%"]], value: String(k.retention_pct == null ? 5 : k.retention_pct), help: "Not every subcontractor has retention. Choose No retention for small teams." },
       { name: "start_date", label: "Start", type: "date", value: k.start_date || today() }, { name: "end_date", label: "Finish", type: "date", value: k.end_date || "" }
     ], async (x) => {
+      if (!canAssignSubs(u, x.project_id)) throw new Error("Only the PM of this project, the MD or QS can put a subcontractor on it.");
       x.contract_value = Number(x.contract_value) || 0; x.retention_pct = Number(x.retention_pct) || 0; x.end_date = x.end_date || null;
       if (k.id) await patch("sub_contracts", k.id, x, s.name + " contract updated");
       else await save("sub_contracts", Object.assign(x, { sub_id: s.id, status: "Active", ratings: [], retention_released: false }), s.name + " contract on " + projLabel(x.project_id) + ": " + money(x.contract_value));
@@ -3532,7 +3574,7 @@
     const rts = ks.flatMap((k) => (k.ratings || []).map((x) => Object.assign({ pid: k.project_id }, x))).sort((a, b) => String(b.at).localeCompare(String(a.at)));
     detail(s.name + " · " + s.trade, [["Contact", esc([s.contact, s.phone, s.telegram].filter(Boolean).join(" · "))], ["Company documents", (s.patent ? "Patent ✓" : "Patent ✗") + " · " + (s.vat ? "VAT ✓" : "VAT ✗") + " · Insurance " + (s.insurance_until ? fmtDate(s.insurance_until) : "not set")],
       ["Status", subStatusChip(s)], ["Rating", r ? stars(r) + " " + r.toFixed(1) + " from " + rts.length + " ratings" : "Not rated yet"], s.notes ? ["Notes", esc(s.notes)] : null],
-      (mgr ? btn("Edit", () => subForm(s)) + btn("New contract", () => contractForm(s), "primary") : ""),
+      (mgr ? btn("Edit", () => subForm(s)) : "") + (canAssignSubs(u) && s.status === "Active" ? btn("New contract", () => contractForm(s), "primary") : ""),
       `<h4>Contracts</h4>${kt}<h4>Payment certificates</h4>${pays.length ? `<ul class="mini-l">${pays.map((x) => { const k = byId("sub_contracts", x.contract_id); return `<li data-act="${act(() => openPayment(x))}" class="click">${badge(x.status)}<span><b>${esc(x.pc_no)} · ${esc(projLabel(k.project_id))}</b><small>to ${esc(fmtDate(x.period_to))} · claimed ${money(x.claimed)}${x.status !== "Claimed" ? " · certified " + money(x.certified) : ""}</small></span></li>`; }).join("")}</ul>` : '<p class="muted small">None yet.</p>'}
       ${rts.length ? `<h4>Ratings</h4><ul class="hist">${rts.map((x) => `<li><small>${esc(fmtDate(x.at))} · ${esc(staffName(x.by))} · ${esc(projLabel(x.pid))}</small><br>Quality ${stars(x.quality)} Time ${stars(x.time)} Safety ${stars(x.safety)}${x.note ? "<br>" + esc(x.note) : ""}</li>`).join("")}</ul>` : ""}`);
     const md = $("#modal .modal"); if (md) md.classList.add("wide");
@@ -3781,7 +3823,7 @@
     else if (cur === "team") body = projectTeam(u, p);
     else if (cur === "vo") { const rows = db.variations.filter((v) => v.project_id === p.id).sort((a, b) => String(b.vo_no).localeCompare(String(a.vo_no))); body = voKpis(rows, p) + `<div class="sec-h"><span class="grow"></span>${can(u, "vo", "edit") ? btn("New variation", () => newVO(u, p.id), "primary") : ""}</div>` + voTable(rows); }
     else if (cur === "subs") { const list = db.subcontractors.filter((s) => contractsOf(s.id).some((k) => k.project_id === p.id)); const pays = db.sub_payments.filter((x) => (byId("sub_contracts", x.contract_id) || {}).project_id === p.id);
-      body = subTable(list, p.id) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
+      body = (canAssignSubs(u, p.id) ? `<div class="sec-h"><span></span>${btn("Assign subcontractor", () => assignSub(u, p), "primary")}</div>` : "") + (list.length ? subTable(list, p.id) : empty("No subcontractors on this project yet.")) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
     else if (cur === "handover") body = handoverBody(u, new Set([p.id]), p.id);
     else body = embedScreen(cur, u, p.id);
     const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canManageProject(u, p.id) ? btn("Site location", () => editSiteLocation(p)) : "")
