@@ -2420,6 +2420,7 @@ notify pgrst, 'reload schema';
 --    boq_section); bills are linked to the supplier or subcontractor; QS can add an expense that goes to Finance as a bill.
 -- 2. The Site Manager role becomes a Senior Site Engineer (sees only his own projects, like the site engineers).
 --    Whether PMs see all projects or only their own is a switch in Settings (app_settings key "pm_scope").
+-- 3. Numbers never repeat (see below). 4. Photos and PDFs can go to the owner's OneDrive (see below).
 
 alter table public.requests add column if not exists cost_category text;
 alter table public.requests add column if not exists pay_to text;
@@ -2492,5 +2493,35 @@ create unique index if not exists events_no_uq on public.events (no) where no is
 create unique index if not exists variations_vo_no_uq on public.variations (vo_no) where vo_no is not null;
 create unique index if not exists tests_test_no_uq on public.tests (test_no) where test_no is not null;
 create unique index if not exists projects_code_uq on public.projects (code) where code is not null;
+
+-- 4. Files on the owner's OneDrive: the Edge Function "gid-files" (supabase/functions/gid-files) uses these three
+--    functions with the service role only. Browsers (anon / authenticated) can never call them.
+create or replace function public.gid_files_check(p_token text) returns jsonb
+language plpgsql stable security definer set search_path = public, private as $$
+declare acc uuid; st text;
+begin
+  acc := private.session_account(p_token);
+  if acc is null then return null; end if;
+  select a.staff_id into st from private.accounts a join public.staff s on s.id = a.staff_id
+  where a.id = acc and a.status = 'active' and s.left_on is null;
+  if st is null then return null; end if;
+  return jsonb_build_object('staff', st, 'admin', private.is_admin_staff(st));
+end $$;
+create or replace function public.gid_files_get(p_key text) returns text
+language sql stable security definer set search_path = public, private as $$
+  select value from private.settings where key = p_key and p_key in ('onedrive_refresh', 'onedrive_state')
+$$;
+create or replace function public.gid_files_set(p_key text, p_value text) returns void
+language plpgsql security definer set search_path = public, private as $$
+begin
+  if p_key not in ('onedrive_refresh', 'onedrive_state') then raise exception 'not allowed'; end if;
+  insert into private.settings(key, value) values (p_key, coalesce(p_value, '')) on conflict (key) do update set value = excluded.value;
+end $$;
+revoke all on function public.gid_files_check(text) from public, anon, authenticated;
+revoke all on function public.gid_files_get(text) from public, anon, authenticated;
+revoke all on function public.gid_files_set(text, text) from public, anon, authenticated;
+grant execute on function public.gid_files_check(text) to service_role;
+grant execute on function public.gid_files_get(text) to service_role;
+grant execute on function public.gid_files_set(text, text) to service_role;
 
 notify pgrst, 'reload schema';

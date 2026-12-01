@@ -972,3 +972,16 @@ Object.assign(window.GID_KM, {
   "Type a short name for the project code, for example ORCHID.": "សូមវាយឈ្មោះខ្លីសម្រាប់លេខកូដគម្រោង ឧទាហរណ៍ ORCHID។"
 });
 window.GID_KM_PATTERNS.push([/^Letters and numbers, for example ORCHID\. The code becomes (\S+)\.$/, (m) => "អក្សរ និងលេខ ឧទាហរណ៍ ORCHID។ លេខកូដនឹងក្លាយជា " + m[1] + "។"]);
+
+// v29: File storage (OneDrive)
+Object.assign(window.GID_KM, {
+  "File storage": "កន្លែងរក្សាទុកឯកសារ", "Connect OneDrive": "ភ្ជាប់ OneDrive", "Connect again": "ភ្ជាប់ម្តងទៀត", "Stop using OneDrive": "ឈប់ប្រើ OneDrive",
+  "Photos and PDFs are kept in this browser in the demo. In the real system you can connect OneDrive here.": "ក្នុងកម្មវិធីសាកល្បង រូបថត និង PDF ត្រូវរក្សាទុកក្នុងកម្មវិធីរុករកនេះ។ ក្នុងប្រព័ន្ធពិត អ្នកអាចភ្ជាប់ OneDrive នៅទីនេះ។",
+  "Only signed-in staff can open the files, through short private links.": "មានតែបុគ្គលិកដែលបានចូលប៉ុណ្ណោះដែលអាចបើកឯកសារបាន តាមរយៈតំណឯកជនរយៈពេលខ្លី។",
+  "Connect OneDrive to keep big files there instead. First make the Microsoft app registration (steps in docs/ONEDRIVE-SETUP.md), then press Connect and sign in with the Microsoft account that owns the OneDrive.": "ភ្ជាប់ OneDrive ដើម្បីរក្សាទុកឯកសារធំៗនៅទីនោះ។ ដំបូងចុះឈ្មោះកម្មវិធីនៅ Microsoft (ជំហានក្នុង docs/ONEDRIVE-SETUP.md) រួចចុច ភ្ជាប់ ហើយចូលដោយគណនី Microsoft ដែលជាម្ចាស់ OneDrive។",
+  "OneDrive connected. New photos and PDFs now go to OneDrive.": "បានភ្ជាប់ OneDrive។ រូបថត និង PDF ថ្មីៗនឹងទៅ OneDrive។",
+  "OneDrive was not connected. Please try again.": "មិនទាន់បានភ្ជាប់ OneDrive ទេ។ សូមព្យាយាមម្តងទៀត។",
+  "New files go to Supabase again. Files already on OneDrive still open.": "ឯកសារថ្មីនឹងទៅ Supabase វិញ។ ឯកសារដែលនៅលើ OneDrive រួចនៅតែបើកបាន។",
+  "File storage is not reachable. Try again.": "មិនអាចភ្ជាប់ទៅកន្លែងរក្សាទុកឯកសារបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "Reason (for the activity log)": "មូលហេតុ (សម្រាប់កំណត់ត្រាសកម្មភាព)"
+});

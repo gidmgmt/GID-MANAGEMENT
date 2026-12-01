@@ -472,13 +472,55 @@
   // ================= files (photos and PDFs) =================
   // Browser demo: files are kept inside the record. Supabase: files go to Storage and the record keeps the link.
   const BUCKET = "gid-demo-files";
+  // v29: when the System Admin has connected OneDrive (Settings → File storage), files go to the owner's OneDrive through
+  // the secure helper (Supabase function gid-files, which holds the Microsoft key). The record keeps "od:<file id>";
+  // showing it asks the helper for a short private link, only for signed-in staff.
+  const FILES_FN = () => String((window.GID_CONFIG || {}).SUPABASE_URL || "").replace(/\/$/, "") + "/functions/v1/gid-files";
+  const sessionToken = () => (AUTH().mode === "account" && AUTH().token) || "";
+  const oneDriveOn = () => Store.mode === "supabase" && !!sessionToken() && ((settingVal("files_store") || {}).mode === "onedrive");
+  let UPLOAD_PROJECT = "";   // the project of the form being saved, so files land in that project's folder
+  const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors" };
+  const ROUTE_FOLDER = { docs: "Drawings", qaqc: "QA-QC", safety: "Safety", daily: "Daily reports", svr: "Site visits", vo: "Variations", subs: "Subcontractors", handover: "Handover", procurement: "Deliveries", projects: "Project files" };
+  async function filesCall(path, opts) {
+    const r = await fetch(FILES_FN() + path, Object.assign({ method: "POST" }, opts, { headers: Object.assign({ "x-gid-session": sessionToken() }, (opts || {}).headers || {}) }));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.message || "File storage is not reachable. Try again.");
+    return j;
+  }
   async function storeFile(dataUrl, name) {
     if (!dataUrl || Store.mode !== "supabase" || !String(dataUrl).startsWith("data:")) return dataUrl || "";
     const blob = await (await fetch(dataUrl)).blob();
+    if (oneDriveOn()) {
+      const nm = String(name || "file").replace(/[^\w.-]+/g, "_"), kind = nm.replace(/[-.].*$/, "").toLowerCase();
+      const folder = [projLabel(UPLOAD_PROJECT) || "General", UPLOAD_FOLDER[kind] || ROUTE_FOLDER[state.route] || "Files", today().slice(0, 7)].join("/");
+      const j = await filesCall("/upload", { headers: { "content-type": blob.type || "application/octet-stream", "x-file-name": today() + "-" + uid().slice(0, 6) + "-" + nm, "x-folder": folder }, body: blob });
+      return "od:" + j.id;
+    }
     const path = today() + "/" + uid() + "-" + String(name || "file").replace(/[^\w.-]+/g, "_");
     const { error } = await Store.client.storage.from(BUCKET).upload(path, blob, { contentType: blob.type });
     if (error) throw new Error("Upload failed: " + error.message);
     return Store.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  }
+  // od: references → short private links (cached for 25 minutes), for pictures, links and backgrounds on screen and in PDFs
+  const OD_CACHE = new Map();
+  async function resolveRefs(refs) {
+    const now = Date.now(), need = [...new Set(refs.filter((r) => String(r).startsWith("od:")).map((r) => String(r).slice(3)))].filter((id) => !(OD_CACHE.get(id) && OD_CACHE.get(id).exp > now));
+    if (need.length && sessionToken()) { try { const j = await filesCall("/sign", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: need }) }); Object.entries(j.urls || {}).forEach(([id, url]) => OD_CACHE.set(id, { url, exp: now + 25 * 60000 })); } catch (e) { /* shown as a broken picture; tried again next time */ } }
+  }
+  const odUrl = (ref) => { const c = OD_CACHE.get(String(ref).slice(3)); return c ? c.url : ""; };
+  async function resolveRef(url) { if (!String(url || "").startsWith("od:")) return url; await resolveRefs([url]); return odUrl(url) || url; }
+  async function resolveRefsIn(root) {
+    const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"]')];
+    if (!els.length) return;
+    const refs = []; const bg = /url\((['"]?)(od:[^'")]+)\1\)/g;
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (v && v.startsWith("od:")) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) refs.push(m[2]); });
+    await resolveRefs(refs);
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (v && v.startsWith("od:") && odUrl(v)) el.setAttribute(a, odUrl(v)); });
+      const st = el.getAttribute("style") || ""; if (st.includes("od:")) el.setAttribute("style", st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all))); });
+  }
+  if (typeof MutationObserver !== "undefined") {
+    let odQ = 0;
+    new MutationObserver(() => { if (!odQ) odQ = setTimeout(() => { odQ = 0; resolveRefsIn(document.body).catch(() => {}); }, 30); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href", "style"] });
   }
   async function storeFiles(list, prefix) { const out = []; for (let i = 0; i < (list || []).length; i++) out.push(await storeFile(list[i], prefix + "-" + (i + 1) + ".jpg")); return out; }
   // ---------- OUTBOX: site reports made with no internet ----------
@@ -827,6 +869,7 @@
         }
       }
       const ph = o.photos || [];
+      for (const x of ph) x.src = await resolveRef(x.src);
       for (let i = 0; i < ph.length; i += 6) {
         const pg = document.createElement("div"); pg.className = cls;
         pg.innerHTML = o.mini(o.photoTitle) + `<div class="rp-grid">${ph.slice(i, i + 6).map((x, j) => `<div class="rp-fig"><div class="rp-img" style="background-image:url('${String(x.src).replace(/'/g, "%27")}')"></div><div class="rp-cap"><b>${i + j + 1}</b><span>${esc(x.cap || "")}</span></div></div>`).join("")}</div><div class="rp-foot"></div>`;
@@ -1693,7 +1736,7 @@
           if (f.type === "pdf") { delete vals[f.name + "_name"]; vals.file_name = form.querySelector(`input[name="${f.name}_name"]`).value; if (f.required && !vals[f.name]) { toast("Choose the PDF file.", true); return; } }
         }
         const b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Saving…";
-        try { const ok = await onSubmit(vals); if (ok !== false) { closeModal(); render(); } } catch (err) { toast(err.message || String(err), true); }
+        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { closeModal(); render(); } } catch (err) { toast(err.message || String(err), true); }
         b.disabled = false; b.textContent = submitLabel || "Save";
       });
     });
@@ -4299,6 +4342,7 @@
       await Promise.all(PDF_LIBS.map(loadScript));
       pdfCss();
       await Promise.race([Promise.all(['400 13px "GID Khmer"', '700 13px "GID Khmer"'].map((f) => document.fonts.load(f, "កខគ"))).then(() => document.fonts.ready), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      await resolveRefsIn(host);
       // photos in the hidden copy must load now (lazy photos off screen never load), and never wait more than 8 seconds
       await Promise.race([Promise.all([...host.querySelectorAll("img")].map((im) => im.complete && im.naturalWidth ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))), new Promise((r) => setTimeout(r, 8000))]);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -5555,6 +5599,24 @@
         { label: "", get: (a) => a.status === "Sent" ? `<button class="btn danger small" data-act="${act(() => annWithdraw(a))}">Withdraw</button>` : "" }], list, openAnnouncement)}</div></section>`;
   }
 
+  // v29: File storage (System Admin / backup admin): connect the owner's OneDrive for photos and PDFs
+  let ODBACK = false;
+  function fileStorageCard(u) {
+    if (!(isSysAdmin(u) || hasTag(u, "BACKUPADMIN"))) return "";
+    if (!ODBACK && /[?&]onedrive=/.test(location.search)) { ODBACK = true; const ok = /[?&]onedrive=ok/.test(location.search);
+      AFTER.push(() => { toast(ok ? "OneDrive connected. New photos and PDFs now go to OneDrive." : "OneDrive was not connected. Please try again.", !ok);
+        try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* keep the address */ } }); }
+    const fs = settingVal("files_store") || {}, on = fs.mode === "onedrive";
+    if (Store.mode !== "supabase" || !sessionToken()) return `<section class="card"><h2>File storage</h2><p class="muted">Photos and PDFs are kept in this browser in the demo. In the real system you can connect OneDrive here.</p></section>`;
+    const connect = btn(on ? "Connect again" : "Connect OneDrive", async () => {
+      try { const j = await filesCall("/connect"); location.href = j.url; } catch (e) { toast(e.message, true); } }, on ? "small" : "primary");
+    const stop = on ? btn("Stop using OneDrive", () => confirmAction("Stop using OneDrive", [{ name: "why", label: "Reason (for the activity log)" }], async () => {
+      await filesCall("/disconnect"); toast("New files go to Supabase again. Files already on OneDrive still open."); setTimeout(() => location.reload(), 800); }), "danger small") : "";
+    return `<section class="card"><h2>File storage</h2>
+      <p>${on ? `Photos and PDFs go to <b>OneDrive</b> (${esc(fs.account || "connected")}), folder <b>GID Management</b>, sorted by project. Since ${fmtDate(fs.connected_at)}.` : "Photos and PDFs are stored in <b>Supabase</b> (free space: 1 GB)."}</p>
+      <p class="muted small">${on ? "Only signed-in staff can open the files, through short private links." : "Connect OneDrive to keep big files there instead. First make the Microsoft app registration (steps in docs/ONEDRIVE-SETUP.md), then press Connect and sign in with the Microsoft account that owns the OneDrive."}</p>
+      <div class="quick">${connect}${stop}</div></section>`;
+  }
   // v29: who PMs see
   function projectSettingsCard(u) {
     const pm = canSetPmScope(u);
@@ -5577,6 +5639,7 @@
       ${canAnnounce(u) ? annCard(u) : ""}
       ${isAdminPage(u) ? healthCard() : ""}
       ${isAdminPage(u) ? devicesCard(u) : ""}
+      ${fileStorageCard(u)}
       ${projectSettingsCard(u)}
       ${permEditor(u)}
       ${sys ? `<section class="card"><h2>Data</h2><p>${Store.mode === "supabase" ? "Connected to Supabase. Every change is saved in the online database and everyone using this link sees it." : "Browser demo: data is saved only in this browser on this device. Connect Supabase (see SETUP.md) to share data between people."}</p>

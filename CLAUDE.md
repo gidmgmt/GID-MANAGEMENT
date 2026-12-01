@@ -82,4 +82,11 @@ Staff ids: s01 MD · s02–s05 PM · s06 Site Manager · s07–s17 site engineer
   - A PM acts only on their own projects (the project's PM, or listed as PM in its team): approve the PM step of requests, verify IPCs, approve subcontractor payments, confirm deliveries, PM-check VOs, manage the team. The MD can act on all projects.
   - Nobody approves their own drawing: the person who created the revision cannot approve it; another approver (Head of Design / Engineering, or the MD) must. The Document Engineer can still issue.
   - QA/QC: anyone with QA/QC access may raise defects and inspections, but only the QA/QC inspector (QAQC tag), the PM of that project or the MD may pass, fail or close them.
+- Decided by Jack (v29):
+  - Budget = the project's BOQ sections (cost_lines: category = section, budget = amount), set and updated by QS or the MD; standard sections Preliminaries, Structure works, Architectural works, MEP, ELV, Landscape, or their own names. Actual comes from Finance bills; Committed = POs not billed; requests, POs, subcontracts and expenses are booked to a section.
+  - QS adds expenses (amount, section, paid to, note) → a Finance bill. Every PO needs a project; Finance → Project expenses filters by project, supplier, subcontractor.
+  - PMs see only their own projects unless the Settings switch (System Admin, MD, QS) says all. The Site Manager role is gone: Eng Phea is a Senior Site Engineer.
+  - MD and QS can give out tasks; PM of the project, MD and QS assign subcontractors (not Finance).
+  - Numbers are checked by the database on save (`private.gid_number`); project codes GID-<NAME>-001 with one running number.
+  - Big files go to the owner's OneDrive Personal through the Edge Function `gid-files` (Microsoft keys only in Supabase secrets MS_CLIENT_ID / MS_CLIENT_SECRET; OneDrive sign-in in private.settings). Records keep `od:<id>`; the app swaps it for a 30-minute signed link.
 - Staff ID number (`staff_no`, e.g. GID-001): shown on the badge; HR, the MD and the System Admin change it (Edit form or the pencil on the badge); two active staff never share a number.

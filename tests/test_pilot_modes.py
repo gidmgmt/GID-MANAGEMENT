@@ -13,6 +13,7 @@ from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUPA = "https://abcdefghijk.supabase.co"
 SEEN = []      # (path, has_session_header)
+ONEDRIVE = {"on": False}
 fails = []
 
 
@@ -25,12 +26,18 @@ def ok(name, cond):
 async def route(r):
     u = r.request.url
     if "supabase-js" in u:
-        return await r.fulfill(path=os.path.join(HERE, "fake_supabase.js"), content_type="text/javascript")
+        js = open(os.path.join(HERE, "fake_supabase.js")).read()
+        if ONEDRIVE["on"]:   # v29: the System Admin connected OneDrive
+            js = js.replace("DB = window.GID.seed();", "DB = window.GID.seed(); DB.app_settings = [{ id: 'set-files_store', key: 'files_store', value: { mode: 'onedrive', account: 'owner@outlook.com', connected_at: '2026-12-01T10:00:00Z' } }];")
+        return await r.fulfill(body=js, content_type="text/javascript")
     if u.endswith("/config.js") or "/config.js?" in u:
         return await r.fulfill(body='window.GID_CONFIG={SUPABASE_URL:"%s",SUPABASE_ANON_KEY:"anon"};' % SUPA, content_type="text/javascript")
     if u.startswith(SUPA):
         path = u[len(SUPA):]
         SEEN.append((path, r.request.headers.get("x-gid-session")))
+        if path.startswith("/functions/v1/gid-files/sign"):
+            ids = json.loads(r.request.post_data or "{}").get("ids", [])
+            return await r.fulfill(body=json.dumps({"ok": True, "urls": {i: "http://localhost/img/logo-landscape.png?od=" + i for i in ids}}), content_type="application/json")
         if "/rpc/gid_sign_in" in path:
             body = {"ok": True, "token": "TOKEN-T1", "staff_id": "s33", "name": "Admin", "must_change_password": False, "expires_at": "2099-01-01T00:00:00Z"}
         elif "/rpc/gid_session" in path:
@@ -78,6 +85,28 @@ async def main():
         ok("B account: no DEMO label", await pg.locator(".rail .demo").count() == 0)
         await pg.evaluate("location.hash='#admin'"); await pg.wait_for_timeout(800)
         ok("B account: no Reset demo button", await pg.locator("text=Reset demo").count() == 0)
+        ok("B account: File storage says Supabase", "stored in Supabase" in await pg.inner_text(".main"))
+        await ctx.close()
+
+        # C. OneDrive connected: Settings shows it; a file stored on OneDrive opens through a private link
+        ONEDRIVE["on"] = True
+        ctx = await b.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Asia/Phnom_Penh")
+        await ctx.route("**/*", route)
+        pg = await ctx.new_page()
+        SEEN.clear()
+        await pg.goto("http://localhost/index.html")
+        await pg.wait_for_selector("#gin", timeout=15000)
+        await pg.fill("#li", "012345678"); await pg.fill("#lp", "good1234"); await pg.click("#gin .gate-go")
+        await pg.wait_for_selector(".rail", timeout=15000); await pg.wait_for_timeout(800)
+        await pg.evaluate("location.hash='#admin'"); await pg.wait_for_timeout(800)
+        ok("C OneDrive: Settings shows OneDrive and the account", "owner@outlook.com" in await pg.inner_text(".main"))
+        await pg.evaluate("""() => { const i = document.createElement('img'); i.id = 'odtest'; i.setAttribute('src', 'od:ABC123'); document.querySelector('.main').appendChild(i); }""")
+        await pg.wait_for_timeout(800)
+        src = await pg.get_attribute("#odtest", "src")
+        ok("C OneDrive: stored file gets a private link (%s)" % src, src and "od=ABC123" in src)
+        signs = [h for pth, h in SEEN if pth.startswith("/functions/v1/gid-files/sign")]
+        ok("C OneDrive: the link request carries the session", signs and all(h == "TOKEN-T1" for h in signs))
+        ONEDRIVE["on"] = False
         await ctx.close()
         await b.close()
     print("\n" + ("ALL OK" if not fails else "%d failed" % len(fails)))
