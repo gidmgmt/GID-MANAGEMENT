@@ -477,7 +477,8 @@
   // showing it asks the helper for a short private link, only for signed-in staff.
   const FILES_FN = () => String((window.GID_CONFIG || {}).SUPABASE_URL || "").replace(/\/$/, "") + "/functions/v1/gid-files";
   const sessionToken = () => (AUTH().mode === "account" && AUTH().token) || "";
-  const oneDriveOn = () => Store.mode === "supabase" && !!sessionToken() && ((settingVal("files_store") || {}).mode === "onedrive");
+  // v30: Google Drive (mode "gdrive", records keep "gd:<id>") works the same way; OneDrive stays for later
+  const oneDriveOn = () => Store.mode === "supabase" && !!sessionToken() && ["onedrive", "gdrive"].includes((settingVal("files_store") || {}).mode);
   let UPLOAD_PROJECT = "";   // the project of the form being saved, so files land in that project's folder
   const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors" };
   const ROUTE_FOLDER = { docs: "Drawings", qaqc: "QA-QC", safety: "Safety", daily: "Daily reports", svr: "Site visits", vo: "Variations", subs: "Subcontractors", handover: "Handover", procurement: "Deliveries", projects: "Project files" };
@@ -494,7 +495,7 @@
       const nm = String(name || "file").replace(/[^\w.-]+/g, "_"), kind = nm.replace(/[-.].*$/, "").toLowerCase();
       const folder = [projLabel(UPLOAD_PROJECT) || "General", UPLOAD_FOLDER[kind] || ROUTE_FOLDER[state.route] || "Files", today().slice(0, 7)].join("/");
       const j = await filesCall("/upload", { headers: { "content-type": blob.type || "application/octet-stream", "x-file-name": today() + "-" + uid().slice(0, 6) + "-" + nm, "x-folder": folder }, body: blob });
-      return "od:" + j.id;
+      return j.ref || "od:" + j.id;
     }
     const path = today() + "/" + uid() + "-" + String(name || "file").replace(/[^\w.-]+/g, "_");
     const { error } = await Store.client.storage.from(BUCKET).upload(path, blob, { contentType: blob.type });
@@ -502,21 +503,26 @@
     return Store.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
   }
   // od: references → short private links (cached for 25 minutes), for pictures, links and backgrounds on screen and in PDFs
-  const OD_CACHE = new Map();
+  const OD_CACHE = new Map(); // full reference ("od:…" or "gd:…") → { url, exp }
+  const isRef = (r) => /^(od|gd):/.test(String(r || ""));
   async function resolveRefs(refs) {
-    const now = Date.now(), need = [...new Set(refs.filter((r) => String(r).startsWith("od:")).map((r) => String(r).slice(3)))].filter((id) => !(OD_CACHE.get(id) && OD_CACHE.get(id).exp > now));
-    if (need.length && sessionToken()) { try { const j = await filesCall("/sign", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ids: need }) }); Object.entries(j.urls || {}).forEach(([id, url]) => OD_CACHE.set(id, { url, exp: now + 25 * 60000 })); } catch (e) { /* shown as a broken picture; tried again next time */ } }
+    const now = Date.now(), need = [...new Set(refs.map(String).filter(isRef))].filter((r) => !(OD_CACHE.get(r) && OD_CACHE.get(r).exp > now));
+    if (need.length && sessionToken()) { try {
+      const ids = need.filter((r) => r.startsWith("od:")).map((r) => r.slice(3));
+      const j = await filesCall("/sign", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ids, refs: need }) });
+      need.forEach((r) => { const url = (j.urls || {})[r] || (r.startsWith("od:") && (j.urls || {})[r.slice(3)]); if (url) OD_CACHE.set(r, { url, exp: now + 25 * 60000 }); });
+    } catch (e) { /* shown as a broken picture; tried again next time */ } }
   }
-  const odUrl = (ref) => { const c = OD_CACHE.get(String(ref).slice(3)); return c ? c.url : ""; };
-  async function resolveRef(url) { if (!String(url || "").startsWith("od:")) return url; await resolveRefs([url]); return odUrl(url) || url; }
+  const odUrl = (ref) => { const c = OD_CACHE.get(String(ref)); return c ? c.url : ""; };
+  async function resolveRef(url) { if (!isRef(url)) return url; await resolveRefs([url]); return odUrl(url) || url; }
   async function resolveRefsIn(root) {
-    const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"]')];
+    const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"], [src^="gd:"], [href^="gd:"], [style*="gd:"]')];
     if (!els.length) return;
-    const refs = []; const bg = /url\((['"]?)(od:[^'")]+)\1\)/g;
-    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (v && v.startsWith("od:")) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) refs.push(m[2]); });
+    const refs = []; const bg = /url\((['"]?)((?:od|gd):[^'")]+)\1\)/g;
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v)) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) refs.push(m[2]); });
     await resolveRefs(refs);
-    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (v && v.startsWith("od:") && odUrl(v)) el.setAttribute(a, odUrl(v)); });
-      const st = el.getAttribute("style") || ""; if (st.includes("od:")) el.setAttribute("style", st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all))); });
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v) && odUrl(v)) el.setAttribute(a, odUrl(v)); });
+      const st = el.getAttribute("style") || ""; if (/(od|gd):/.test(st)) el.setAttribute("style", st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all))); });
   }
   if (typeof MutationObserver !== "undefined") {
     let odQ = 0;
@@ -814,12 +820,36 @@
   });
 
   // Phones and tablets cannot show a PDF inside the app (an iframe stays blank on Android Chrome, or downloads again)
+  const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // iPhone/iPad Safari re-uses the photo it already showed on screen (loaded without CORS) and then blocks the PDF
+  // ("The operation is insecure"). So every outside picture is fetched again as a fresh local copy before drawing.
+  const pdfLocalUrls = [];
+  async function pdfLocalImg(url) {
+    const u = String(url || "");
+    if (!u || /^(data:|blob:)/.test(u)) return u;
+    let abs; try { abs = new URL(u, location.href); } catch (e) { return u; }
+    if (abs.origin === location.origin) return u;
+    try {
+      const r = await fetch(abs.href, { mode: "cors", cache: "no-store", credentials: "omit" });
+      if (!r.ok) throw new Error(r.status);
+      const b = URL.createObjectURL(await r.blob()); pdfLocalUrls.push(b); return b;
+    } catch (e) { return abs.href + (abs.search ? "&" : "?") + "pdf=" + Date.now(); }
+  }
+  async function pdfLocalizeImgs(root) {
+    for (const im of root.querySelectorAll("img[src]")) { const v = im.getAttribute("src"); const n = await pdfLocalImg(v); if (n !== v) im.setAttribute("src", n); }
+    for (const el of root.querySelectorAll('[style*="url("]')) {
+      const st = el.getAttribute("style") || "", m = /url\((['"]?)([^'")]+)\1\)/.exec(st); if (!m) continue;
+      const n = await pdfLocalImg(m[2]); if (n !== m[2]) el.setAttribute("style", st.replace(m[0], "url('" + n + "')"));
+    }
+  }
   function isPhoneView() { return !!(window.matchMedia && window.matchMedia("(max-width: 640px), (pointer: coarse)").matches); }
   // Saves the finished PDF with one download. Computer: a preview is shown as well. Phone: no preview; one
   // "Open PDF" button (and "Share" where the phone supports it) in case the download is not opened automatically.
   function pdfDeliver(blob, fileName) {
     const url = URL.createObjectURL(blob);
-    try { const a = document.createElement("a"); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* the button below still works */ }
+    // iPhone: no automatic download (in the installed app it can leave the app on a PDF page with no way back);
+    // the Save / Share button opens the iPhone share sheet: Save to Files, Telegram, Mail…
+    if (!isIOS()) try { const a = document.createElement("a"); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* the button below still works */ }
     const close = `<button class="btn" data-act="${act(modalBack)}">Close</button>`;
     if (!isPhoneView()) {
       openModal(fileName, `<iframe class="pdf" src="${url}" title="PDF preview"></iframe><div class="form-actions"><a class="btn primary" href="${url}" download="${esc(fileName)}">Download</a>${close}</div>`);
@@ -827,6 +857,10 @@
     }
     const file = typeof File === "function" ? new File([blob], fileName, { type: "application/pdf" }) : null;
     const canShare = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+    if (isIOS()) {
+      openModal(fileName, `<p>Your PDF is ready.</p><p class="muted small">${esc(fileName)}</p><p class="muted small">Tap Save or share PDF, then Save to Files, or send it in Telegram.</p><div class="form-actions">${canShare ? btn("Save or share PDF", () => navigator.share({ files: [file], title: fileName }).catch(() => {}), "primary") : ""}<a class="btn${canShare ? "" : " primary"}" href="${url}" target="_blank" rel="noopener">Open PDF</a>${close}</div>`);
+      return;
+    }
     openModal(fileName, `<p>PDF saved to your downloads.</p><p class="muted small">${esc(fileName)}</p><div class="form-actions"><a class="btn primary" href="${url}" target="_blank" rel="noopener">Open PDF</a>${canShare ? btn("Share PDF", () => navigator.share({ files: [file], title: fileName }).catch(() => {})) : ""}${close}</div>`);
   }
 
@@ -869,7 +903,8 @@
         }
       }
       const ph = o.photos || [];
-      for (const x of ph) x.src = await resolveRef(x.src);
+      for (const x of ph) x.src = await pdfLocalImg(await resolveRef(x.src));
+      await pdfLocalizeImgs(host);
       for (let i = 0; i < ph.length; i += 6) {
         const pg = document.createElement("div"); pg.className = cls;
         pg.innerHTML = o.mini(o.photoTitle) + `<div class="rp-grid">${ph.slice(i, i + 6).map((x, j) => `<div class="rp-fig"><div class="rp-img" style="background-image:url('${String(x.src).replace(/'/g, "%27")}')"></div><div class="rp-cap"><b>${i + j + 1}</b><span>${esc(x.cap || "")}</span></div></div>`).join("")}</div><div class="rp-foot"></div>`;
@@ -879,14 +914,16 @@
       await Promise.all(ph.map((x) => new Promise((r) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = im.onerror = r; im.src = x.src; })));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
+      const scale = isIOS() ? 1.6 : 2; // iPhones have a small drawing memory: a little lighter, still sharp
       for (let i = 0; i < pages.length; i++) {
-        const canvas = await window.html2canvas(pages[i], { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
+        const canvas = await window.html2canvas(pages[i], { scale, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
         if (i) pdf.addPage();
         pdf.addImage(canvas.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 210, 297);
+        canvas.width = canvas.height = 0; // free the memory at once (Safari keeps it otherwise)
       }
-      host.remove();
+      host.remove(); pdfLocalUrls.splice(0).forEach((b) => setTimeout(() => URL.revokeObjectURL(b), 60000));
       pdfDeliver(pdf.output("blob"), o.fileName);
-    } catch (err) { host.remove(); toast(err.message || String(err), true); }
+    } catch (err) { host.remove(); toast(/insecure|tainted|SecurityError/i.test(String(err && (err.name + err.message))) ? "A photo could not be added to the PDF. Check the internet and try again." : (err.message || String(err)), true); }
   }
   const pdfGenerated = (lang) => rDT(nowIso(), lang);
   const pdfLogo = () => `<div class="rp-brand"><img class="rp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="rp-co">Structure · Architecture · MEP · ELV</small></div>`;
@@ -4344,7 +4381,7 @@
       await Promise.all(PDF_LIBS.map(loadScript));
       pdfCss();
       await Promise.race([Promise.all(['400 13px "GID Khmer"', '700 13px "GID Khmer"'].map((f) => document.fonts.load(f, "កខគ"))).then(() => document.fonts.ready), new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
-      await resolveRefsIn(host);
+      await resolveRefsIn(host); await pdfLocalizeImgs(host);
       // photos in the hidden copy must load now (lazy photos off screen never load), and never wait more than 8 seconds
       await Promise.race([Promise.all([...host.querySelectorAll("img")].map((im) => im.complete && im.naturalWidth ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))), new Promise((r) => setTimeout(r, 8000))]);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -5601,23 +5638,24 @@
         { label: "", get: (a) => a.status === "Sent" ? `<button class="btn danger small" data-act="${act(() => annWithdraw(a))}">Withdraw</button>` : "" }], list, openAnnouncement)}</div></section>`;
   }
 
-  // v29: File storage (System Admin / backup admin): connect the owner's OneDrive for photos and PDFs
+  // File storage (System Admin / backup admin): v30 Google Drive (main choice), v29 OneDrive (kept for later)
   let ODBACK = false;
   function fileStorageCard(u) {
     if (!(isSysAdmin(u) || hasTag(u, "BACKUPADMIN"))) return "";
-    if (!ODBACK && /[?&]onedrive=/.test(location.search)) { ODBACK = true; const ok = /[?&]onedrive=ok/.test(location.search);
-      AFTER.push(() => { toast(ok ? "OneDrive connected. New photos and PDFs now go to OneDrive." : "OneDrive was not connected. Please try again.", !ok);
+    if (!ODBACK && /[?&](onedrive|gdrive)=/.test(location.search)) { ODBACK = true; const ok = /[?&](onedrive|gdrive)=ok/.test(location.search), g = /[?&]gdrive=/.test(location.search);
+      AFTER.push(() => { toast(ok ? (g ? "Google Drive connected. New photos and PDFs now go to Google Drive." : "OneDrive connected. New photos and PDFs now go to OneDrive.") : (g ? "Google Drive was not connected. Please try again, and tick every permission Google asks for." : "OneDrive was not connected. Please try again."), !ok);
         try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) { /* keep the address */ } }); }
-    const fs = settingVal("files_store") || {}, on = fs.mode === "onedrive";
-    if (Store.mode !== "supabase" || !sessionToken()) return `<section class="card"><h2>File storage</h2><p class="muted">Photos and PDFs are kept in this browser in the demo. In the real system you can connect OneDrive here.</p></section>`;
-    const connect = btn(on ? "Connect again" : "Connect OneDrive", async () => {
-      try { const j = await filesCall("/connect"); location.href = j.url; } catch (e) { toast(e.message, true); } }, on ? "small" : "primary");
-    const stop = on ? btn("Stop using OneDrive", () => confirmAction("Stop using OneDrive", [{ name: "why", label: "Reason (for the activity log)" }], async () => {
-      await filesCall("/disconnect"); toast("New files go to Supabase again. Files already on OneDrive still open."); setTimeout(() => location.reload(), 800); }), "danger small") : "";
+    const fs = settingVal("files_store") || {}, mode = fs.mode, gd = mode === "gdrive", od = mode === "onedrive", where = gd ? "Google Drive" : "OneDrive";
+    if (Store.mode !== "supabase" || !sessionToken()) return `<section class="card"><h2>File storage</h2><p class="muted">Photos and PDFs are kept in this browser in the demo. In the real system you can connect Google Drive here.</p></section>`;
+    const go = (path) => async () => { try { const j = await filesCall(path); location.href = j.url; } catch (e) { toast(e.message, true); } };
+    const gBtn = btn(gd ? "Connect Google Drive again" : "Connect Google Drive", go("/google/connect"), gd ? "small" : "primary");
+    const oBtn = od ? btn("Connect OneDrive again", go("/connect"), "small") : "";
+    const stop = gd || od ? btn("Stop using " + where, () => confirmAction("Stop using " + where, [{ name: "why", label: "Reason (for the activity log)" }], async () => {
+      await filesCall("/disconnect"); toast("New files go to Supabase again. Files already on " + where + " still open."); setTimeout(() => location.reload(), 800); }), "danger small") : "";
     return `<section class="card"><h2>File storage</h2>
-      <p>${on ? `Photos and PDFs go to <b>OneDrive</b> (${esc(fs.account || "connected")}), folder <b>GID Management</b>, sorted by project. Since ${fmtDate(fs.connected_at)}.` : "Photos and PDFs are stored in <b>Supabase</b> (free space: 1 GB)."}</p>
-      <p class="muted small">${on ? "Only signed-in staff can open the files, through short private links." : "Connect OneDrive to keep big files there instead. First make the Microsoft app registration (steps in docs/ONEDRIVE-SETUP.md), then press Connect and sign in with the Microsoft account that owns the OneDrive."}</p>
-      <div class="quick">${connect}${stop}</div></section>`;
+      <p>${gd || od ? `Photos and PDFs go to <b>${where}</b> (${esc(fs.account || "connected")}), folder <b>GID Management</b>, sorted by project. Since ${fmtDate(fs.connected_at)}.` : "Photos and PDFs are stored in <b>Supabase</b> (free space: 1 GB)."}</p>
+      <p class="muted small">${gd || od ? "Only signed-in staff can open the files, through short private links." : "Connect Google Drive to keep photos and PDFs there instead. First make the Google client (steps in docs/GOOGLE-DRIVE-SETUP.md), then press Connect and sign in with the Google account for GID files."}</p>
+      <div class="quick">${gBtn}${oBtn}${stop}</div></section>`;
   }
   // v29: who PMs see
   function projectSettingsCard(u) {

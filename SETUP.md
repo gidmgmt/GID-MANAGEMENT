@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 30
+- **Photos and PDFs on Google Drive:** OneDrive cannot be set up from Cambodia (Microsoft Azure is not sold here), so the files can now go to a Google Drive instead. The System Admin connects it once: Settings → File storage → **Connect Google Drive** (steps in `docs/GOOGLE-DRIVE-SETUP.md`). New photos and PDFs then go to the folder **GID Management**, sorted by project, module and month. The app can only see the files it created itself (Google's `drive.file` permission). Files already in Supabase keep working. Database: `supabase/update-v30.sql`.
+- **Site report PDF on iPhone:** fixed. iPhone Safari refused to put online photos into the PDF. The app now takes a fresh copy of each photo for the PDF, draws a little lighter on iPhone, and shows **Save or share PDF** (Save to Files, Telegram…) instead of an automatic download.
+- **Staff badge:** the GID logo now sits in the centre of the badge, behind the name.
+- Nothing to tell staff except: iPhone users now tap **Save or share PDF** after making a PDF. No Reset demo needed.
+
 ## Version 29
 - **Tasks:** the MD and QS can now give out tasks too (Projects → Tasks → New task).
 - **Design tasks:** when the task is for a designer, the suggestions switch to a design list (Architecture, Structure, MEP, ELV, general design). "Pick from list" has two tabs, Site work and Design, with a search box. Anyone can still type their own task.

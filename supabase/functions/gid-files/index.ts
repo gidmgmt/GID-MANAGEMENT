@@ -1,9 +1,11 @@
-// GID Management System: photos and PDFs on the owner's OneDrive (Microsoft Graph, personal Microsoft account).
+// GID Management System: photos and PDFs on the owner's Google Drive (v30) or OneDrive (v29, Microsoft Graph).
 // Runs as the Supabase Edge Function "gid-files" (deployed with JWT check off: it checks the staff session itself).
 //
 // Secrets: set by the owner in Supabase → Edge Functions → Secrets, NEVER in a file or a chat:
 //   MS_CLIENT_ID      Application (client) ID of the Microsoft app registration
 //   MS_CLIENT_SECRET  a client secret of that registration
+//   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET   the Google OAuth client (Google Cloud → Google Auth Platform → Clients)
+// Google Drive uses only the drive.file permission: the app sees and changes ONLY the files it created itself.
 // Supabase provides SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. The OneDrive sign-in (refresh token) is kept in
 // private.settings through service-role-only functions (supabase/update-v29.sql), never sent to a browser.
 //
@@ -12,9 +14,11 @@
 //   POST /connect     System Admin / backup admin: returns the Microsoft sign-in link
 //   GET  /callback    Microsoft returns here after the owner signs in; saves the sign-in, switches the app to OneDrive
 //   POST /disconnect  System Admin / backup admin: new files go back to Supabase storage
-//   POST /upload      body = the file; headers x-file-name, x-folder → { id }
-//   POST /sign        { ids: [...] } → { urls: { id: short private link } } (30 minutes)
-//   GET  /file        ?id&e&s : the short private link; streams the file from OneDrive
+//   POST /google/connect, GET /google/callback : the same for Google Drive
+//   POST /upload      body = the file; headers x-file-name, x-folder → { id, ref } (ref "gd:<id>" or "od:<id>"),
+//                     to the store the System Admin chose (app_settings files_store.mode: gdrive | onedrive)
+//   POST /sign        { ids: [OneDrive ids], refs: ["gd:…", "od:…"] } → { urls: { id or ref: short private link } } (30 minutes)
+//   GET  /file        ?id&p&e&s : the short private link (p = g for Google Drive); streams the file
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -30,6 +34,12 @@ const SCOPE = "offline_access Files.ReadWrite User.Read";
 const ROOT = "GID Management";
 const MAX_BYTES = 60 * 1024 * 1024;
 const REDIRECT = SB_URL.replace(/\/$/, "") + "/functions/v1/gid-files/callback";
+const GID_ = Deno.env.get("GOOGLE_CLIENT_ID") ?? "";
+const GSEC = Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "";
+const G_AUTH = "https://accounts.google.com/o/oauth2/v2/auth", G_TOKEN = "https://oauth2.googleapis.com/token";
+const G_API = "https://www.googleapis.com/drive/v3", G_UP = "https://www.googleapis.com/upload/drive/v3";
+const G_SCOPE = "https://www.googleapis.com/auth/drive.file openid email";
+const G_REDIRECT = SB_URL.replace(/\/$/, "") + "/functions/v1/gid-files/google/callback";
 
 const db = createClient(SB_URL, SR_KEY, { auth: { persistSession: false } });
 const CORS = {
@@ -58,10 +68,17 @@ async function sign(text) {
   return b64url(await crypto.subtle.sign("HMAC", HMAC, new TextEncoder().encode(text)));
 }
 function sameText(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
-const cleanSeg = (s) => String(s || "").replace(/[^\w .()-]+/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80) || "file";
+const cleanSeg = (s) => String(s || "").replace(/\s*·\s*/g, " - ").replace(/,/g, "").replace(/[^\w .()-]+/g, "_").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80) || "file";
 const cleanPath = (p) => String(p || "").split("/").map(cleanSeg).filter(Boolean).slice(0, 6);
 const enc = (parts) => parts.map(encodeURIComponent).join("/");
 const okId = (id) => /^[A-Za-z0-9!._-]{3,120}$/.test(String(id || ""));
+async function storeMode() { const { data } = await db.from("app_settings").select("value").eq("key", "files_store").maybeSingle(); return (data && data.value && data.value.mode) || "supabase"; }
+async function saveStore(value, by, action, summary) {
+  const { data: row } = await db.from("app_settings").select("id").eq("key", "files_store").maybeSingle();
+  if (row) await db.from("app_settings").update({ value, updated_by: by, updated_at: value.connected_at }).eq("id", row.id);
+  else await db.from("app_settings").insert({ id: "set-files_store", key: "files_store", value, updated_by: by, updated_at: value.connected_at });
+  await db.from("audit_log").insert({ at: value.connected_at, actor_id: by, action, tbl: "app_settings", record_id: "set-files_store", summary });
+}
 
 // ---------- Microsoft sign-in ----------
 let ACCESS = { token: "", exp: 0 };
@@ -85,6 +102,86 @@ async function graph(path, init = {}) {
   return r;
 }
 
+
+// ---------- Google sign-in and Drive ----------
+let G_ACCESS = { token: "", exp: 0 };
+async function gTokenCall(params) {
+  const r = await fetch(G_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(Object.assign({ client_id: GID_, client_secret: GSEC, redirect_uri: G_REDIRECT }, params)) });
+  const j = await r.json();
+  if (!r.ok || !j.access_token) throw new Error("Google sign-in failed: " + (j.error_description || j.error || r.status));
+  G_ACCESS = { token: j.access_token, exp: Date.now() + (Number(j.expires_in || 3600) - 120) * 1000 };
+  if (j.refresh_token) await setSetting("gdrive_refresh", j.refresh_token); // Google sends it on the first sign-in; keep it
+  return j;
+}
+async function gAccess() {
+  if (G_ACCESS.token && G_ACCESS.exp > Date.now()) return G_ACCESS.token;
+  const rt = await getSetting("gdrive_refresh");
+  if (!rt) throw new Error("Google Drive is not connected. Ask the System Admin to connect it in Settings.");
+  return (await gTokenCall({ grant_type: "refresh_token", refresh_token: rt })).access_token;
+}
+async function gfetch(url, init = {}) { return await fetch(url, { ...init, headers: { ...(init.headers || {}), authorization: "Bearer " + (await gAccess()) } }); }
+const FOLDER = "application/vnd.google-apps.folder";
+const G_FOLDERS = new Map(); // "a/b/c" → folder id, for this running copy of the helper
+const qs = (v) => String(v).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+async function gFolder(parts) {
+  let parent = "root", key = "";
+  for (const name of parts) {
+    key += "/" + name;
+    if (G_FOLDERS.has(key)) { parent = G_FOLDERS.get(key); continue; }
+    const q = `name = '${qs(name)}' and mimeType = '${FOLDER}' and '${parent}' in parents and trashed = false`;
+    const r = await gfetch(G_API + "/files?" + new URLSearchParams({ q, fields: "files(id)", pageSize: "1", spaces: "drive" }));
+    const j = await r.json().catch(() => ({}));
+    let id = r.ok && j.files && j.files[0] && j.files[0].id;
+    if (!id) {
+      const c = await gfetch(G_API + "/files?fields=id", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }) });
+      const cj = await c.json().catch(() => ({})); if (!c.ok || !cj.id) throw new Error("Google Drive folder failed: " + ((cj.error && cj.error.message) || c.status));
+      id = cj.id;
+    }
+    G_FOLDERS.set(key, id); parent = id;
+  }
+  return parent;
+}
+async function gUpload(body, name, folderParts, type) {
+  const parent = await gFolder([ROOT].concat(folderParts));
+  const s = await gfetch(G_UP + "/files?uploadType=resumable&fields=id,name,size", { method: "POST",
+    headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": type, "x-upload-content-length": String(body.length) },
+    body: JSON.stringify({ name, parents: [parent] }) });
+  const loc = s.headers.get("location");
+  if (!s.ok || !loc) { const e = await s.json().catch(() => ({})); throw new Error("Google Drive upload failed: " + ((e.error && e.error.message) || s.status)); }
+  const r = await fetch(loc, { method: "PUT", headers: { "content-type": type }, body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) throw new Error("Google Drive upload failed: " + ((j.error && j.error.message) || r.status));
+  return j;
+}
+async function gConnect(me) {
+  if (!me.admin) return fail("Only the System Admin or backup admin can connect Google Drive.", 403);
+  if (!GID_ || !GSEC) return fail("The Google keys are not set in Supabase yet (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).", 409);
+  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  await setSetting("gdrive_state", JSON.stringify({ state, by: me.staff, exp: Date.now() + 10 * 60000 }));
+  const u = new URL(G_AUTH);
+  u.search = new URLSearchParams({ client_id: GID_, response_type: "code", redirect_uri: G_REDIRECT, scope: G_SCOPE, state,
+    access_type: "offline", prompt: "consent select_account", include_granted_scopes: "true" }).toString();
+  return json({ ok: true, url: u.toString() });
+}
+async function gCallback(url) {
+  const back = (ok) => Response.redirect(APP_URL + "?gdrive=" + (ok ? "ok" : "error") + "#admin", 302);
+  try {
+    const saved = JSON.parse((await getSetting("gdrive_state")) || "{}"), st = url.searchParams.get("state") || "", code = url.searchParams.get("code") || "";
+    await setSetting("gdrive_state", "");
+    if (!code || !saved.state || !sameText(st, saved.state) || !(saved.exp > Date.now())) return back(false);
+    const scope = url.searchParams.get("scope") || "";
+    if (scope && !scope.includes("auth/drive.file")) return back(false); // the owner un-ticked the Drive permission
+    const tok = await gTokenCall({ grant_type: "authorization_code", code });
+    if (!(await getSetting("gdrive_refresh"))) return back(false);
+    let account = "Google Drive";
+    try { const p = JSON.parse(atob(String(tok.id_token || "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); account = p.email || account; } catch (_e) { /* name only */ }
+    const value = { mode: "gdrive", account, connected_at: new Date().toISOString(), by: saved.by };
+    await saveStore(value, saved.by, "Google Drive connected", "Photos and PDFs now go to Google Drive (" + account + ")");
+    return back(true);
+  } catch (_e) { return back(false); }
+}
+
 // ---------- routes ----------
 async function upload(req, me) {
   const size = Number(req.headers.get("content-length") || 0);
@@ -95,6 +192,13 @@ async function upload(req, me) {
   const name = cleanSeg(req.headers.get("x-file-name") || "file");
   const path = [ROOT].concat(cleanPath(req.headers.get("x-folder")), [name]);
   const type = req.headers.get("content-type") || "application/octet-stream";
+  const mode = await storeMode();
+  if (mode === "gdrive") {
+    const g = await gUpload(body, name, path.slice(1, -1), type);
+    await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "File stored on Google Drive", tbl: "files", record_id: g.id, summary: path.slice(1).join("/") });
+    return json({ ok: true, id: g.id, ref: "gd:" + g.id, name: g.name, size: Number(g.size || body.length) });
+  }
+  if (mode !== "onedrive") return fail("No cloud storage is switched on. Files go to Supabase.", 409);
   let item;
   if (body.length <= 4 * 1024 * 1024) {
     const r = await graph("/me/drive/root:/" + enc(path) + ":/content?@microsoft.graph.conflictBehavior=rename", { method: "PUT", headers: { "content-type": type }, body });
@@ -113,20 +217,23 @@ async function upload(req, me) {
   }
   if (!item || !item.id) throw new Error("OneDrive upload failed.");
   await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "File stored on OneDrive", tbl: "files", record_id: item.id, summary: path.slice(1).join("/") });
-  return json({ ok: true, id: item.id, name: item.name, size: item.size });
+  return json({ ok: true, id: item.id, ref: "od:" + item.id, name: item.name, size: item.size });
 }
 async function signLinks(req) {
   const j = await req.json().catch(() => ({}));
   const ids = (Array.isArray(j.ids) ? j.ids : []).filter(okId).slice(0, 200);
-  const e = Math.floor(Date.now() / 1000) + 30 * 60, urls = {};
-  for (const id of ids) urls[id] = `${SB_URL.replace(/\/$/, "")}/functions/v1/gid-files/file?id=${encodeURIComponent(id)}&e=${e}&s=${await sign(id + "." + e)}`;
+  const refs = (Array.isArray(j.refs) ? j.refs : []).map(String).filter((r) => /^(gd|od):/.test(r) && okId(r.slice(3))).slice(0, 200);
+  const e = Math.floor(Date.now() / 1000) + 30 * 60, urls = {}, base = SB_URL.replace(/\/$/, "") + "/functions/v1/gid-files/file";
+  const link = async (id, p) => `${base}?id=${encodeURIComponent(id)}&p=${p}&e=${e}&s=${await sign(p + "." + id + "." + e)}`;
+  for (const id of ids) urls[id] = await link(id, "o");
+  for (const r of refs) urls[r] = await link(r.slice(3), r.startsWith("gd:") ? "g" : "o");
   return json({ ok: true, urls });
 }
 async function getFile(url) {
-  const id = url.searchParams.get("id") || "", e = Number(url.searchParams.get("e") || 0), s = url.searchParams.get("s") || "";
-  if (!okId(id) || !(e > Date.now() / 1000) || !sameText(s, await sign(id + "." + e))) return new Response("This link has expired. Open the record again.", { status: 403, headers: CORS });
-  const r = await graph("/me/drive/items/" + encodeURIComponent(id) + "/content");
-  if (!r.ok || !r.body) return new Response("File not found on OneDrive.", { status: r.status === 404 ? 404 : 502, headers: CORS });
+  const id = url.searchParams.get("id") || "", p = url.searchParams.get("p") === "g" ? "g" : "o", e = Number(url.searchParams.get("e") || 0), s = url.searchParams.get("s") || "";
+  if (!okId(id) || !(e > Date.now() / 1000) || !sameText(s, await sign(p + "." + id + "." + e))) return new Response("This link has expired. Open the record again.", { status: 403, headers: CORS });
+  const r = p === "g" ? await gfetch(G_API + "/files/" + encodeURIComponent(id) + "?alt=media") : await graph("/me/drive/items/" + encodeURIComponent(id) + "/content");
+  if (!r.ok || !r.body) return new Response("File not found in the file storage.", { status: r.status === 404 ? 404 : 502, headers: CORS });
   return new Response(r.body, { status: 200, headers: { ...CORS, "content-type": r.headers.get("content-type") || "application/octet-stream",
     "cache-control": "private, max-age=1500", "content-disposition": "inline", "x-content-type-options": "nosniff" } });
 }
@@ -149,10 +256,7 @@ async function callback(url) {
     const meR = await graph("/me"), meJ = await meR.json().catch(() => ({}));
     const account = meJ.userPrincipalName || meJ.mail || meJ.displayName || "OneDrive";
     const value = { mode: "onedrive", account, connected_at: new Date().toISOString(), by: saved.by };
-    const { data: row } = await db.from("app_settings").select("id").eq("key", "files_store").maybeSingle();
-    if (row) await db.from("app_settings").update({ value, updated_by: saved.by, updated_at: value.connected_at }).eq("id", row.id);
-    else await db.from("app_settings").insert({ id: "set-files_store", key: "files_store", value, updated_by: saved.by, updated_at: value.connected_at });
-    await db.from("audit_log").insert({ at: value.connected_at, actor_id: saved.by, action: "OneDrive connected", tbl: "app_settings", record_id: "set-files_store", summary: "Photos and PDFs now go to OneDrive (" + account + ")" });
+    await saveStore(value, saved.by, "OneDrive connected", "Photos and PDFs now go to OneDrive (" + account + ")");
     return back(true);
   } catch (_e) { return back(false); }
 }
@@ -160,9 +264,9 @@ async function disconnect(me) {
   if (!me.admin) return fail("Only the System Admin or backup admin can change this.", 403);
   const now = new Date().toISOString();
   const { data: row } = await db.from("app_settings").select("id, value").eq("key", "files_store").maybeSingle();
-  // the OneDrive sign-in is kept, so files already on OneDrive still open
+  // the Google / OneDrive sign-in is kept, so files already stored there still open
   if (row) await db.from("app_settings").update({ value: Object.assign({}, row.value || {}, { mode: "supabase", stopped_at: now }), updated_by: me.staff, updated_at: now }).eq("id", row.id);
-  await db.from("audit_log").insert({ at: now, actor_id: me.staff, action: "OneDrive stopped", tbl: "app_settings", record_id: "set-files_store", summary: "New files go to Supabase storage again" });
+  await db.from("audit_log").insert({ at: now, actor_id: me.staff, action: "Cloud file storage stopped", tbl: "app_settings", record_id: "set-files_store", summary: "New files go to Supabase storage again" });
   return json({ ok: true });
 }
 
@@ -171,12 +275,15 @@ Deno.serve(async (req) => {
   const url = new URL(req.url), route = url.pathname.replace(/^.*\/gid-files/, "") || "/";
   try {
     if (req.method === "GET" && route === "/callback") return await callback(url);
+    if (req.method === "GET" && route === "/google/callback") return await gCallback(url);
     if (req.method === "GET" && route === "/file") return await getFile(url);
     if (req.method !== "POST") return fail("Not found.", 404);
     const me = await who(req);
     if (!me) return fail("Please sign in again.", 401);
-    if (route === "/status") return json({ ok: true, configured: !!(CID && CSEC), connected: !!(await getSetting("onedrive_refresh")) });
+    if (route === "/status") return json({ ok: true, configured: !!(CID && CSEC), connected: !!(await getSetting("onedrive_refresh")),
+      google: { configured: !!(GID_ && GSEC), connected: !!(await getSetting("gdrive_refresh")) } });
     if (route === "/connect") return await connect(me);
+    if (route === "/google/connect") return await gConnect(me);
     if (route === "/disconnect") return await disconnect(me);
     if (route === "/upload") return await upload(req, me);
     if (route === "/sign") return await signLinks(req);

@@ -471,6 +471,10 @@ window.GID_KM = {
   "GID Management System · Demo": "ប្រព័ន្ធគ្រប់គ្រង GID · សាកល្បង",
   "PDF saved to your downloads.": "បានរក្សាទុក PDF ក្នុងថតទាញយក (Downloads)។",
   "Share PDF": "ចែករំលែក PDF",
+  "Your PDF is ready.": "PDF របស់អ្នករួចរាល់ហើយ។",
+  "Save or share PDF": "រក្សាទុក ឬចែករំលែក PDF",
+  "Tap Save or share PDF, then Save to Files, or send it in Telegram.": "ចុច «រក្សាទុក ឬចែករំលែក PDF» រួចជ្រើស Save to Files ឬផ្ញើក្នុង Telegram។",
+  "A photo could not be added to the PDF. Check the internet and try again.": "មិនអាចបញ្ចូលរូបថតក្នុង PDF បានទេ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយសាកម្ដងទៀត។",
   "Share %": "ចំណែក %",
   // ---------- v22: settings scroll fix + staff badges ----------
   "Position": "មុខតំណែង", "Staff ID": "លេខសម្គាល់បុគ្គលិក", "Staff": "បុគ្គលិក", "MEP": "MEP",
@@ -985,3 +989,15 @@ Object.assign(window.GID_KM, {
   "File storage is not reachable. Try again.": "មិនអាចភ្ជាប់ទៅកន្លែងរក្សាទុកឯកសារបានទេ។ សូមព្យាយាមម្តងទៀត។",
   "Reason (for the activity log)": "មូលហេតុ (សម្រាប់កំណត់ត្រាសកម្មភាព)"
 });
+
+// v30: File storage (Google Drive)
+Object.assign(window.GID_KM, {
+  "Connect Google Drive": "ភ្ជាប់ Google Drive", "Connect Google Drive again": "ភ្ជាប់ Google Drive ម្តងទៀត", "Connect OneDrive again": "ភ្ជាប់ OneDrive ម្តងទៀត",
+  "Stop using Google Drive": "ឈប់ប្រើ Google Drive",
+  "Photos and PDFs are kept in this browser in the demo. In the real system you can connect Google Drive here.": "ក្នុងកម្មវិធីសាកល្បង រូបថត និង PDF ត្រូវរក្សាទុកក្នុងកម្មវិធីរុករកនេះ។ ក្នុងប្រព័ន្ធពិត អ្នកអាចភ្ជាប់ Google Drive នៅទីនេះ។",
+  "Connect Google Drive to keep photos and PDFs there instead. First make the Google client (steps in docs/GOOGLE-DRIVE-SETUP.md), then press Connect and sign in with the Google account for GID files.": "ភ្ជាប់ Google Drive ដើម្បីរក្សាទុករូបថត និង PDF នៅទីនោះ។ ដំបូងបង្កើត Google client (ជំហាននៅក្នុង docs/GOOGLE-DRIVE-SETUP.md) រួចចុចភ្ជាប់ ហើយចូលដោយគណនី Google សម្រាប់ឯកសារ GID។",
+  "Google Drive connected. New photos and PDFs now go to Google Drive.": "បានភ្ជាប់ Google Drive។ រូបថត និង PDF ថ្មីៗនឹងទៅ Google Drive។",
+  "Google Drive was not connected. Please try again, and tick every permission Google asks for.": "មិនទាន់បានភ្ជាប់ Google Drive ទេ។ សូមព្យាយាមម្តងទៀត ហើយធីកការអនុញ្ញាតទាំងអស់ដែល Google សួរ។",
+  "New files go to Supabase again. Files already on Google Drive still open.": "ឯកសារថ្មីនឹងទៅ Supabase វិញ។ ឯកសារដែលនៅលើ Google Drive រួចនៅតែបើកបាន។"
+});
+window.GID_KM_PATTERNS.push([/^Photos and PDFs go to (Google Drive|OneDrive) \((.+)\), folder GID Management, sorted by project\. Since (.+)\.$/, (m) => "រូបថត និង PDF ទៅ " + m[1] + " (" + m[2] + ") ថត GID Management តាមគម្រោង។ ចាប់ពី " + m[3] + "។"]);
