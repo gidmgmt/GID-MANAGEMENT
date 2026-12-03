@@ -204,7 +204,8 @@
   const me = () => byId("staff", state.user) || db.staff[0];
   const groupsOf = (u) => split(u.groups);
   const hasTag = (u, t) => split(u.tags).includes(t);
-  const isSysAdmin = (u) => hasTag(u, "SYSADMIN");
+  // v32: the MD is always System Admin too (decided by Jack), whatever tags older saved data still has
+  const isSysAdmin = (u) => hasTag(u, "SYSADMIN") || hasTag(u, "MD");
   const isPMRole = (u) => groupsOf(u).includes("PM") || hasTag(u, "PD");
   // Who may manage a project's team and progress: the MD, any Project Manager, the system admin
   const canManageProject = (u, pid) => hasTag(u, "MD") || (pid == null ? isPMRole(u) : isPMof(u, pid)) || isSysAdmin(u); // v23: with a project, only that project's PM
@@ -5437,7 +5438,7 @@
     await endAccountSession();
     if (window.GID_LOCK) window.GID_LOCK();
   }
-  const canEndDevices = (u) => hasTag(u, "SYSADMIN") || hasTag(u, "BACKUPADMIN");
+  const canEndDevices = (u) => isSysAdmin(u) || hasTag(u, "BACKUPADMIN");
   const minsAgo = (iso) => iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : 1e9;
   function agoTxt(iso) {
     const m = minsAgo(iso);

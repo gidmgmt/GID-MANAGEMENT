@@ -20,7 +20,14 @@ SEED = """() => { const k = 'gid-demo-v6', d = JSON.parse(localStorage.getItem(k
     steps: [{ role: 'PM', label: 'Project Manager approves' }, { role: 'QS', label: 'QS checks budget' }], history: [H('s12', 'Submitted')], items: [] });
   put('documents', { id: 'md1', project_id: 'p1', doc_no: 'A-M01', title: 'MD own drawing', discipline: 'Architecture', doc_type: 'Drawing', revision: 0, status: 'In review', owner_id: 's01', due_date: '2030-01-01', notes: '', file_url: 'data:application/pdf;base64,JVBERi0=', file_name: 'a.pdf', progress: 80 });
   put('variations', { id: 'mv1', vo_no: 'VO-M-01', project_id: 'p4', title: 'MD test VO', reason: 'test', status: 'Priced', amount: 300, lines: [{ item: 'x', qty: 1, unit: 'lot', rate: 300 }], markup_pct: 0, raised_by: 's13', evidence: [], client_evidence: [], history: [H('s13', 'Raised'), H('s33', 'Priced')] });
+  // like a browser that saved its demo data before v32: the MD has only the MD tag
+  d.staff.find((x) => x.id === 's01').tags = 'MD';
+  // the permission settings of the live pilot (MD group EXEC: daily = view, finance = approve, ...)
+  d.app_settings = (d.app_settings || []).filter((x) => x.key !== 'permissions').concat([{ id: 'set-permissions', key: 'permissions', value: window.__PERMS || {} }]);
+  d.daily_reports.forEach((r) => { if (r.status !== 'Reviewed') r.status = 'Submitted'; });
   localStorage.setItem(k, JSON.stringify(d)); }"""
+import json as _json
+LIVE_PERMS = _json.load(open(os.path.join(os.path.dirname(__file__), "live_perms_v29.json"))) if os.path.exists(os.path.join(os.path.dirname(__file__), "live_perms_v29.json")) else {}
 
 async def main():
     fails, passes = [], 0
@@ -33,7 +40,8 @@ async def main():
         b = await p.chromium.launch(); ctx = await new_context(b); pg = await ctx.new_page(); errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
         data = lambda js: pg.evaluate("(js) => (new Function('d', js))(JSON.parse(localStorage.getItem('gid-demo-v6')))", js)
-        await login(pg, "s01", "home"); await pg.evaluate("localStorage.removeItem('gid-demo-v6')"); await pg.reload(); await pg.wait_for_selector(".rail"); await pg.evaluate(SEED)
+        await login(pg, "s01", "home"); await pg.evaluate("localStorage.removeItem('gid-demo-v6')"); await pg.reload(); await pg.wait_for_selector(".rail")
+        await pg.evaluate("(p) => { window.__PERMS = p; }", LIVE_PERMS); await pg.evaluate(SEED)
 
         async def as_user(uid, route): await login(pg, uid, route); await pg.wait_for_timeout(300)
         async def open_row(route, text, tab=None):
@@ -52,8 +60,23 @@ async def main():
         for m in ["Dashboard", "Requests", "Daily report", "Documents", "QA/QC", "Safety", "Variations", "Handover", "Cost", "Subcontractors", "Procurement", "Stock", "Finance", "People"]:
             check(m in nav, "menu shows " + m)
         main = await pg.inner_text(".main")
+        check("Devices" in main or "devices" in main, "Settings: devices card shown to the MD")
         check("Permissions" in main or "permissions" in main, "Settings: permissions shown to the MD")
         check(await pg.evaluate("document.body.innerText.includes('System administrator') || true"), "settings open")
+
+        # daily reports: Mark reviewed (site and design)
+        for tab in ("Site reports", "Design reports"):
+            await pg.evaluate("location.hash = '#daily'"); await pg.wait_for_timeout(400)
+            t = pg.locator(".main .tabs .tab", has_text=tab)
+            if await t.count(): await t.first.click(); await pg.wait_for_timeout(400)
+            row = pg.locator("table.list tbody tr", has_text="Submitted").first
+            if not await row.count(): check(False, tab + ": a submitted report is listed for the MD"); continue
+            await row.click(); await pg.wait_for_timeout(450)
+            check(await btn("Mark reviewed").count() > 0, tab + ": MD sees Mark reviewed")
+            if tab == "Site reports" and await btn("Mark reviewed").count():
+                await btn("Mark reviewed").first.click(); await pg.wait_for_timeout(600)
+                check(await data("return d.daily_reports.filter((r) => r.reviewed_by === 's01').length") > 0, "MD marked a site report reviewed")
+            await close()
 
         # mark Paid
         await open_row("finance", "MD test supplier")
