@@ -267,6 +267,11 @@
   // v29: who may put a subcontractor on a project: the PM of that project, the MD and QS
   const canAssignSubs = (u, pid) => !!u && (hasTag(u, "MD") || groupsOf(u).includes("QS") || (pid ? isPMof(u, pid) : isPMRole(u)));
   const isFinance = (u) => groupsOf(u).includes("FIN"); // v23 rules: only Finance marks bills, payments and invoices as paid
+  // v32 (decided by Jack): the MD is also System Admin and may do EVERY step himself, with no exceptions:
+  // mark Paid, approve any step of a request, PM-check any variation or claim, approve his own drawing, check twice in a row.
+  const boss = (u) => !!u && hasTag(u, "MD");
+  const canPayU = (u) => isFinance(u) || boss(u);
+  const canDecideReq = (u, r) => !!u && r.status === "Pending" && (approversFor(r).includes(u.id) || boss(u));
   const RULE_MSG = { notPM: "Only the Project Manager of this project (or the MD) can do this.", voPM: "Only the Project Manager of this project can do the PM check.",
     twice: "You did the previous check on this variation, so another person must do this step.", finance: "Only Finance staff can mark this as paid.",
     ownDoc: "You created this drawing, so another approver must approve it.", qaClose: "Only the QA/QC inspector, the Project Manager of this project or the MD can pass, fail or close this.",
@@ -337,7 +342,7 @@
   async function decide(req, approve, note, extra) {
     const u = me();
     const step = req.steps[req.step_index];
-    if (req.status !== "Pending" || !approversFor(req).includes(u.id)) throw new Error(RULE_MSG.notYours);
+    if (!canDecideReq(u, req)) throw new Error(RULE_MSG.notYours);
     const history = (req.history || []).concat([{ at: nowIso(), by: u.id, action: approve ? "Approved" : "Rejected", note: note || "" }]);
     if (!approve) { await patch("requests", req.id, { status: "Rejected", history }, req.ref_no + " rejected"); return; }
     const notes = [];
@@ -2010,7 +2015,7 @@
 
   function openRequest(r) {
     const u = me(); const acts = [];
-    if (r.status === "Pending" && approversFor(r).includes(u.id)) {
+    if (canDecideReq(u, r)) {
       const step = r.steps[r.step_index];
       const fields = [{ name: "note", label: "Comment", type: "textarea" }];
       const orders = !(r.items || []).length || r.items.some((x) => x.to_order > 0);
@@ -2733,8 +2738,8 @@
     if (d.status === "Draft" && edit) acts.push(btn("Send for review", () => { if (!d.file_url) return toast("Upload the PDF before sending for review.", true); go2("In review", d.doc_no + " sent for review", { progress: Math.max(80, Number(d.progress) || 0) }); }, "primary"));
     if (d.status === "In review" && canReviewDoc(u)) {
       acts.push(btn("Return with comments", () => confirmAction("Return " + d.doc_no, [{ name: "notes", label: "Comments", type: "textarea", required: true }], (v) => patch("documents", d.id, { status: "Draft", notes: v.notes }, d.doc_no + " returned"))));
-      if (docAuthor(d) === u.id) acts.push(`<p class="muted small">${esc(RULE_MSG.ownDoc)}</p>`);
-      else acts.push(btn("Approve", () => { const cur = byId("documents", d.id) || d; if (docAuthor(cur) === me().id) return toast(RULE_MSG.ownDoc, true); if (!canReviewDoc(me())) return toast(RULE_MSG.notYours, true); go2("Approved", d.doc_no + " approved", { progress: 100 }); }, "primary"));
+      if (docAuthor(d) === u.id && !boss(u)) acts.push(`<p class="muted small">${esc(RULE_MSG.ownDoc)}</p>`);
+      else acts.push(btn("Approve", () => { const cur = byId("documents", d.id) || d; if (docAuthor(cur) === me().id && !boss(me())) return toast(RULE_MSG.ownDoc, true); if (!canReviewDoc(me())) return toast(RULE_MSG.notYours, true); go2("Approved", d.doc_no + " approved", { progress: 100 }); }, "primary"));
     }
     if (d.status === "Approved" && canIssueDoc(u)) acts.push(btn("Issue to site", async () => {
       const newer = sameNo.find((x) => x.id !== d.id && x.status === "Issued" && Number(x.revision) > Number(d.revision));
@@ -2786,8 +2791,8 @@
   const CLAIM_FLOW = ["Draft", "QS checked", "PM verified", "MD approved", "Invoiced", "Paid"];
   function claimActionsFor(u, c) {
     const s = c.status;
-    if (s === "Draft" && groupsOf(u).includes("QS") && hasTag(u, "HEAD")) return ["QS checked"];
-    if (s === "QS checked" && isPMof(u, c.project_id) && groupsOf(u).includes("PM")) return ["PM verified"];
+    if (s === "Draft" && (groupsOf(u).includes("QS") && hasTag(u, "HEAD") || boss(u))) return ["QS checked"];
+    if (s === "QS checked" && (isPMof(u, c.project_id) && groupsOf(u).includes("PM") || boss(u))) return ["PM verified"];
     if (s === "PM verified" && hasTag(u, "MD")) return ["MD approved"];
     if (s === "MD approved" && can(u, "finance", "admin")) return ["Invoiced"];
     return [];
@@ -2984,14 +2989,14 @@
   // ---------- FINANCE ----------
   function openInvoice(i) {
     const u = me();
-    const canPay = i.status === "Unpaid" && isFinance(u); // v23 rules: Finance only
+    const canPay = i.status === "Unpaid" && canPayU(u); // v23 rules: Finance only; v32: and the MD
     const pt = i.direction === "Payable" ? billParty(i) : null;
     detail(i.inv_no + " · " + i.party, [["Type", esc(i.direction)], ["Project", esc(projLabel(i.project_id))], ["Amount", money(i.amount)], ["Due", fmtDate(i.due_date)],
       pt ? ["Paid to", esc(pt.name) + (pt.supplier_id ? " · supplier" : pt.sub_id ? " · subcontractor" : "")] : null, pt ? ["BOQ section", esc(billCat(i) || NO_SECTION)] : null,
       i.note ? ["Note", esc(i.note)] : null, i.source_type === "manual" ? ["Added by", esc(staffName(i.created_by) + " (QS)")] : null,
       ["Status", badge(i.status)], ["Paid on", i.paid_at ? fmtDate(i.paid_at) : ""], ["Source", esc(i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no : i.source_type === "claim" ? "IPC claim" : i.source_type === "sub_payment" ? "Subcontractor payment " + ((byId("sub_payments", i.source_id) || {}).pc_no || "") : i.source_type === "retention" ? "Retention release" : i.source_type)]],
       canPay ? btn(i.direction === "Payable" ? "Mark paid" : "Mark received", async () => {
-        if (!isFinance(me())) return toast(RULE_MSG.finance, true);
+        if (!canPayU(me())) return toast(RULE_MSG.finance, true);
         await patch("invoices", i.id, { status: "Paid", paid_at: nowIso() }, i.inv_no + (i.direction === "Payable" ? " paid" : " received"));
         if (i.source_type === "po") await patch("purchase_orders", i.source_id, { status: "Paid" }, "PO paid");
         if (i.source_type === "sub_payment") { const x = byId("sub_payments", i.source_id); if (x && x.status !== "Paid") await patch("sub_payments", x.id, { status: "Paid", paid_at: nowIso(), history: (x.history || []).concat([{ at: nowIso(), by: u.id, action: "Paid", note: i.inv_no }]) }, x.pc_no + " paid"); }
@@ -3631,11 +3636,11 @@
   const isQS = (u) => groupsOf(u).includes("QS");
   function voActions(u, v) {
     const pm = isPMof(u, v.project_id) || hasTag(u, "MD"), out = [];
-    const pmOnly = isPMof(u, v.project_id) && voLastBy(v, "Priced") !== u.id; // v23 rules: only this project's PM, never the person who priced it
+    const pmOnly = (isPMof(u, v.project_id) && voLastBy(v, "Priced") !== u.id) || boss(u); // v23 rules: only this project's PM, never the person who priced it; v32: or the MD
     const step = (label, to, cls, fields, extra) => out.push([label, to, cls, fields, extra]);
     if (["Raised", "Priced"].includes(v.status) && (isQS(u) || isSysAdmin(u))) step(v.status === "Raised" ? "Price it" : "Change price", "price", v.status === "Raised" ? "primary" : "");
     if (v.status === "Priced" && pmOnly) { step("Back to QS", "Raised", "", [{ name: "note", label: "What to change", type: "textarea", required: true }]); step("PM checked", "PM checked", "primary"); }
-    if (v.status === "PM checked" && hasTag(u, "MD") && voLastBy(v, "PM checked") !== u.id) { step("Back to QS", "Raised", "", [{ name: "note", label: "What to change", type: "textarea", required: true }]); step("Approve price", "MD approved", "primary"); }
+    if (v.status === "PM checked" && boss(u)) { step("Back to QS", "Raised", "", [{ name: "note", label: "What to change", type: "textarea", required: true }]); step("Approve price", "MD approved", "primary"); }
     if (v.status === "MD approved" && (pm || isQS(u))) step("Sent to client", "Sent to client", "primary", [{ name: "client_ref", label: "How it was sent", value: "Email to client", required: true }]);
     if (v.status === "Sent to client" && (pm || isQS(u))) {
       step("Client rejected", "Client rejected", "danger", [{ name: "note", label: "Why did the client reject it?", type: "textarea", required: true }]);
@@ -3647,8 +3652,8 @@
   }
   const voLastBy = (v, action) => { const h = (v.history || []).filter((x) => x.action === action); return (h[h.length - 1] || {}).by; };
   function voRefusal(u, v, to) {
-    if (to === "PM checked" && !isPMof(u, v.project_id)) return RULE_MSG.voPM;
-    if ((to === "PM checked" && voLastBy(v, "Priced") === u.id) || (to === "MD approved" && voLastBy(v, "PM checked") === u.id)) return RULE_MSG.twice;
+    if (to === "PM checked" && !isPMof(u, v.project_id) && !boss(u)) return RULE_MSG.voPM;
+    if (!boss(u) && ((to === "PM checked" && voLastBy(v, "Priced") === u.id) || (to === "MD approved" && voLastBy(v, "PM checked") === u.id))) return RULE_MSG.twice;
     return voActions(u, v).some((a) => a[1] === to) ? "" : RULE_MSG.notYours;
   }
   async function voMove(v, to, x) {
@@ -3839,7 +3844,7 @@
     const pm = isPMof(u, k.project_id) || hasTag(u, "MD"), out = [];
     if (x.status === "Claimed" && (isQS(u) || isSysAdmin(u))) out.push(["QS check", "QS checked", "primary", [{ name: "certified", label: "Amount certified (USD)", type: "number", value: x.claimed, required: true, help: k.retention_pct ? "Retention " + k.retention_pct + "% is kept from this amount." : "No retention on this contract." }, { name: "note", label: "Note", type: "textarea" }]]);
     if (x.status === "QS checked" && pm) { out.push(["Back to QS", "Claimed", "", [{ name: "note", label: "What to check again", type: "textarea", required: true }]]); out.push(["PM approve", "PM approved", "primary", null]); }
-    if (x.status === "PM approved" && isFinance(u)) out.push(["Mark paid", "Paid", "primary", null]);
+    if (x.status === "PM approved" && canPayU(u)) out.push(["Mark paid", "Paid", "primary", null]);
     return out;
   }
   async function payMove(x, k, to, v) {

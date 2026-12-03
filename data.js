@@ -162,7 +162,7 @@
     const S = (id, name, title, groups, tags) => ({ id, name, title, groups, tags: tags || "", phone: "012 555 " + String(100 + Number(id.slice(1))).padStart(3, "0"), email: "",
       desk: DESK[String(groups).split(",")[0]] || "", start_date: "2024-0" + (1 + Number(id.slice(1)) % 9) + "-01", staff_no: "GID-" + id.slice(1).padStart(3, "0") });
     const staff = [
-      S("s01", "Phan Vibol", "Managing Director", "EXEC", "MD"),
+      S("s01", "Phan Vibol", "Managing Director", "EXEC", "MD,SYSADMIN"),
       S("s02", "Suos Piseth", "Senior Project Manager", "PM"),
       S("s03", "Kum Sophea", "Project Manager", "PM"),
       S("s04", "Khy Sokhim", "Project Manager", "PM"),

@@ -56,7 +56,7 @@ python3 tests/smoke.py       # every screen × 13 roles × desktop/phone × Engl
 python3 tests/workflows.py   # variations, subcontractor payments, retention, test sheets, handover
 ```
 Use `tests/harness.py` (`new_context`, `login(pg, staff_id, route)`) for new tests. It runs offline in local mode, never touches Supabase, and opens the app as a remembered device, so **nobody needs the passkey for testing**. Never ask Jack for the passkey or write it anywhere.
-Staff ids: s01 MD · s02 Senior PM · s03–s05 PM · s06 Senior Site Engineer (former Site Manager) · s07–s17 site engineers · s18 Head of Design · s19–s27 design · s28 structural · s29 QA/QC · s30 Document Engineer (backup admin) · s31–s33 QS (s33 System Admin) · s34–s38 Finance · s35 HR · s39 Procurement · s40 Admin · s41 Ass. Accountant · s42 Ass. Procurement · s43 Cleaner (no access) · s44 Structural Design (ENG) · s45 Intern site engineer. Left: s25, s37.
+Staff ids: s01 MD (also System Admin) · s02 Senior PM · s03–s05 PM · s06 Senior Site Engineer (former Site Manager) · s07–s17 site engineers · s18 Head of Design · s19–s27 design · s28 structural · s29 QA/QC · s30 Document Engineer (backup admin) · s31–s33 QS (s33 System Admin) · s34–s38 Finance · s35 HR · s39 Procurement · s40 Admin · s41 Ass. Accountant · s42 Ass. Procurement · s43 Cleaner (no access) · s44 Structural Design (ENG) · s45 Intern site engineer. Left: s25, s37.
 
 ## Deploying (lead only)
 1. All tests pass; security review done.
@@ -90,4 +90,5 @@ Staff ids: s01 MD · s02 Senior PM · s03–s05 PM · s06 Senior Site Engineer (
   - Numbers are checked by the database on save (`private.gid_number`); project codes GID-<NAME>-001 with one running number.
   - Big files go to the owner's OneDrive Personal through the Edge Function `gid-files` (Microsoft keys only in Supabase secrets MS_CLIENT_ID / MS_CLIENT_SECRET; OneDrive sign-in in private.settings). Records keep `od:<id>`; the app swaps it for a 30-minute signed link.
 - Decided by Jack (v30): Azure is not available in Cambodia, so files go to **Google Drive** instead (same `gid-files` helper, `drive.file` permission only, secrets GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, sign-in in private.settings `gdrive_refresh`). Records keep `gd:<id>`. OneDrive code stays for a possible Microsoft 365 Business later.
+- Decided by Jack (v32): the **MD is also System Admin** (tags MD,SYSADMIN) and may do every step himself with no exceptions (`boss(u)` in app.js): mark Paid, approve any request step, PM-check any VO or claim, approve his own drawing, check twice in a row. Everyone else keeps the v23 rules.
 - Staff ID number (`staff_no`, e.g. GID-001): shown on the badge; HR, the MD and the System Admin change it (Edit form or the pencil on the badge); two active staff never share a number.

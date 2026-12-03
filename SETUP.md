@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 32
+- **The MD is now also System Admin, with every function and no exceptions** (decided by Jack). He opens every module and every admin setting (permissions, devices, accounts, file storage), and may do every step himself: mark bills and payments Paid, approve any step of a request (not only the MD step), PM-check any variation or claim, approve his own drawings, and check twice in a row.
+- Everyone else keeps the earlier rules: only Finance marks Paid, only the project's PM does the PM check, nobody approves their own drawing.
+- The MD now also receives the System Admin messages, such as forgot-password requests.
+- No Reset demo needed.
+
 ## Version 31
 - **Site report PDF on iPhone (real fix):** the PDF waited for ever on iPhone. To draw a page, the PDF tool copied the whole app screen and waited for every picture in it; iPhone never loads the pictures that are shown only when you scroll to them, so the wait never ended. Now only the PDF page itself is copied (same look, less memory), and a page that takes more than 45 seconds shows a message instead of nothing.
 - **PDF check (iPhone only):** each step of making a PDF on an iPhone is written to the activity log as "PDF check", so a problem on a real iPhone shows where it stopped.

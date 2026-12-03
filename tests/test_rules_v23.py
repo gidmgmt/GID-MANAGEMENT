@@ -102,7 +102,7 @@ async def main():
         # ---------- 1. VO PM check ----------
         vo_st = lambda vid: data(f"return d.variations.find((v) => v.id === '{vid}').status")
         await as_user("s01", "vo"); await open_row("vo", "Rule VO one")
-        check(await has_btn("PM checked") == 0, "1 MD has no 'PM checked' button")
+        check(await has_btn("PM checked") == 1, "1 v32: the MD (also System Admin) may do the PM check on any project")
         await as_user("s04", "vo")   # v29: a PM sees only their own projects, so the other project's VO is not even listed
         check(await pg.locator("table.list tbody tr", has_text="Rule VO one").count() == 0, "1 PM of another project does not see the VO")
         await as_user("s03", "vo"); await open_row("vo", "Rule VO one")
@@ -122,9 +122,9 @@ async def main():
         check(await toast_has(MSG["twice"]) and await vo_st("tv2") == "Priced", "1 no two checks in a row by the same person (toast)")
         await as_user("s03", "vo"); await open_row("vo", "Rule VO two")
         check(await has_btn("PM checked") == 0, "1 the person who priced does not see 'PM checked'")
-        # MD approves the price, but not right after their own check
+        # v32: the MD may approve the price even right after his own check (decided by Jack: no exceptions for the MD)
         await as_user("s01", "vo"); await open_row("vo", "Rule VO three")
-        check(await has_btn("Approve price") == 0, "1 MD who did the check before cannot approve the price")
+        check(await has_btn("Approve price") == 1, "1 v32: the MD may approve the price after his own check")
         await open_row("vo", "Rule VO one")
         check(await has_btn("Approve price") == 1, "1 MD approves the price after the PM's check")
 
