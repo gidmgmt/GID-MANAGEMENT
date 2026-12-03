@@ -842,6 +842,22 @@
       const n = await pdfLocalImg(m[2]); if (n !== m[2]) el.setAttribute("style", st.replace(m[0], "url('" + n + "')"));
     }
   }
+  // v31: draw ONE PDF page. html2canvas copies the whole app into a hidden frame and waits for every picture in it,
+  // with no time limit. iPhone Safari never loads "lazy" pictures (staff photos, thumbnails) in that hidden frame, so the
+  // PDF waited for ever. Only the page itself (plus styles) is copied now, and a page that takes too long gives a message.
+  async function pdfCanvas(el, opts) {
+    const keep = (n) => n === el || n.contains(el) || el.contains(n) || /^(HEAD|STYLE|LINK|META|TITLE|BASE)$/.test(n.nodeName);
+    let timer;
+    const limit = new Promise((res, rej) => { timer = setTimeout(() => rej(new Error("The PDF took too long on this phone. Close other apps and try again.")), 45000); });
+    try { return await Promise.race([window.html2canvas(el, Object.assign({ ignoreElements: (n) => !keep(n) }, opts)), limit]); }
+    finally { clearTimeout(timer); }
+  }
+  // v31: on iPhone/iPad, each step of making a PDF is written to the activity log ("PDF check"), so a PDF that fails
+  // on a real iPhone shows where it stopped. Nothing is recorded on computers or Android.
+  function pdfTrace(step) {
+    if (!isIOS()) return;
+    try { Store.insert("audit_log", { at: nowIso(), actor_id: state.user, action: "PDF check", tbl: "pdf", record_id: "", summary: String(step).slice(0, 300) + " · " + String(navigator.userAgent || "").replace(/^.*?\(([^)]*)\).*?(Version\/[\d.]+)?.*$/, "$1 $2").slice(0, 120) }).catch(() => {}); } catch (e) { /* never blocks the PDF */ }
+  }
   function isPhoneView() { return !!(window.matchMedia && window.matchMedia("(max-width: 640px), (pointer: coarse)").matches); }
   // Saves the finished PDF with one download. Computer: a preview is shown as well. Phone: no preview; one
   // "Open PDF" button (and "Share" where the phone supports it) in case the download is not opened automatically.
@@ -872,8 +888,10 @@
     const lang = o.lang, km = lang === "km";
     toast(km ? "កំពុងបង្កើត PDF…" : "Making the PDF…");
     const host = document.createElement("div"); host.className = "rp-host notr"; document.body.appendChild(host);
+    pdfTrace("1 start " + o.fileName + " · standalone " + !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)));
     try {
       await Promise.all(PDF_LIBS.map(loadScript));
+      pdfTrace("2 PDF tools loaded");
       pdfCss();
       const fontLoads = ['400 13px "GID Khmer"', '700 13px "GID Khmer"', '400 13px "Plus Jakarta Sans"', '700 13px "Plus Jakarta Sans"', '800 13px "Plus Jakarta Sans"'].map((f) => document.fonts.load(f, f.includes("Khmer") ? "កខគ" : "Ag"));
       await Promise.race([Promise.all(fontLoads).then(() => document.fonts.ready), new Promise((r) => setTimeout(r, 6000))]).catch(() => {});
@@ -913,17 +931,22 @@
       pages.forEach((pg, i) => { pg.querySelector(".rp-foot").innerHTML = `<span>${o.footLeft}</span><span>${esc(o.no)} · ${o.pageLabel(i + 1, pages.length)}</span>`; });
       await Promise.all(ph.map((x) => new Promise((r) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = im.onerror = r; im.src = x.src; })));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      pdfTrace("3 pages laid out: " + pages.length + " pages, " + ph.length + " photos");
       const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
       const scale = isIOS() ? 1.6 : 2; // iPhones have a small drawing memory: a little lighter, still sharp
       for (let i = 0; i < pages.length; i++) {
-        const canvas = await window.html2canvas(pages[i], { scale, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
+        const canvas = await pdfCanvas(pages[i], { scale, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
+        pdfTrace("4 page " + (i + 1) + " drawn");
         if (i) pdf.addPage();
         pdf.addImage(canvas.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 210, 297);
         canvas.width = canvas.height = 0; // free the memory at once (Safari keeps it otherwise)
       }
       host.remove(); pdfLocalUrls.splice(0).forEach((b) => setTimeout(() => URL.revokeObjectURL(b), 60000));
-      pdfDeliver(pdf.output("blob"), o.fileName);
-    } catch (err) { host.remove(); toast(/insecure|tainted|SecurityError/i.test(String(err && (err.name + err.message))) ? "A photo could not be added to the PDF. Check the internet and try again." : (err.message || String(err)), true); }
+      const out = pdf.output("blob");
+      pdfTrace("5 PDF made, " + Math.round(out.size / 1024) + " KB");
+      pdfDeliver(out, o.fileName);
+      pdfTrace("6 save window shown · share " + !!(navigator.canShare && navigator.share));
+    } catch (err) { pdfTrace("ERROR " + ((err && (err.name + ": " + err.message)) || err)); host.remove(); toast(/insecure|tainted|SecurityError/i.test(String(err && (err.name + err.message))) ? "A photo could not be added to the PDF. Check the internet and try again." : (err.message || String(err)), true); }
   }
   const pdfGenerated = (lang) => rDT(nowIso(), lang);
   const pdfLogo = () => `<div class="rp-brand"><img class="rp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="rp-co">Structure · Architecture · MEP · ELV</small></div>`;
@@ -4385,7 +4408,7 @@
       // photos in the hidden copy must load now (lazy photos off screen never load), and never wait more than 8 seconds
       await Promise.race([Promise.all([...host.querySelectorAll("img")].map((im) => im.complete && im.naturalWidth ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))), new Promise((r) => setTimeout(r, 8000))]);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const canvas = await window.html2canvas(host, { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
+      const canvas = await pdfCanvas(host, { scale: isIOS() ? 1.6 : 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
       const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
       const w = 297, h = Math.min(210, (canvas.height / canvas.width) * w), iw = h < 210 ? w : (canvas.width / canvas.height) * 210;
       pdf.addImage(canvas.toDataURL("image/jpeg", 0.9), "JPEG", (297 - iw) / 2, 0, iw, h);

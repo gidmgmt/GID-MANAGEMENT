@@ -1001,3 +1001,8 @@ Object.assign(window.GID_KM, {
   "New files go to Supabase again. Files already on Google Drive still open.": "ឯកសារថ្មីនឹងទៅ Supabase វិញ។ ឯកសារដែលនៅលើ Google Drive រួចនៅតែបើកបាន។"
 });
 window.GID_KM_PATTERNS.push([/^Photos and PDFs go to (Google Drive|OneDrive) \((.+)\), folder GID Management, sorted by project\. Since (.+)\.$/, (m) => "រូបថត និង PDF ទៅ " + m[1] + " (" + m[2] + ") ថត GID Management តាមគម្រោង។ ចាប់ពី " + m[3] + "។"]);
+
+// v31: PDF on iPhone
+Object.assign(window.GID_KM, {
+  "The PDF took too long on this phone. Close other apps and try again.": "PDF ប្រើពេលយូរពេកលើទូរស័ព្ទនេះ។ សូមបិទកម្មវិធីផ្សេងៗ ហើយសាកម្ដងទៀត។"
+});
