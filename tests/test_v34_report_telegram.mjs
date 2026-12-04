@@ -9,7 +9,7 @@ fs.writeFileSync(out, src);
 let fails = 0; const check = (ok, name) => { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; };
 const REPORT = { id: "r1", author_id: "s13", project_id: "p1", session: "End of day", report_date: "2026-12-03", manpower: 14, trades: [{ trade: "Internal ", workers: 4 }, { trade: "ELV", workers: 10 }],
   work_done: "I. Work Descriptions\n 1. ID Work\n   - skim coat", plan: "II. Tomorrow's Plan\n  - install wall tile", issues: "", photos: Array.from({ length: 12 }, (_, i) => "gd:FILE" + i), captions: ["Photo taken 17:17", "GF corridor"] };
-const DB = { daily_reports: [REPORT], staff: [{ id: "s13", name: "Yim Chamroen", title: "Site Engineer", telegram_chat_id: "555" }, { id: "s14", name: "Other", telegram_chat_id: "" }],
+const DB = { daily_reports: [REPORT], staff: [{ id: "s13", name: "Yim Chamroen", title: "Site Engineer", telegram_chat_id: "555" }, { id: "s14", name: "Other", telegram_chat_id: "" }, { id: "s01", name: "Boss MD", title: "Managing Director", telegram_chat_id: "777" }],
   projects: [{ id: "p1", code: "GID-ORCHID-001", name: "ORCHID (OSS-ER, PR)", start_date: "2026-10-26", end_date: "2026-12-25" }], audit_log: [], app_settings: [] };
 const SETTINGS = { telegram_bot_token: "TEST-TOKEN", gdrive_refresh: "R" };
 globalThis.__createClient = () => ({
@@ -47,8 +47,11 @@ check(albums[0] && albums[0].media[0].caption.startsWith("Photos · Daily Report
 check(albums[0] && albums[0].media[1].caption === "GF corridor", "a caption the reporter typed is kept");
 check(TG.every((x) => x.token === "botTEST-TOKEN"), "bot key used on the server only");
 check(DB.audit_log.some((a) => a.action === "Report sent to Telegram"), "recorded in the activity log");
+TG.length = 0; r = await call("s01", { id: "r1" }); j = await r.json();
+check(r.status === 200 && TG.length > 0 && TG.every((x) => x.chat === "777"), "v37: someone else (MD) gets it in HIS OWN chat only, never the author's");
+check(TG.some((x) => /Reported by Yim Chamroen, Site Engineer/.test(x.text || "")), "v37: the text still names the person who sent the report");
 TG.length = 0; r = await call("s14", { id: "r1" }); j = await r.json();
-check(r.status === 403 && TG.length === 0, "someone else cannot send another person's report");
+check(r.status === 409 && TG.length === 0, "v37: someone without Telegram linked: nothing sent");
 REPORT.author_id = "s14"; TG.length = 0; r = await call("s14", { id: "r1" }); j = await r.json();
 check(r.status === 409 && /Link your Telegram/.test(j.message) && TG.length === 0, "no Telegram linked: clear message, nothing sent");
 console.log("\n" + (fails ? fails + " failing" : "all passed")); process.exit(fails ? 1 : 0);

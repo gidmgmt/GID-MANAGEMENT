@@ -1053,3 +1053,5 @@ Object.assign(window.GID_KM, {
   "Demo: in the real system the GID bot sends this message and the photos to your own Telegram. You forward both to the client group.": "សាកល្បង៖ ក្នុងប្រព័ន្ធពិត GID bot នឹងផ្ញើសារនេះ និងរូបថតទៅ Telegram របស់អ្នក។ អ្នកបញ្ជូនបន្តទាំងពីរទៅក្រុមអតិថិជន។",
   "Copy text": "ចម្លងអត្ថបទ", "Could not copy": "មិនអាចចម្លងបានទេ"
 });
+// v37: edited by someone else
+(function () { window.GID_KM_PATTERNS.push([/^Edited (\d\d:\d\d) by (.+)$/, (m) => "បានកែ " + m[1] + " ដោយ " + m[2]]); })();

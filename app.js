@@ -498,6 +498,8 @@
   // GID bot, so he can forward it to the client group instead of writing it twice. Only to the person who sent it.
   const hasTg = (u) => !!u && !!String(u.telegram_chat_id || "").trim();
   // demo (local mode): nothing can reach the real bot, so everyone gets the option and sees a preview of the Telegram message
+  // v37 (asked by Jack): the sender, QS and the MD can correct a site report (location, project, date and session stay locked)
+  const canEditReport = (u, d) => !!u && !!d && d.kind !== "Design" && (d.author_id === u.id || (!d._pending && (boss(u) || groupsOf(u).includes("QS"))));
   const canTg = (u) => hasTg(u) || (!!u && Store.mode !== "supabase");
   const tgPrefKey = (u) => "gid-report-tg-" + u.id;
   const tgPref = (u) => { try { return localStorage.getItem(tgPrefKey(u)) !== "0"; } catch (e) { return true; } };
@@ -2701,10 +2703,10 @@
           if (s === "Overtime") { need(f.ot_start && f.ot_end, "Enter the overtime start and end time."); need(String(f.plan).trim(), "Write the reason for overtime."); }
           lock(true); e.target.textContent = "Saving…";
           const caps = f.photos.map((_, i) => String(f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));
-          const wasReviewed = editRec.status === "Reviewed";
+          const wasReviewed = editRec.status === "Reviewed" && editRec.author_id === u.id;
           const fields = { weather: f.weather, manpower: workers, trades, work_done: String(f.work_done).trim(), issues: s === "End of day" ? String(f.issues).trim() : "", plan: String(f.plan).trim(),
             safety_note: String(f.safety_note).trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "", captions: caps, edited_at: nowIso(), edited_by: u.id };
-          if (wasReviewed) Object.assign(fields, { status: "Submitted", reviewed_by: "" }); // the reviewer looks again at the new version
+          if (wasReviewed && editRec.author_id === u.id) Object.assign(fields, { status: "Submitted", reviewed_by: "" }); // the reviewer looks again at the new version
           if (editRec._pending) {
             const l = outbox(), it = l.find((x) => x.row && x.row.id === editRec.id);
             if (it) { Object.assign(it.row, fields); it.photos = f.photos.slice(); setOutbox(l); }
@@ -2797,8 +2799,8 @@
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
-        + (d.author_id === u.id ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the person who sent it can correct it (not the location)
-        + (d.author_id === u.id && canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v34
+        + (canEditReport(u, d) ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the sender; v37: also QS and the MD (never the location)
+        + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v37: anyone who opens it gets the client-group copy
       detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],
@@ -2806,7 +2808,7 @@
         ss === "Morning" && d.safety_note ? ["Safety briefing", esc(d.safety_note)] : null, ss === "Morning" && d.work_done ? ["Notes", `<span class="pre">${esc(d.work_done)}</span>`] : null,
         ss === "End of day" ? ["Issues", d.issues ? `<span class="late pre">${esc(d.issues)}</span>` : "None"] : null,
         ss === "End of day" ? ["Plan for tomorrow", `<span class="pre">${esc(d.plan)}</span>`] : null, ss === "Overtime" ? ["Reason", esc(d.plan)] : null,
-        ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "") + (d.edited_at ? ` <span class="tag">${svgI("clock")}Edited ${esc(rTime(d.edited_at))}</span>` : "") + (d._pending ? ' <span class="tag bad">Waiting to send</span>' : "")]], pdfBtns + act_,
+        ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "") + (d.edited_at ? ` <span class="tag">${svgI("clock")}Edited ${esc(rTime(d.edited_at))}${d.edited_by && d.edited_by !== d.author_id ? " by " + esc(staffName(d.edited_by)) : ""}</span>` : "") + (d._pending ? ' <span class="tag bad">Waiting to send</span>' : "")]], pdfBtns + act_,
         ph.length ? `<h4>Photos (${ph.length})</h4>${gallery(ph, "", (d.captions && d.captions.length) ? d.captions : ph.map((_, i) => "Photo " + (i + 1)))}` : "");
     }
   }

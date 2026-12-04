@@ -19,7 +19,7 @@
 //                     to the store the System Admin chose (app_settings files_store.mode: gdrive | onedrive)
 //   POST /sign        { ids: [OneDrive ids], refs: ["gd:…", "od:…"] } → { urls: { id or ref: short private link } } (30 minutes)
 //   GET  /file        ?id&p&e&s : the short private link (p = g for Google Drive); streams the file
-//   POST /report-telegram { id } (v34): the person who sent a site report gets it in his own chat with the GID bot,
+//   POST /report-telegram { id } (v34, v37: anyone signed in): a site report sent to the CALLER's own chat with the GID bot,
 //                     text in the client-group layout and the photos as an album, ready to forward to the client group
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -211,15 +211,16 @@ async function reportTelegram(req, me) {
   const id = String(j.id || "");
   const { data: r } = await db.from("daily_reports").select("*").eq("id", id).maybeSingle();
   if (!r) return fail("Report not found.", 404);
-  if (r.author_id !== me.staff) return fail("Only the person who sent this report can send it to their Telegram.", 403);
+  // v37: any signed-in staff member may get the client-group copy, always in his OWN chat only
   const { data: who } = await db.from("staff").select("name, title, telegram_chat_id").eq("id", me.staff).maybeSingle();
+  const { data: author } = r.author_id === me.staff ? { data: who } : await db.from("staff").select("name, title").eq("id", r.author_id).maybeSingle();
   const chat = String((who && who.telegram_chat_id) || "").trim();
   if (!chat) return fail("Link your Telegram first: Alerts → Settings.", 409);
   const token = await getSetting("telegram_bot_token");
   if (!token) return fail("The GID bot is not set up yet. Tell the System Admin.", 409);
   const { data: p } = await db.from("projects").select("code, name, start_date, end_date").eq("id", r.project_id).maybeSingle();
   // the text, in pieces of at most 4000 characters (Telegram's limit is 4096), cut between lines
-  const text = reportText(r, p || {}, who || {});
+  const text = reportText(r, p || {}, author || {});
   const parts = []; let cur = "";
   for (const line of text.split("\n")) { if ((cur + "\n" + line).length > 4000 && cur) { parts.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; }
   if (cur) parts.push(cur);
@@ -248,7 +249,7 @@ async function reportTelegram(req, me) {
     sent += batch.length;
   }
   await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "Report sent to Telegram", tbl: "daily_reports", record_id: r.id,
-    summary: (r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the reporter's own chat" });
+    summary: (r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the own chat of " + ((who && who.name) || me.staff) });
   return json({ ok: true, photos: sent, missing: refs.length - sent });
 }
 
