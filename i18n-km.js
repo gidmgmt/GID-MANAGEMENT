@@ -1055,3 +1055,17 @@ Object.assign(window.GID_KM, {
 });
 // v37: edited by someone else
 (function () { window.GID_KM_PATTERNS.push([/^Edited (\d\d:\d\d) by (.+)$/, (m) => "បានកែ " + m[1] + " ដោយ " + m[2]]); })();
+// v38: design reports to Telegram, own tasks, design team in task picker
+Object.assign(window.GID_KM, {
+  "Choose who does each task.": "សូមជ្រើសអ្នកធ្វើកិច្ចការនីមួយៗ។",
+  "Project team": "ក្រុមគម្រោង", "Design team": "ក្រុមរចនា",
+  "+ Add my own task": "+ បន្ថែមកិច្ចការផ្ទាល់ខ្លួន",
+  "For work no one assigned yet: pick the project, write the task, hours and progress. It is saved as your task.": "សម្រាប់ការងារដែលមិនទាន់មាននរណាចាត់តាំង៖ ជ្រើសគម្រោង សរសេរកិច្ចការ ម៉ោង និងវឌ្ឍនភាព។ វានឹងរក្សាទុកជាកិច្ចការរបស់អ្នក។",
+  "Project…": "គម្រោង…", "Task, e.g. Furniture drawing (4th floor)": "កិច្ចការ ឧ. គំនូរគ្រឿងសង្ហារិម (ជាន់ទី៤)",
+  "Write the task for each of your own tasks.": "សូមសរសេរកិច្ចការសម្រាប់កិច្ចការផ្ទាល់ខ្លួននីមួយៗ។",
+  "Send a copy to my Telegram (to forward to the group)": "ផ្ញើច្បាប់ចម្លងទៅ Telegram របស់ខ្ញុំ (ដើម្បីបញ្ជូនបន្តទៅក្រុម)"
+});
+(function () { window.GID_KM_PATTERNS.push(
+  [/^Choose the project for “(.+)”\.$/, (m) => "សូមជ្រើសគម្រោងសម្រាប់ “" + m[1] + "”។"],
+  [/^Progress must be between 0 and 100% for “(.+)”\.$/, (m) => "វឌ្ឍនភាពត្រូវនៅចន្លោះ 0 ដល់ 100% សម្រាប់ “" + m[1] + "”។"]
+); })();

@@ -1821,3 +1821,7 @@ html[data-theme="dark"] .tg-prev { background:#1c2a22; }
 .tg-bubble { background:var(--card, #fff); color:var(--text, #111); border-radius:12px 12px 12px 4px; padding:10px 12px; white-space:pre-wrap; font-size:14px; line-height:1.45; max-width:100%; overflow-wrap:anywhere; box-shadow:0 1px 1px rgba(0,0,0,.12); }
 .tg-album { display:grid; grid-template-columns:repeat(auto-fill, minmax(90px, 1fr)); gap:3px; border-radius:12px; overflow:hidden; }
 .tg-album img { width:100%; aspect-ratio:1; object-fit:cover; display:block; }
+/* v38: designer's own tasks in My daily work */
+.dd-add { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 10px; }
+.dd-ownrow > div:first-child { display:flex; flex-direction:column; gap:6px; }
+.dd-ownrow select, .dd-ownrow input.dd-ot { width:100%; }

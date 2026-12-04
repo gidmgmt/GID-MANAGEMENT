@@ -266,6 +266,13 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 38
+- **Site report button for QS and the MD:** both can now send a site report from Daily report, like a site engineer.
+- **Tasks for designers:** when QS, the MD or a PM gives out a task (Projects → Tasks → New task), they choose the project and can pick any designer (under "Design team"), even if the designer is not on that project's team. Tasks can be picked from the list or typed freely.
+- **Designers add their own tasks:** in My daily work, **+ Add my own task**: pick the project, write the task, hours and progress. It is saved as the designer's own task and shows again the next day until it reaches 100%.
+- **Mark reviewed on design reports:** the Head of Design, QS, the MD and the PM of a project in the report.
+- **Design report to Telegram:** My daily work has "Send a copy to my Telegram" (ticked by default, remembered), and every design report has **Send to my Telegram**. The message uses the design team's layout: "Design Daily Report", the date, then each project ("Project Name: …") with its items "- item = 100%", other work, notes and "Reported by". Screenshots follow as photos.
+
 ## Version 37
 - **Send to my Telegram for everyone:** anyone who opens a site report (PM, QS, MD, office staff, site engineers) has **Send to my Telegram**. The client-group message and photos go to the person who pressed it, in their own Telegram chat, ready to forward. "Reported by" still names the person who sent the report.
 - **QS and the MD can edit a site report** (Edit report), like the person who sent it. The location, project, date and session still cannot change. The report shows "Edited HH:MM by <name>". An edit by QS or the MD does not send a reviewed report back to Submitted.

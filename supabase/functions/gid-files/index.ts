@@ -23,7 +23,7 @@
 //                     text in the client-group layout and the photos as an album, ready to forward to the client group
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { reportText, photoCaption } from "./report_text.js";
+import { reportText, designText, photoCaption } from "./report_text.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SR_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -218,9 +218,16 @@ async function reportTelegram(req, me) {
   if (!chat) return fail("Link your Telegram first: Alerts → Settings.", 409);
   const token = await getSetting("telegram_bot_token");
   if (!token) return fail("The GID bot is not set up yet. Tell the System Admin.", 409);
-  const { data: p } = await db.from("projects").select("code, name, start_date, end_date").eq("id", r.project_id).maybeSingle();
+  let text;
+  if (r.kind === "Design") { // v38: a designer's daily work, grouped by project
+    const ids = [...new Set((Array.isArray(r.entries) ? r.entries : []).map((x) => x && x.project_id).filter(Boolean))];
+    const { data: ps } = ids.length ? await db.from("projects").select("id, code, name").in("id", ids) : { data: [] };
+    text = designText(r, Object.fromEntries((ps || []).map((x) => [x.id, x])), author || {});
+  } else {
+    const { data: p } = await db.from("projects").select("code, name, start_date, end_date").eq("id", r.project_id).maybeSingle();
+    text = reportText(r, p || {}, author || {});
+  }
   // the text, in pieces of at most 4000 characters (Telegram's limit is 4096), cut between lines
-  const text = reportText(r, p || {}, author || {});
   const parts = []; let cur = "";
   for (const line of text.split("\n")) { if ((cur + "\n" + line).length > 4000 && cur) { parts.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; }
   if (cur) parts.push(cur);
@@ -229,7 +236,7 @@ async function reportTelegram(req, me) {
   const refs = (Array.isArray(r.photos) ? r.photos : []).filter(Boolean);
   const caps = Array.isArray(r.captions) ? r.captions : [];
   const [y, m, d] = String(r.report_date).slice(0, 10).split("-");
-  const head = `Photos · Daily Report (${r.session || "End of day"}) · ${d}/${m}/${y}`;
+  const head = `Photos · ${r.kind === "Design" ? "Design Daily Report" : "Daily Report (" + (r.session || "End of day") + ")"} · ${d}/${m}/${y}`;
   let sent = 0;
   for (let at = 0; at < refs.length; at += 10) {
     const batch = [];
@@ -249,7 +256,7 @@ async function reportTelegram(req, me) {
     sent += batch.length;
   }
   await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "Report sent to Telegram", tbl: "daily_reports", record_id: r.id,
-    summary: (r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the own chat of " + ((who && who.name) || me.staff) });
+    summary: (r.kind === "Design" ? "Design" : r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the own chat of " + ((who && who.name) || me.staff) });
   return json({ ok: true, photos: sent, missing: refs.length - sent });
 }
 

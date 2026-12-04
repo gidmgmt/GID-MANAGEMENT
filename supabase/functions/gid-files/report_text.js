@@ -54,3 +54,24 @@ export function reportText(r, p, author) {
 // Photo captions worth showing: what the reporter typed, not the automatic "Photo taken 17:17"
 export function photoCaption(c) { const t = String(c || "").trim(); return /^Photo taken \d\d:\d\d$/.test(t) ? "" : t; }
 export const _forTests = { ddmmyyyy, hasHeading, PP };
+
+// v38: a designer's daily work in the layout the design team posts in Telegram:
+//   Design Daily Report / Date / Project Name: X / - item = 100% ... / Other work / Notes / Reported by
+// projects: { id: { code, name } }
+export function designText(r, projects, author) {
+  const out = ["Design Daily Report", `Date: ${ddmmyyyy(r.report_date)}`];
+  const en = (r.entries || []).filter((x) => x && String(x.label || "").trim());
+  const groups = new Map();
+  for (const x of en) { if (x.ref_type === "other" || !x.project_id) continue; if (!groups.has(x.project_id)) groups.set(x.project_id, []); groups.get(x.project_id).push(x); }
+  for (const [pid, list] of groups) {
+    const p = (projects && projects[pid]) || {};
+    out.push("", `Project Name: ${p.name || p.code || ""}`);
+    for (const x of list) out.push(`- ${String(x.label).trim()} = ${Math.max(0, Math.min(100, Number(x.progress) || 0))}%`);
+  }
+  const other = en.filter((x) => x.ref_type === "other" || !x.project_id);
+  if (other.length) { out.push("", "Other work"); for (const x of other) out.push(`- ${String(x.label).trim()}${Number(x.hours) ? ` (${Number(x.hours)} h)` : ""}`); }
+  const note = clean(r.work_done);
+  if (note) out.push("", "Notes / problems:", note);
+  if (author && author.name) out.push("", `Reported by ${author.name}${author.title ? ", " + author.title : ""}`);
+  return out.join("\n");
+}

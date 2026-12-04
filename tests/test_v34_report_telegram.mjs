@@ -10,11 +10,11 @@ let fails = 0; const check = (ok, name) => { console.log((ok ? "PASS " : "FAIL "
 const REPORT = { id: "r1", author_id: "s13", project_id: "p1", session: "End of day", report_date: "2026-12-03", manpower: 14, trades: [{ trade: "Internal ", workers: 4 }, { trade: "ELV", workers: 10 }],
   work_done: "I. Work Descriptions\n 1. ID Work\n   - skim coat", plan: "II. Tomorrow's Plan\n  - install wall tile", issues: "", photos: Array.from({ length: 12 }, (_, i) => "gd:FILE" + i), captions: ["Photo taken 17:17", "GF corridor"] };
 const DB = { daily_reports: [REPORT], staff: [{ id: "s13", name: "Yim Chamroen", title: "Site Engineer", telegram_chat_id: "555" }, { id: "s14", name: "Other", telegram_chat_id: "" }, { id: "s01", name: "Boss MD", title: "Managing Director", telegram_chat_id: "777" }],
-  projects: [{ id: "p1", code: "GID-ORCHID-001", name: "ORCHID (OSS-ER, PR)", start_date: "2026-10-26", end_date: "2026-12-25" }], audit_log: [], app_settings: [] };
+  projects: [{ id: "p2", code: "GID-BAG-002", name: "BAGS SHOP" }, { id: "p1", code: "GID-ORCHID-001", name: "ORCHID (OSS-ER, PR)", start_date: "2026-10-26", end_date: "2026-12-25" }], audit_log: [], app_settings: [] };
 const SETTINGS = { telegram_bot_token: "TEST-TOKEN", gdrive_refresh: "R" };
 globalThis.__createClient = () => ({
   rpc: async (n, a) => n === "gid_files_check" ? { data: { staff: a.p_token, admin: false } } : n === "gid_files_get" ? { data: SETTINGS[a.p_key] || "" } : { data: null },
-  from: (t) => { let rows = (DB[t] || []).slice(); const q = { select: () => q, eq: (k, v) => { rows = rows.filter((x) => x[k] === v); return q; }, maybeSingle: async () => ({ data: rows[0] || null }),
+  from: (t) => { let rows = (DB[t] || []).slice(); const q = { select: () => q, eq: (k, v) => { rows = rows.filter((x) => x[k] === v); return q; }, in: (k, vs) => { rows = rows.filter((x) => vs.includes(x[k])); return Object.assign(Promise.resolve({ data: rows }), q); }, maybeSingle: async () => ({ data: rows[0] || null }),
     insert: async (row) => { (DB[t] = DB[t] || []).push(row); return {}; }, update: () => q }; return q; } });
 globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk", GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs" })[k] }, serve: (h) => { globalThis.__handler = h; } };
 const TG = [];
@@ -54,4 +54,15 @@ TG.length = 0; r = await call("s14", { id: "r1" }); j = await r.json();
 check(r.status === 409 && TG.length === 0, "v37: someone without Telegram linked: nothing sent");
 REPORT.author_id = "s14"; TG.length = 0; r = await call("s14", { id: "r1" }); j = await r.json();
 check(r.status === 409 && /Link your Telegram/.test(j.message) && TG.length === 0, "no Telegram linked: clear message, nothing sent");
+// v38: a designer's daily work, grouped by project, in the design-group layout
+DB.staff.push({ id: "s19", name: "Panha Sakvita", title: "Senior Architect", telegram_chat_id: "919" });
+DB.daily_reports.push({ id: "d1", kind: "Design", author_id: "s19", report_date: "2026-12-04", work_done: "", photos: ["gd:X1"], captions: [],
+  entries: [{ ref_type: "doc", label: "ARCHITECTURE DRAWING", project_id: "p1", hours: 3, progress: 100 }, { ref_type: "task", label: "ELEVATION PLAN", project_id: "p2", hours: 2, progress: 100 },
+    { ref_type: "task", label: "FURNITURE DRAWING (4th FLOOR)", project_id: "p1", hours: 2, progress: 90 }, { ref_type: "other", label: "Client meeting", project_id: "", hours: 1, progress: 0 }] });
+TG.length = 0; r = await call("s01", { id: "d1" }); j = await r.json();
+const dt = (TG.find((x) => x.method === "sendMessage") || {}).text || "";
+check(r.status === 200 && TG.every((x) => x.chat === "777"), "v38: design report sent to the caller's own chat");
+check(dt.startsWith("Design Daily Report\nDate: 04/12/2026") && /Project Name: ORCHID \(OSS-ER, PR\)\n- ARCHITECTURE DRAWING = 100%\n- FURNITURE DRAWING \(4th FLOOR\) = 90%/.test(dt) && /Project Name: BAGS SHOP\n- ELEVATION PLAN = 100%/.test(dt), "v38: grouped by project, item = %");
+check(/Other work\n- Client meeting \(1 h\)/.test(dt) && /Reported by Panha Sakvita, Senior Architect/.test(dt), "v38: other work and the designer's name");
+check(TG.some((x) => x.method === "sendPhoto"), "v38: the design screenshot is sent too");
 console.log("\n" + (fails ? fails + " failing" : "all passed")); process.exit(fails ? 1 : 0);
