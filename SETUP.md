@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 39
+- **A designer's own tasks are only for himself:** when a designer (not the Head of Design) presses New task, "Assign to" is fixed to his own name. The Head of Design, PMs, QS and the MD can still give tasks to others.
+- **Project not in the system yet:** when giving a task (New task) or adding an own task in My daily work, choose a company project or **Other project (type the name)** and type it, e.g. "DIMSUM EMPEROR". The typed name shows in the task list, in the report and in the Telegram message ("Project Name: DIMSUM EMPEROR").
+- **QS can mark site reports reviewed**, like the PM, Senior Site Engineer and MD.
+- Database: `supabase/update-v39.sql` (tasks.project_name), already applied.
+
 ## Version 38
 - **Site report button for QS and the MD:** both can now send a site report from Daily report, like a site engineer.
 - **Tasks for designers:** when QS, the MD or a PM gives out a task (Projects → Tasks → New task), they choose the project and can pick any designer (under "Design team"), even if the designer is not on that project's team. Tasks can be picked from the list or typed freely.

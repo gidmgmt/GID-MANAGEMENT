@@ -62,13 +62,15 @@ export function designText(r, projects, author) {
   const out = ["Design Daily Report", `Date: ${ddmmyyyy(r.report_date)}`];
   const en = (r.entries || []).filter((x) => x && String(x.label || "").trim());
   const groups = new Map();
-  for (const x of en) { if (x.ref_type === "other" || !x.project_id) continue; if (!groups.has(x.project_id)) groups.set(x.project_id, []); groups.get(x.project_id).push(x); }
-  for (const [pid, list] of groups) {
-    const p = (projects && projects[pid]) || {};
-    out.push("", `Project Name: ${p.name || p.code || ""}`);
+  // v39: a task may carry a typed project name (project not in the system yet)
+  const keyOf = (x) => (x.project_id ? "id:" + x.project_id : x.project_name ? "name:" + String(x.project_name).trim().toLowerCase() : "");
+  for (const x of en) { const k = keyOf(x); if (x.ref_type === "other" || !k) continue; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+  for (const [, list] of groups) {
+    const x0 = list[0], p = (x0.project_id && projects && projects[x0.project_id]) || {};
+    out.push("", `Project Name: ${p.name || p.code || x0.project_name || ""}`);
     for (const x of list) out.push(`- ${String(x.label).trim()} = ${Math.max(0, Math.min(100, Number(x.progress) || 0))}%`);
   }
-  const other = en.filter((x) => x.ref_type === "other" || !x.project_id);
+  const other = en.filter((x) => x.ref_type === "other" || !keyOf(x));
   if (other.length) { out.push("", "Other work"); for (const x of other) out.push(`- ${String(x.label).trim()}${Number(x.hours) ? ` (${Number(x.hours)} h)` : ""}`); }
   const note = clean(r.work_done);
   if (note) out.push("", "Notes / problems:", note);

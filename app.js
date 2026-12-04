@@ -1886,7 +1886,7 @@
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u)).forEach((d) => todo.push({ kind: "Review document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: projLabel(d.project_id), go: () => openDoc(d) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "IPC claim", text: `${projLabel(c.project_id)} IPC ${c.ipc_no}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · due " + fmtDate(i.due_date), go: () => openInvoice(i) }));
-    db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: projLabel(t.project_id) + " · due " + fmtDate(t.due_date), go: () => openTask(t) }));
+    db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · due " + fmtDate(t.due_date), go: () => openTask(t) }));
     // variations, subcontractor payments, warranties and insurance waiting for this person
     const mineP = (pid) => hasTag(u, "MD") || isQS(u) || isSysAdmin(u) || can(u, "finance", "admin") || (byId("projects", pid) || {}).pm_id === u.id;
     db.variations.filter((v) => inScope(u, v.project_id) && (mineP(v.project_id) || v.raised_by === u.id) && !["In claim", "Client rejected", "Cancelled"].includes(v.status)).forEach((v) => { const a = voActions(u, v).filter((x) => !["Cancelled", "Raised"].includes(x[1]) || x[0] === "Price it"); if (a.length) todo.push({ kind: "Variation", text: v.vo_no + " " + v.title, sub: v.status + (v.amount ? " · " + money(v.amount) : "") + " · next: " + a[a.length - 1][0], go: () => openVO(v) }); });
@@ -2373,7 +2373,7 @@
     if (mineOrPM && t.status !== "Done") acts.push(btn("Mark done", async () => { await patch("tasks", t.id, { status: "Done" }, "Task done: " + t.title); closeModal(); render(); }, "primary"));
     if (canEdit && t.status === "Done") acts.push(btn("Reopen", async () => { await patch("tasks", t.id, { status: "To do" }, "Task reopened: " + t.title); closeModal(); render(); }));
     if (canEdit) acts.push(btn("Edit", () => taskForm(u, t)));
-    detail(t.title, [["Project", esc(projLabel(t.project_id))], ["Assigned to", esc(staffName(t.assignee_id))], ["Due", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
+    detail(t.title, [["Project", esc(taskProj(t))], ["Assigned to", esc(staffName(t.assignee_id))], ["Due", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
   }
 
   // Common tasks to pick from (anyone can still type their own)
@@ -2397,39 +2397,52 @@
   // Saving creates one task each; every person gets the alert for their task automatically.
   // v38 (asked by Jack): tasks can go to the project team and to any designer (designers often are not listed on the project team)
   const taskPeople = (pid) => { const team = projectPeople(pid), ids = team.map((x) => x.id); return team.concat(staffNow().filter((x) => groupsOf(x).includes("DESIGN") && !ids.includes(x.id))); };
+  // v39: a task's project: a project in the system, or a name typed by hand (project not in the system yet)
+  const taskProj = (t) => (t.project_id ? projLabel(t.project_id) : "") || t.project_name || "";
+  // v39 (asked by Jack): a designer (not the Head of Design) gives tasks only to himself
+  const selfTasksOnly = (u) => isDesigner(u) && !hasTag(u, "HEAD") && !boss(u) && !groupsOf(u).includes("QS") && !isPMRole(u);
+  const OTHER_PROJECT = "__other";
   function newTask(u) {
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
       <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
       <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
     const extra = `<datalist id="task-presets">${taskPresetList("site").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+      <label class="field mt-pname" hidden><span>Project name *</span><input id="mt-pname" placeholder="Example: DIMSUM EMPEROR"></label>
+      ${selfTasksOnly(u) ? '<p class="muted small">These tasks are for you. To give work to someone else, ask the Head of Design, a PM, QS or the MD.</p>' : ""}
       <div class="mt-head" aria-hidden="true"><span>Task</span><span>Assign to</span><span>Due</span><span>Priority</span><span></span></div>
       <div class="mt-rows">${rowHtml()}</div>
       <div class="mt-tools"><button type="button" class="btn small" id="mt-add">+ Add task</button><button type="button" class="btn small" id="mt-pick">Pick from list</button></div>
       <div class="mt-picks" hidden></div>
       <p class="muted small">Each person gets an alert for their task as soon as you save.</p>`;
     formModal("New tasks", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project }
+      { name: "project_id", label: "Project", type: "select", options: projectOptions(u).concat([[OTHER_PROJECT, "Other project (type the name)"]]), required: true, value: state.project }
     ], async (v) => {
       if (!canAssignTasks(u)) throw new Error("You can't give out tasks.");
-      const m = document.getElementById("mform"), team = taskPeople(v.project_id).map((x) => x.id);
+      const m = document.getElementById("mform"), own = selfTasksOnly(u), pname = (m.querySelector("#mt-pname") || { value: "" }).value.trim();
+      if (v.project_id === OTHER_PROJECT && !pname) throw new Error("Type the project name.");
+      const team = own ? [u.id] : taskPeople(v.project_id === OTHER_PROJECT ? "" : v.project_id).map((x) => x.id);
       const rows = [...m.querySelectorAll(".mt-row")].map((r) => ({ title: r.querySelector(".mt-title").value.trim(), assignee_id: r.querySelector(".mt-who").value, due_date: r.querySelector(".mt-due").value, priority: r.querySelector(".mt-pri").value })).filter((r) => r.title);
       if (!rows.length) throw new Error("Add at least one task.");
       if (rows.some((r) => !r.assignee_id || !team.includes(r.assignee_id))) throw new Error("Choose who does each task.");
       if (rows.some((r) => !r.due_date)) throw new Error("Set a due date for every task.");
-      for (const r of rows) await save("tasks", Object.assign({ project_id: v.project_id, status: "To do", created_by: u.id }, r), "New task: " + r.title);
+      const where = v.project_id === OTHER_PROJECT ? { project_id: "", project_name: pname } : { project_id: v.project_id, project_name: "" };
+      for (const r of rows) await save("tasks", Object.assign({}, where, { status: "To do", created_by: u.id }, r), "New task: " + r.title);
       toast(rows.length === 1 ? "1 task assigned" : rows.length + " tasks assigned");
     }, "Save and assign", { extraHtml: extra, onReady: (m) => {
       m.querySelector(".modal").classList.add("wide");
       const ps = m.querySelector('select[name="project_id"]'), box = m.querySelector(".mt-rows"), picks = m.querySelector(".mt-picks");
-      const fillWho = (sel) => { const cur = sel.value, team = projectPeople(ps.value), des = taskPeople(ps.value).filter((x) => !team.includes(x));
+      const pidNow = () => (ps.value === OTHER_PROJECT ? "" : ps.value);
+      const fillWho = (sel) => { if (selfTasksOnly(u)) { sel.innerHTML = `<option value="${esc(u.id)}" selected>${esc(u.name + " · " + u.title)}</option>`; sel.disabled = true; return; }
+        const cur = sel.value, team = projectPeople(pidNow()), des = taskPeople(pidNow()).filter((x) => !team.includes(x));
         const o = (x) => `<option value="${esc(x.id)}"${x.id === cur ? " selected" : ""}>${esc(x.name + " · " + x.title)}</option>`;
         sel.innerHTML = '<option value="">Choose…</option>' + (des.length ? `<optgroup label="Project team">${team.map(o).join("")}</optgroup><optgroup label="Design team">${des.map(o).join("")}</optgroup>` : team.map(o).join(""));
         if (typeof translateNow === "function") translateNow(sel); };
       const addRow = (title) => { box.insertAdjacentHTML("beforeend", rowHtml()); const r = box.lastElementChild; fillWho(r.querySelector(".mt-who")); if (title) r.querySelector(".mt-title").value = title; if (typeof translateNow === "function") translateNow(r); return r; };
       box.querySelectorAll(".mt-who").forEach(fillWho);
       box.addEventListener("change", (e) => { const w = e.target.closest(".mt-who"); if (!w) return; w.closest(".mt-row").querySelector(".mt-title").setAttribute("list", isDesignStaff(w.value) ? "task-presets-design" : "task-presets"); });
-      ps.addEventListener("change", () => box.querySelectorAll(".mt-who").forEach(fillWho));
+      const pnBox = m.querySelector(".mt-pname"), showPn = () => { pnBox.hidden = ps.value !== OTHER_PROJECT; };
+      ps.addEventListener("change", () => { showPn(); box.querySelectorAll(".mt-who").forEach(fillWho); }); showPn();
       box.addEventListener("click", (e) => { const b = e.target.closest(".mt-rm"); if (!b) return; e.preventDefault(); b.closest(".mt-row").remove(); if (!box.children.length) addRow(); });
       m.querySelector("#mt-add").addEventListener("click", (e) => { e.preventDefault(); addRow().querySelector(".mt-title").focus(); });
       m.querySelector("#mt-pick").addEventListener("click", (e) => { e.preventDefault();
@@ -2480,7 +2493,7 @@
     rows.sort((a, b) => (a.status === "Done") - (b.status === "Done") || String(a.due_date).localeCompare(String(b.due_date)));
     const toggle = !(lv === "admin" || lv === "view") ? `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show the whole team</label>` : "";
     return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { extra: toggle, buttons: canAssignTasks(u) ? btn("New task", () => newTask(u), "primary") : "" })}
-      ${table([{ label: "Task", get: (t) => `<b>${esc(t.title)}</b>` }, { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "Assigned to", get: (t) => esc(staffName(t.assignee_id)) },
+      ${table([{ label: "Task", get: (t) => `<b>${esc(t.title)}</b>` }, { label: "Project", get: (t) => esc(taskProj(t)) }, { label: "Assigned to", get: (t) => esc(staffName(t.assignee_id)) },
         { label: "Due", get: (t) => fmtDate(t.due_date) + (t.status !== "Done" && t.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Priority", get: (t) => esc(t.priority) }, { label: "Status", get: (t) => badge(t.status) }], rows, openTask)}`;
   };
 
@@ -2736,9 +2749,9 @@
     const docs = db.documents.filter((d) => d.owner_id === u.id && ["Draft", "In review", "Approved"].includes(d.status));
     const tasks = db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done");
     const rows = docs.map((d) => ({ ref_type: "doc", ref_id: d.id, label: d.doc_no + " rev " + d.revision + " " + d.title, project_id: d.project_id, cur: Number(d.progress) || 0 }))
-      .concat(tasks.map((t) => ({ ref_type: "task", ref_id: t.id, label: t.title, project_id: t.project_id, cur: t.status === "In progress" ? 50 : 0 })));
+      .concat(tasks.map((t) => ({ ref_type: "task", ref_id: t.id, label: t.title, project_id: t.project_id, project_name: t.project_name || "", cur: t.status === "In progress" ? 50 : 0 })));
     const body = `<p class="muted">Enter the hours you worked on each item today and its new progress. Leave hours empty for items you did not touch.</p>
-      <div class="entries">${rows.map((r, i) => `<div class="entry"><div><b>${esc(r.label)}</b><small>${esc(projLabel(r.project_id))} · ${r.ref_type === "doc" ? "Drawing" : "Task"} · now ${r.cur}%</small></div>
+      <div class="entries">${rows.map((r, i) => `<div class="entry"><div><b>${esc(r.label)}</b><small>${esc(projLabel(r.project_id) || r.project_name || "")} · ${r.ref_type === "doc" ? "Drawing" : "Task"} · now ${r.cur}%</small></div>
         <label><span>Hours</span><input type="number" min="0" max="16" step="0.5" data-h="${i}"></label><label><span>Progress %</span><input type="number" min="0" max="100" step="5" data-p="${i}" value="${r.cur}"></label></div>`).join("") || empty("No open drawings or tasks assigned to you.")}
         <div id="dd-own"></div><div class="dd-add"><button type="button" class="btn small" id="dd-addown">+ Add my own task</button><small class="muted">For work no one assigned yet: pick the project, write the task, hours and progress. It is saved as your task.</small></div>
         <div class="entry"><div><input id="dd-other" placeholder="Other work (meetings, site visit, office)"></div><label><span>Hours</span><input type="number" min="0" max="16" step="0.5" id="dd-oh"></label><span></span></div></div>
@@ -2746,11 +2759,12 @@
       <label class="field"><span>Screenshots or photos (optional)</span><input type="file" accept="image/*" multiple id="dd-ph"><div class="gallery" id="dd-prev"></div></label>
       <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="dd-tg" ${tgPref(u) ? "checked" : ""}> Send a copy to my Telegram (to forward to the group)</label>` : ""}<button class="btn primary" id="dd-go">Send report</button></div>`;
     const ownOpts = projectOptions(u).length ? projectOptions(u) : db.projects.filter((p) => !p.archived_on).map((p) => [p.id, p.code + " " + p.name]);
-    const ownRow = () => `<div class="entry dd-ownrow"><div><select class="dd-op" aria-label="Project"><option value="">Project…</option>${ownOpts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("")}</select><input class="dd-ot" list="task-presets-design" placeholder="Task, e.g. Furniture drawing (4th floor)" aria-label="Task"></div>
+    const ownRow = () => `<div class="entry dd-ownrow"><div><select class="dd-op" aria-label="Project"><option value="">Project…</option>${ownOpts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("")}<option value="${OTHER_PROJECT}">Other project (type the name)</option></select><input class="dd-pn" placeholder="Project name" aria-label="Project name" hidden><input class="dd-ot" list="task-presets-design" placeholder="Task, e.g. Furniture drawing (4th floor)" aria-label="Task"></div>
         <label><span>Hours</span><input type="number" min="0" max="16" step="0.5" class="dd-oh2"></label><label><span>Progress %</span><input type="number" min="0" max="100" step="5" class="dd-op2" value="0"></label></div>`;
     openModal("My daily work · " + fmtDate(today()), body, (m) => {
       const shots = [];
       m.insertAdjacentHTML("beforeend", `<datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>`);
+      m.addEventListener("change", (ev) => { const sel = ev.target.closest(".dd-op"); if (sel) { const pn = sel.parentElement.querySelector(".dd-pn"); pn.hidden = sel.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); } });
       $("#dd-addown", m).onclick = (ev) => { ev.preventDefault(); $("#dd-own", m).insertAdjacentHTML("beforeend", ownRow()); if (typeof translateNow === "function") translateNow($("#dd-own", m).lastElementChild); $("#dd-own", m).lastElementChild.querySelector(".dd-op").focus(); };
       if ($("#dd-tg", m)) $("#dd-tg", m).onchange = (ev) => { try { localStorage.setItem(tgPrefKey(u), ev.target.checked ? "1" : "0"); } catch (x) { /* ignore */ } };
       $("#dd-ph", m).addEventListener("change", async (e) => { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } $("#dd-prev", m).innerHTML = shots.map((s) => `<span class="ph"><img src="${s}" alt=""></span>`).join(""); });
@@ -2762,18 +2776,18 @@
           const h = Number(hv) || 0, p = pv === "" ? r.cur : Number(pv);
           if (h < 0 || h > 16) bad = "Hours must be between 0 and 16 for “" + r.label + "”.";
           else if (!(p >= 0 && p <= 100)) bad = "Progress must be between 0 and 100% for “" + r.label + "”.";
-          if (h > 0 || p !== r.cur) entries.push({ ref_type: r.ref_type, ref_id: r.ref_id, label: r.label, project_id: r.project_id, hours: h, progress: p, note: "" }); });
+          if (h > 0 || p !== r.cur) entries.push({ ref_type: r.ref_type, ref_id: r.ref_id, label: r.label, project_id: r.project_id, project_name: r.project_name || "", hours: h, progress: p, note: "" }); });
         // v38: the designer's own tasks (no one assigned them yet)
-        const own = [...m.querySelectorAll(".dd-ownrow")].map((r) => ({ pid: r.querySelector(".dd-op").value, title: r.querySelector(".dd-ot").value.trim(), h: Number(r.querySelector(".dd-oh2").value) || 0, p: r.querySelector(".dd-op2").value === "" ? 0 : Number(r.querySelector(".dd-op2").value) }))
+        const own = [...m.querySelectorAll(".dd-ownrow")].map((r) => ({ pid: r.querySelector(".dd-op").value, pname: r.querySelector(".dd-pn").value.trim(), title: r.querySelector(".dd-ot").value.trim(), h: Number(r.querySelector(".dd-oh2").value) || 0, p: r.querySelector(".dd-op2").value === "" ? 0 : Number(r.querySelector(".dd-op2").value) }))
           .filter((x) => x.title || x.pid || x.h);
         for (const x of own) {
           if (!x.title) bad = "Write the task for each of your own tasks.";
-          else if (!x.pid) bad = "Choose the project for “" + x.title + "”.";
+          else if (!x.pid || (x.pid === OTHER_PROJECT && !x.pname)) bad = "Choose the project for “" + x.title + "”.";
           else if (x.h < 0 || x.h > 16) bad = "Hours must be between 0 and 16 for “" + x.title + "”.";
           else if (!(x.p >= 0 && x.p <= 100)) bad = "Progress must be between 0 and 100% for “" + x.title + "”.";
         }
         if (bad) return toast(bad, true);
-        own.forEach((x) => entries.push({ ref_type: "own", ref_id: "", label: x.title, project_id: x.pid, hours: x.h, progress: x.p, note: "" }));
+        own.forEach((x) => entries.push({ ref_type: "own", ref_id: "", label: x.title, project_id: x.pid === OTHER_PROJECT ? "" : x.pid, project_name: x.pid === OTHER_PROJECT ? x.pname : "", hours: x.h, progress: x.p, note: "" }));
         const oh = Number($("#dd-oh", m).value) || 0, ot = $("#dd-other", m).value.trim();
         if (oh < 0 || oh > 16) return toast("Hours must be between 0 and 16.", true);
         if (sum(entries, (x) => x.hours) + oh > 16) return toast("Total hours for one day cannot be more than 16.", true);
@@ -2783,7 +2797,7 @@
         try {
           for (const x of entries) {
             if (x.ref_type === "doc") await patch("documents", x.ref_id, { progress: x.progress }, "Drawing progress " + x.progress + "%: " + x.label);
-            if (x.ref_type === "own") { const t = await save("tasks", { project_id: x.project_id, title: x.label, assignee_id: u.id, due_date: today(), priority: "Normal", created_by: u.id, status: x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : "To do" }, "Own task: " + x.label);
+            if (x.ref_type === "own") { const t = await save("tasks", { project_id: x.project_id, project_name: x.project_name || "", title: x.label, assignee_id: u.id, due_date: today(), priority: "Normal", created_by: u.id, status: x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : "To do" }, "Own task: " + x.label);
               Object.assign(x, { ref_type: "task", ref_id: t.id }); continue; }
             if (x.ref_type === "task") { const t = byId("tasks", x.ref_id); const st = x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : t.status; if (st !== t.status) await patch("tasks", t.id, { status: st }, "Task " + st.toLowerCase() + ": " + t.title); }
           }
@@ -2814,13 +2828,13 @@
   function openDaily(d) {
     const u = me();
     const design = d.kind === "Design";
-    const canReview = d.status === "Submitted" && (design ? (hasTag(u, "HEAD") && isDesigner(u)) || groupsOf(u).includes("QS") || boss(u) || (d.entries || []).some((x) => x.project_id && isPMof(u, x.project_id)) : hasTag(u, "SITEMGR") || isPMof(u, d.project_id)) || (d.status === "Submitted" && isSysAdmin(u));
+    const canReview = d.status === "Submitted" && (design ? (hasTag(u, "HEAD") && isDesigner(u)) || groupsOf(u).includes("QS") || boss(u) || (d.entries || []).some((x) => x.project_id && isPMof(u, x.project_id)) : hasTag(u, "SITEMGR") || groupsOf(u).includes("QS") || isPMof(u, d.project_id)) || (d.status === "Submitted" && isSysAdmin(u)); // v39: QS reviews site reports too
     const act_ = canReview ? btn("Mark reviewed", async () => { await patch("daily_reports", d.id, { status: "Reviewed", reviewed_by: u.id }, "Reviewed report of " + staffName(d.author_id)); closeModal(); render(); }, "primary") : "";
     if (design) {
       const en = d.entries || [];
       const tgB = canTg(u) && !d._pending ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""; // v38
       detail("Daily work · " + staffName(d.author_id) + " · " + fmtDate(d.report_date), [["Hours", `<b>${sum(en, (x) => x.hours)}</b>`], ["Notes", esc(d.work_done)], ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "")]], tgB + act_,
-        `<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc(x.label)}</td><td>${esc(projLabel(x.project_id))}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
+        `<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc(x.label)}</td><td>${esc(projLabel(x.project_id) || x.project_name || "")}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))

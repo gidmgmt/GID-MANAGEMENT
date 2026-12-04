@@ -12,7 +12,7 @@
       start_date: "date", end_date: "date", contract_value: "numeric", budget: "numeric", progress: "numeric", lat: "numeric", lng: "numeric", scopes: "jsonb",
       handover_date: "date", dlp_months: "int", archived_on: "date", archived_by: "text" },
     project_members: { project_id: "text", staff_id: "text", role: "text" },
-    tasks: { project_id: "text", title: "text", assignee_id: "text", due_date: "date", status: "text", priority: "text", created_by: "text" },
+    tasks: { project_id: "text", project_name: "text", title: "text", assignee_id: "text", due_date: "date", status: "text", priority: "text", created_by: "text" },
     daily_reports: { project_id: "text", report_date: "date", author_id: "text", weather: "text", manpower: "int",
       work_done: "text", issues: "text", photo: "text", status: "text", reviewed_by: "text", kind: "text", photos: "jsonb", entries: "jsonb",
       session: "text", plan: "text", trades: "jsonb", captions: "jsonb", ot_start: "text", ot_end: "text", safety_note: "text", submitted_at: "timestamptz",

@@ -1069,3 +1069,9 @@ Object.assign(window.GID_KM, {
   [/^Choose the project for “(.+)”\.$/, (m) => "សូមជ្រើសគម្រោងសម្រាប់ “" + m[1] + "”។"],
   [/^Progress must be between 0 and 100% for “(.+)”\.$/, (m) => "វឌ្ឍនភាពត្រូវនៅចន្លោះ 0 ដល់ 100% សម្រាប់ “" + m[1] + "”។"]
 ); })();
+// v39: typed project names, own tasks
+Object.assign(window.GID_KM, {
+  "Other project (type the name)": "គម្រោងផ្សេង (វាយឈ្មោះ)", "Project name *": "ឈ្មោះគម្រោង *", "Project name": "ឈ្មោះគម្រោង",
+  "Example: DIMSUM EMPEROR": "ឧទាហរណ៍៖ DIMSUM EMPEROR", "Type the project name.": "សូមវាយឈ្មោះគម្រោង។",
+  "These tasks are for you. To give work to someone else, ask the Head of Design, a PM, QS or the MD.": "កិច្ចការទាំងនេះសម្រាប់អ្នក។ ដើម្បីផ្តល់ការងារឱ្យអ្នកផ្សេង សូមស្នើប្រធានផ្នែករចនា PM QS ឬនាយក។"
+});

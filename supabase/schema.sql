@@ -93,6 +93,7 @@ create table public.tasks (
   id text primary key default gen_random_uuid()::text,
   created_at timestamptz not null default now(),
   project_id text,
+  project_name text,
   title text,
   assignee_id text,
   due_date date,
@@ -2616,3 +2617,6 @@ language sql stable security definer set search_path = public, private as $$
 $$;
 revoke all on function public.gid_files_get(text) from public, anon, authenticated;
 grant execute on function public.gid_files_get(text) to service_role;
+
+-- v39 (asked by Jack): a task can be for a project that is not in the system yet: its name is kept in project_name.
+alter table public.tasks add column if not exists project_name text;
