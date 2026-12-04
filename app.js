@@ -2007,8 +2007,43 @@
 
   function linesTable(items, withStock) {
     if (!items || !items.length) return "";
-    return `<h4>Items</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th class="n">Qty</th>${withStock ? '<th class="n">From stock</th><th class="n">To order</th>' : ""}<th class="n">Est. cost</th></tr></thead><tbody>
-      ${items.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${esc(x.qty)} ${esc(x.unit)}</td>${withStock ? `<td class="n">${x.from_stock || "–"}</td><td class="n">${x.to_order || "–"}</td>` : ""}<td class="n">${money((withStock ? x.to_order : x.qty) * x.unit_cost)}</td></tr>`).join("")}</tbody></table></div>`;
+    const noRate = (x) => (withStock ? Number(x.to_order) > 0 : true) && !(Number(x.unit_cost) > 0);
+    return `<h4>Items</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th class="n">Qty</th>${withStock ? '<th class="n">From stock</th><th class="n">To order</th>' : ""}<th class="n">Unit rate</th><th class="n">Est. cost</th></tr></thead><tbody>
+      ${items.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${esc(x.qty)} ${esc(x.unit)}</td>${withStock ? `<td class="n">${x.from_stock || "–"}</td><td class="n">${x.to_order || "–"}</td>` : ""}<td class="n">${noRate(x) ? '<span class="tag order">No rate yet</span>' : money(x.unit_cost)}</td><td class="n">${money((withStock ? x.to_order : x.qty) * x.unit_cost)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+
+  // v35 (asked by Jack): site staff often do not know the unit rate. Whoever reviews the request at its current step
+  // (the project's PM, QS, MD or Procurement) can type or change the unit rate of the items to order. The amount is worked
+  // out again; if it reaches USD 500 and the route had no MD step, the MD step is added before Procurement.
+  const RATE_STEPS = ["PM", "QS", "MD", "PROC"];
+  const canSetRates = (u, r) => canDecideReq(u, r) && (r.items || []).some((x) => Number(x.to_order) > 0) && RATE_STEPS.includes(((r.steps || [])[r.step_index] || {}).role);
+  function editRates(r, u) {
+    const lines = (r.items || []).map((x, i) => ({ x, i })).filter((o) => Number(o.x.to_order) > 0);
+    const fields = lines.map((o) => ({ name: "r" + o.i, label: o.x.name + " · " + o.x.to_order + " " + (o.x.unit || "") + " · Unit rate (USD)", type: "number", value: Number(o.x.unit_cost) > 0 ? o.x.unit_cost : "" }));
+    formModal("Unit rates · " + r.ref_no, fields, async (v) => {
+      const cur = byId("requests", r.id) || r;
+      if (!canSetRates(u, cur)) throw new Error(RULE_MSG.notYours);
+      const changes = [];
+      const items = (cur.items || []).map((x, i) => {
+        const k = "r" + i; if (!(k in v)) return x;
+        const n = v[k] === "" || v[k] == null ? 0 : Number(v[k]);
+        if (!isFinite(n) || n < 0) throw new Error("A unit rate cannot be negative.");
+        const old = Number(x.unit_cost) || 0;
+        if (Math.abs(n - old) > 0.0001) changes.push(x.name + ": " + (old > 0 ? money(old) : "no rate") + " → " + money(n));
+        return Object.assign({}, x, { unit_cost: n });
+      });
+      if (!changes.length) return;
+      const amount = Math.round(sum(items, (x) => (Number(x.to_order) || 0) * (Number(x.unit_cost) || 0)) * 100) / 100;
+      const steps = (cur.steps || []).slice(); let extra = "";
+      if (amount >= APPROVAL_LIMIT && !steps.some((st) => st.role === "MD")) {
+        const at = steps.findIndex((st, i) => i >= cur.step_index && (st.role === "PROC" || st.role === "FIN"));
+        if (at >= 0) { steps.splice(at, 0, { role: "MD", label: STEP_LABEL.MD }); extra = " · USD " + APPROVAL_LIMIT + " or more: MD approval added"; }
+      }
+      const title = items.map((x) => x.name + " x" + x.qty).join(", ").slice(0, 90);
+      const history = (cur.history || []).concat([{ at: nowIso(), by: u.id, action: "Unit rates updated", note: changes.join("; ") + " · total " + money(amount) + extra }]);
+      await patch("requests", cur.id, { items, amount, steps, title, history }, cur.ref_no + " unit rates updated");
+      toast("Unit rates saved · total " + money(amount) + (extra ? " · MD approval added" : ""));
+    }, "Save rates");
   }
 
   // Release the "from stock" lines: site store first, then the main store
@@ -2053,6 +2088,7 @@
       acts.push(btn(step.role === "PROC" ? ((r.items || []).length ? "Release stock and order" : "Issue PO") : step.role === "STORE" ? "Release stock" : step.role === "FIN" ? "Mark paid" : step.role === "HR" ? "Record" : "Approve",
         () => confirmAction(step.label + " · " + r.ref_no, fields, (v) => decide(r, true, v.note, v), "Confirm"), "primary"));
     }
+    if (canSetRates(u, r)) acts.unshift(btn("Unit rates", () => editRates(r, u)));
     if (r.status === "Pending" && r.requester_id === u.id) acts.unshift(btn("Cancel request", async () => { await patch("requests", r.id, { status: "Cancelled", history: r.history.concat([{ at: nowIso(), by: u.id, action: "Cancelled", note: "" }]) }, r.ref_no + " cancelled"); closeModal(); render(); }));
     const po = db.purchase_orders.find((p) => p.request_id === r.id);
     detail(r.ref_no + " · " + r.title, [

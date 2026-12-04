@@ -106,7 +106,7 @@ window.GID_KM = {
   "Submit request": "ដាក់ស្នើ", "Approve": "អនុម័ត", "Reject": "បដិសេធ", "Approval route": "លំដាប់អនុម័ត", "Route": "លំដាប់អនុម័ត", "Requested by": "ស្នើដោយ", "Needed by": "ត្រូវការត្រឹម",
   "What is it for?": "សម្រាប់អ្វី?", "What is it for? *": "សម្រាប់អ្វី? *", "Number of days": "ចំនួនថ្ងៃ", "Number of days *": "ចំនួនថ្ងៃ *", "First day": "ថ្ងៃដំបូង", "Cancel request": "លុបចោលសំណើ",
   "Rejected here": "បដិសេធនៅទីនេះ", "Approval": "ការអនុម័ត", "+ Add item": "+ បន្ថែមមុខទំនិញ", "Choose item…": "ជ្រើសរើសមុខទំនិញ…", "Other item (not in stock list)": "មុខទំនិញផ្សេង (មិនមានក្នុងបញ្ជីស្តុក)",
-  "From stock": "ពីស្តុក", "To order": "ត្រូវបញ្ជាទិញ", "to order": "ត្រូវបញ្ជាទិញ", "Est. cost": "តម្លៃប៉ាន់ស្មាន", "Release stock": "បញ្ចេញស្តុក", "Release stock and order": "បញ្ចេញស្តុក និងបញ្ជាទិញ",
+  "From stock": "ពីស្តុក", "To order": "ត្រូវបញ្ជាទិញ", "to order": "ត្រូវបញ្ជាទិញ", "Est. cost": "តម្លៃប៉ាន់ស្មាន", "Unit rate": "តម្លៃឯកតា", "Unit rates": "តម្លៃឯកតា", "No rate yet": "មិនទាន់មានតម្លៃ", "Save rates": "រក្សាទុកតម្លៃ", "Unit rates updated": "បានកែតម្លៃឯកតា", "A unit rate cannot be negative.": "តម្លៃឯកតាមិនអាចតិចជាងសូន្យទេ។", "Release stock": "បញ្ចេញស្តុក", "Release stock and order": "បញ្ចេញស្តុក និងបញ្ជាទិញ",
   "USD 500 or more also needs MD approval.": "ចាប់ពី 500 ដុល្លារ ត្រូវការការអនុម័តពីនាយក។", "Line manager approves (MD and HR informed)": "ប្រធានផ្ទាល់អនុម័ត (ជូនដំណឹងនាយក និង HR)",
   "Project Manager approves": "អ្នកគ្រប់គ្រងគម្រោងអនុម័ត", "QS checks budget": "QS ពិនិត្យថវិកា", "MD approves (USD 500 or more)": "នាយកអនុម័ត (ចាប់ពី 500 ដុល្លារ)",
   "Procurement issues PO": "លទ្ធកម្មចេញ PO", "Finance pays": "ហិរញ្ញវត្ថុទូទាត់", "Line manager approves": "ប្រធានផ្ទាល់អនុម័ត", "HR records": "HR កត់ត្រា", "Store releases stock to site": "ឃ្លាំងបញ្ចេញស្តុកទៅការដ្ឋាន",
@@ -1037,5 +1037,13 @@ Object.assign(window.GID_KM, {
   window.GID_KM_PATTERNS.push(
     [/^Report sent to your Telegram(?: with (\d+) photos?)?\. Forward it to the client group\.$/, (m) => "បានផ្ញើរបាយការណ៍ទៅ Telegram របស់អ្នក" + (m[1] ? " ជាមួយរូបថត " + m[1] : "") + "។ បញ្ជូនបន្តទៅក្រុមអតិថិជន។"],
     [/^Could not send to Telegram: (.+)$/, (m) => "មិនអាចផ្ញើទៅ Telegram បានទេ៖ " + m[1]]
+  );
+})();
+// v35: unit rates on requests
+(function () {
+  window.GID_KM_PATTERNS.push(
+    [/^Unit rates · (.+)$/, (m) => "តម្លៃឯកតា · " + m[1]],
+    [/^(.+) · ([\d.]+) (\S*) · Unit rate \(USD\)$/, (m) => m[1] + " · " + m[2] + " " + m[3] + " · តម្លៃឯកតា (ដុល្លារ)"],
+    [/^Unit rates saved · total (\S+)( · MD approval added)?$/, (m) => "បានរក្សាទុកតម្លៃឯកតា · សរុប " + m[1] + (m[2] ? " · បន្ថែមការអនុម័តពី MD" : "")]
   );
 })();
