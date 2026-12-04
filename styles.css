@@ -1810,3 +1810,7 @@ html[data-theme="dark"] .mt-grp { color: #8fd19e; }
 .bq-total { font-size: 15px; margin: 10px 0 2px; }
 html[data-theme="dark"] .bq-head { color: #a9bbad; }
 @media (max-width: 640px) { .bq-head { display: none; } .bq-row { grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 40px; } }
+
+/* v34: "Send a copy to my Telegram" on the site report form */
+.sd-tg { flex-basis: 100%; order: -1; background: var(--accent-l); border-radius: 12px; padding: 10px 12px; font-size: 14px; color: var(--ink); line-height: 1.35; align-items: flex-start; }
+.sd-tg input { margin-top: 1px; flex: none; }

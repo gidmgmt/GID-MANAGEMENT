@@ -102,7 +102,7 @@ async def main():
         STATE["session"] = {"ok": True, "staff_id": "s07", "name": "Se Sothavan", "account_id": "a1", "login": "012345678", "must_change_password": False}
 
         # ---- updates load by themselves, without signing in again ----
-        VER = {"v": "33"}
+        VER = {"v": open(os.path.join(os.path.dirname(__file__), "..", "version.json")).read().split('"v":"')[1].split('"')[0]}
         async def ver_route(r):
             if "/version.json" in r.request.url: return await r.fulfill(body=json.dumps(VER), content_type="application/json")
             return await acct_route(r)
@@ -113,14 +113,14 @@ async def main():
         await pg.goto("http://localhost/index.html"); await pg.wait_for_selector(".rail", timeout=10000)
         # a window is open: the update waits
         await pg.locator(".main .btn.primary", has_text="New request").first.click(); await pg.wait_for_selector("#modal")
-        VER["v"] = "34"
+        VER["v"] = "999"
         await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(1500)
-        ok("update waits while a window is open", "v=34" not in pg.url and await pg.locator("#modal").count() == 1)
+        ok("update waits while a window is open", "v=999" not in pg.url and await pg.locator("#modal").count() == 1)
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
         if await pg.locator("#modal").count(): await pg.keyboard.press("Escape")
-        await pg.wait_for_url("**v=34**", timeout=25000)
+        await pg.wait_for_url("**v=999**", timeout=25000)
         await pg.wait_for_selector(".rail", timeout=10000)
-        ok("after the window closes: the new version loads", "v=34" in pg.url)
+        ok("after the window closes: the new version loads", "v=999" in pg.url)
         ok("still signed in after the update (no sign-in screen)", await pg.locator(".rail").count() == 1 and await pg.evaluate("localStorage.getItem('gid-session')") == "T1")
         await ctx.close()
         ok("no page errors", not errs)

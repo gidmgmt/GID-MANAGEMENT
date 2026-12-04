@@ -1025,3 +1025,17 @@ Object.assign(window.GID_KM, {
   [/^You already sent the (.+) report for this project and date\. Open it and press Edit report to change it\.$/, (m) => "អ្នកបានផ្ញើរបាយការណ៍" + t(m[1].replace(/^./, (c) => c.toUpperCase())) + " សម្រាប់គម្រោង និងកាលបរិច្ឆេទនេះរួចហើយ។ បើកវា ហើយចុច «កែរបាយការណ៍» ដើម្បីកែ។"]
 );
 })();
+
+// v34: site report to my Telegram
+Object.assign(window.GID_KM, {
+  "Send a copy to my Telegram (to forward to the client group)": "ផ្ញើច្បាប់ចម្លងទៅ Telegram របស់ខ្ញុំ (ដើម្បីបញ្ជូនបន្តទៅក្រុមអតិថិជន)",
+  "Send the updated report to my Telegram": "ផ្ញើរបាយការណ៍ដែលបានកែទៅ Telegram របស់ខ្ញុំ",
+  "Send to my Telegram": "ផ្ញើទៅ Telegram របស់ខ្ញុំ",
+  "In the real system the report and its photos are sent to your Telegram.": "ក្នុងប្រព័ន្ធពិត របាយការណ៍ និងរូបថតនឹងត្រូវផ្ញើទៅ Telegram របស់អ្នក។"
+});
+(function () {
+  window.GID_KM_PATTERNS.push(
+    [/^Report sent to your Telegram(?: with (\d+) photos?)?\. Forward it to the client group\.$/, (m) => "បានផ្ញើរបាយការណ៍ទៅ Telegram របស់អ្នក" + (m[1] ? " ជាមួយរូបថត " + m[1] : "") + "។ បញ្ជូនបន្តទៅក្រុមអតិថិជន។"],
+    [/^Could not send to Telegram: (.+)$/, (m) => "មិនអាចផ្ញើទៅ Telegram បានទេ៖ " + m[1]]
+  );
+})();

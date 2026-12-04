@@ -494,6 +494,18 @@
     if (!r.ok || j.ok === false) throw new Error(j.message || "File storage is not reachable. Try again.");
     return j;
   }
+  // v34: send a site report (text in the client-group layout + its photos) to the reporter's own Telegram chat with the
+  // GID bot, so he can forward it to the client group instead of writing it twice. Only to the person who sent it.
+  const hasTg = (u) => !!u && !!String(u.telegram_chat_id || "").trim();
+  const tgPrefKey = (u) => "gid-report-tg-" + u.id;
+  const tgPref = (u) => { try { return localStorage.getItem(tgPrefKey(u)) !== "0"; } catch (e) { return true; } };
+  async function reportToTelegram(id, quiet) {
+    if (Store.mode !== "supabase" || !sessionToken()) { if (!quiet) toast("In the real system the report and its photos are sent to your Telegram."); return; }
+    try {
+      const j = await filesCall("/report-telegram", { headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      if (!quiet) toast("Report sent to your Telegram" + (j.photos ? " with " + j.photos + " photo" + (j.photos === 1 ? "" : "s") : "") + ". Forward it to the client group.");
+    } catch (e) { toast("Could not send to Telegram: " + e.message, true); }
+  }
   async function storeFile(dataUrl, name) {
     if (!dataUrl || Store.mode !== "supabase" || !String(dataUrl).startsWith("data:")) return dataUrl || "";
     const blob = await (await fetch(dataUrl)).blob();
@@ -576,6 +588,7 @@
           const local = (db[it.t] || []).findIndex((x) => x.id === row.id); if (local >= 0) db[it.t].splice(local, 1);
           await save(it.t, row, it.summary);
           setOutbox(outbox().filter((x) => x.qid !== it.qid)); sent++;
+          if (it.tg && it.t === "daily_reports") reportToTelegram(row.id, true);
         } catch (e) { if (isNetErr(e)) break; console.warn("outbox item failed", e); }
       }
     } finally { flushing = false; }
@@ -2501,6 +2514,7 @@
     const f = Object.assign({ project_id: state.project || projects[0][0], report_date: today(), session: defaultSession(), weather: "Sunny", manpower: "", work_done: "", issues: "", plan: "", safety_note: "",
       ot_start: "17:30", ot_end: "", trades: [{ trade: "GID site staff", workers: "" }], photos: [], captions: [], times: [], loc_note: "" }, preset || {});
     f.report_date = editRec ? editRec.report_date : today(); // a site report is always for today: the date cannot be changed
+    f.tg = editRec ? false : tgPref(u);
     let pos = null, locBusy = !editRec;
     const findPos = async () => { locBusy = true; repaintLoc(); pos = await getPosition(); locBusy = false; repaintLoc(); };
     const locNow = () => locCheck(pos, byId("projects", f.project_id));
@@ -2540,7 +2554,7 @@
           <div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>
           <small>Add as many photos as you need, then write a short caption under each one. Captions go into the PDF report.</small></div>
         ${offlineNow() ? '<div class="offline"><span class="sigdot"></span><span><b>No internet on site</b>You can still fill in and save this report. It will send by itself when the signal comes back. The time and place are recorded now.</span></div>' : ""}
-        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
+        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${hasTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="sd-tg" ${f.tg ? "checked" : ""}> ${editRec ? "Send the updated report to my Telegram" : "Send a copy to my Telegram (to forward to the client group)"}</label>` : ""}${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
     };
     const paint = () => {
       const m = $("#modal .modal-body"); m.innerHTML = body();
@@ -2566,6 +2580,7 @@
       };
       // v33: take every value from the screen at the moment Send is pressed (never only from typing events), so what
       // the person sees is exactly what is sent, even after Copy last report or with a phone keyboard that does not report each change.
+      if ($("#sd-tg", m)) $("#sd-tg", m).onchange = (ev) => { f.tg = ev.target.checked; if (!editRec) try { localStorage.setItem(tgPrefKey(u), f.tg ? "1" : "0"); } catch (x) { /* ignore */ } };
       const readScreen = () => {
         m.querySelectorAll("[data-f]").forEach((el) => { if (!el.readOnly && !el.disabled) f[el.dataset.f] = el.value; });
         m.querySelectorAll("[data-cap]").forEach((el) => { f.captions[el.dataset.cap] = el.value; });
@@ -2598,7 +2613,7 @@
             lat: pos && !pos.error ? pos.lat : null, lng: pos && !pos.error ? pos.lng : null, loc_acc: pos && !pos.error ? pos.acc : null, distance_m: lc.distance_m, loc_status: lc.loc_status,
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(), late: li.late, late_minutes: li.late_minutes };
           const summ = projLabel(f.project_id) + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
-          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); setOutbox(ob);
+          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); ob[ob.length - 1].tg = !!(f.tg && hasTg(u)); setOutbox(ob);
             try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
             render(); closeAllModals(); toast("No internet. The report is saved on this phone and will send by itself.", false); };
           if (offlineNow()) { goOffline(); return; }
@@ -2617,6 +2632,7 @@
             (r) => projLabel(f.project_id) + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
           } catch (netE) { if (isNetErr(netE)) { goOffline(photos); return; } throw netE; }
           try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
+          if (f.tg && hasTg(u)) reportToTelegram(rec.id); // v34: a copy to his own Telegram, in the background
           render(); dropModal(); // the sent form is finished: Report sent takes its place
           openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(projLabel(rec.project_id))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
             <p class="quick" style="justify-content:center">${locChip(rec)}${lateChip(rec)}</p>${rec.late ? `<p class="muted small">Morning reports are due before ${LATE_AT}. Your PM and the MD have been told.</p>` : ""}
@@ -2652,6 +2668,7 @@
           catch (netE) { throw new Error(isNetErr(netE) ? "No internet. Your changes are still on the screen: try again when the signal is back." : netE.message); }
           await patch("daily_reports", editRec.id, Object.assign(fields, { photos }), "Edited " + projLabel(editRec.project_id) + " " + s.toLowerCase() + " report " + editRec.report_date + (wasReviewed ? " · edited after review" : ""));
           render(); dropModal(); toast("Report updated.");
+          if (f.tg && hasTg(u)) reportToTelegram(editRec.id);
         } catch (err) { toast(err.message, true); lock(false); e.target.textContent = "Save changes"; }
       };
     };
@@ -2731,7 +2748,8 @@
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
-        + (d.author_id === u.id ? btn("Edit report", () => newSiteDaily(u, null, d)) : ""); // v33: the person who sent it can correct it (not the location)
+        + (d.author_id === u.id ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the person who sent it can correct it (not the location)
+        + (d.author_id === u.id && hasTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v34
       detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],

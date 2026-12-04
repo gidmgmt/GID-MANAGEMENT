@@ -19,8 +19,11 @@
 //                     to the store the System Admin chose (app_settings files_store.mode: gdrive | onedrive)
 //   POST /sign        { ids: [OneDrive ids], refs: ["gd:…", "od:…"] } → { urls: { id or ref: short private link } } (30 minutes)
 //   GET  /file        ?id&p&e&s : the short private link (p = g for Google Drive); streams the file
+//   POST /report-telegram { id } (v34): the person who sent a site report gets it in his own chat with the GID bot,
+//                     text in the client-group layout and the photos as an album, ready to forward to the client group
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { reportText, photoCaption } from "./report_text.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SR_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -182,6 +185,73 @@ async function gCallback(url) {
   } catch (_e) { return back(false); }
 }
 
+// ---------- v34: a site report to the reporter's own Telegram ----------
+async function fileBytes(ref) {
+  const r0 = String(ref || "");
+  let r;
+  if (r0.startsWith("gd:")) r = await gfetch(G_API + "/files/" + encodeURIComponent(r0.slice(3)) + "?alt=media");
+  else if (r0.startsWith("od:")) r = await graph("/me/drive/items/" + encodeURIComponent(r0.slice(3)) + "/content");
+  else if (r0.startsWith("data:")) { const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(r0); if (!m) return null;
+    const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { bytes: u, type: m[1] || "image/jpeg" }; }
+  else if (/^https:\/\//.test(r0)) r = await fetch(r0);
+  else return null;
+  if (!r || !r.ok) return null;
+  return { bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get("content-type") || "image/jpeg" };
+}
+const tgSay = (d) => /blocked|deactivated|chat not found|user not found/i.test(d) ? "Open the GID bot in Telegram, press Start, then try again." : d;
+async function tgCall(token, method, body) {
+  const isForm = body instanceof FormData;
+  const r = await fetch(`https://api.telegram.org/bot${token}/${method}`, { method: "POST", headers: isForm ? undefined : { "content-type": "application/json" }, body: isForm ? body : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!j.ok) throw new Error(tgSay(String(j.description || "Telegram did not accept the message.")));
+  return j;
+}
+async function reportTelegram(req, me) {
+  const j = await req.json().catch(() => ({}));
+  const id = String(j.id || "");
+  const { data: r } = await db.from("daily_reports").select("*").eq("id", id).maybeSingle();
+  if (!r) return fail("Report not found.", 404);
+  if (r.author_id !== me.staff) return fail("Only the person who sent this report can send it to their Telegram.", 403);
+  const { data: who } = await db.from("staff").select("name, title, telegram_chat_id").eq("id", me.staff).maybeSingle();
+  const chat = String((who && who.telegram_chat_id) || "").trim();
+  if (!chat) return fail("Link your Telegram first: Alerts → Settings.", 409);
+  const token = await getSetting("telegram_bot_token");
+  if (!token) return fail("The GID bot is not set up yet. Tell the System Admin.", 409);
+  const { data: p } = await db.from("projects").select("code, name, start_date, end_date").eq("id", r.project_id).maybeSingle();
+  // the text, in pieces of at most 4000 characters (Telegram's limit is 4096), cut between lines
+  const text = reportText(r, p || {}, who || {});
+  const parts = []; let cur = "";
+  for (const line of text.split("\n")) { if ((cur + "\n" + line).length > 4000 && cur) { parts.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; }
+  if (cur) parts.push(cur);
+  for (const t of parts) await tgCall(token, "sendMessage", { chat_id: chat, text: t, disable_web_page_preview: true });
+  // the photos, as albums of up to 10 (Telegram's limit), first caption = which report
+  const refs = (Array.isArray(r.photos) ? r.photos : []).filter(Boolean);
+  const caps = Array.isArray(r.captions) ? r.captions : [];
+  const [y, m, d] = String(r.report_date).slice(0, 10).split("-");
+  const head = `Photos · Daily Report (${r.session || "End of day"}) · ${d}/${m}/${y}`;
+  let sent = 0;
+  for (let at = 0; at < refs.length; at += 10) {
+    const batch = [];
+    for (let i = at; i < Math.min(at + 10, refs.length); i++) { const f = await fileBytes(refs[i]); if (f) batch.push({ f, cap: photoCaption(caps[i]) }); }
+    if (!batch.length) continue;
+    const fd = new FormData(); fd.append("chat_id", chat);
+    const capOf = (k, x) => ((at === 0 && k === 0 ? head : "") + (x.cap ? (at === 0 && k === 0 ? "\n" : "") + x.cap : "")).slice(0, 1000);
+    if (batch.length === 1) {
+      fd.append("photo", new Blob([batch[0].f.bytes], { type: batch[0].f.type }), "photo.jpg");
+      const c = capOf(0, batch[0]); if (c) fd.append("caption", c);
+      await tgCall(token, "sendPhoto", fd);
+    } else {
+      fd.append("media", JSON.stringify(batch.map((x, k) => Object.assign({ type: "photo", media: "attach://p" + k }, capOf(k, x) ? { caption: capOf(k, x) } : {}))));
+      batch.forEach((x, k) => fd.append("p" + k, new Blob([x.f.bytes], { type: x.f.type }), "photo" + (at + k + 1) + ".jpg"));
+      await tgCall(token, "sendMediaGroup", fd);
+    }
+    sent += batch.length;
+  }
+  await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "Report sent to Telegram", tbl: "daily_reports", record_id: r.id,
+    summary: (r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the reporter's own chat" });
+  return json({ ok: true, photos: sent, missing: refs.length - sent });
+}
+
 // ---------- routes ----------
 async function upload(req, me) {
   const size = Number(req.headers.get("content-length") || 0);
@@ -287,6 +357,7 @@ Deno.serve(async (req) => {
     if (route === "/disconnect") return await disconnect(me);
     if (route === "/upload") return await upload(req, me);
     if (route === "/sign") return await signLinks(req);
+    if (route === "/report-telegram") return await reportTelegram(req, me);
     return fail("Not found.", 404);
   } catch (e) {
     return fail(String((e && e.message) || e).slice(0, 300), 500);
