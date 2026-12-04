@@ -2402,6 +2402,9 @@
   // v39 (asked by Jack): a designer (not the Head of Design) gives tasks only to himself
   const selfTasksOnly = (u) => isDesigner(u) && !hasTag(u, "HEAD") && !boss(u) && !groupsOf(u).includes("QS") && !isPMRole(u);
   const OTHER_PROJECT = "__other";
+  // v40: designers work for every project, even when they are not listed on its team: they choose from all company projects
+  const allActiveProjects = () => db.projects.filter((p) => !p.archived_on).map((p) => [p.id, p.code + " " + p.name]);
+  const taskProjectOptions = (u) => { const own = projectOptions(u); return isDesigner(u) || !own.length ? allActiveProjects() : own; };
   function newTask(u) {
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
       <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
@@ -2416,7 +2419,7 @@
       <div class="mt-picks" hidden></div>
       <p class="muted small">Each person gets an alert for their task as soon as you save.</p>`;
     formModal("New tasks", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u).concat([[OTHER_PROJECT, "Other project (type the name)"]]), required: true, value: state.project }
+      { name: "project_id", label: "Project", type: "select", options: taskProjectOptions(u).concat([[OTHER_PROJECT, "Other project (type the name)"]]), required: true, value: state.project }
     ], async (v) => {
       if (!canAssignTasks(u)) throw new Error("You can't give out tasks.");
       const m = document.getElementById("mform"), own = selfTasksOnly(u), pname = (m.querySelector("#mt-pname") || { value: "" }).value.trim();
@@ -2488,7 +2491,7 @@
         ${!arch && rows.some(canArch) ? '<p class="muted small only-phone">Swipe a completed project to the left to archive it.</p>' : ""}`;
     }
     const lv = level(u, "projects");
-    let rows = db.tasks.filter((t) => inScope(u, t.project_id)).filter(byProjectFilter).filter((t) => matchSearch(t, ["title"]));
+    let rows = db.tasks.filter((t) => t.assignee_id === u.id || t.created_by === u.id || inScope(u, t.project_id)).filter(byProjectFilter) // v40: your own tasks always show.filter((t) => matchSearch(t, ["title"]));
     if (!state.showAll && !(lv === "admin" || lv === "view")) rows = rows.filter((t) => t.assignee_id === u.id);
     rows.sort((a, b) => (a.status === "Done") - (b.status === "Done") || String(a.due_date).localeCompare(String(b.due_date)));
     const toggle = !(lv === "admin" || lv === "view") ? `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show the whole team</label>` : "";
@@ -2758,7 +2761,7 @@
       <label class="field"><span>Notes / problems</span><textarea id="dd-note" rows="2"></textarea></label>
       <label class="field"><span>Screenshots or photos (optional)</span><input type="file" accept="image/*" multiple id="dd-ph"><div class="gallery" id="dd-prev"></div></label>
       <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="dd-tg" ${tgPref(u) ? "checked" : ""}> Send a copy to my Telegram (to forward to the group)</label>` : ""}<button class="btn primary" id="dd-go">Send report</button></div>`;
-    const ownOpts = projectOptions(u).length ? projectOptions(u) : db.projects.filter((p) => !p.archived_on).map((p) => [p.id, p.code + " " + p.name]);
+    const ownOpts = taskProjectOptions(u);
     const ownRow = () => `<div class="entry dd-ownrow"><div><select class="dd-op" aria-label="Project"><option value="">Project…</option>${ownOpts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("")}<option value="${OTHER_PROJECT}">Other project (type the name)</option></select><input class="dd-pn" placeholder="Project name" aria-label="Project name" hidden><input class="dd-ot" list="task-presets-design" placeholder="Task, e.g. Furniture drawing (4th floor)" aria-label="Task"></div>
         <label><span>Hours</span><input type="number" min="0" max="16" step="0.5" class="dd-oh2"></label><label><span>Progress %</span><input type="number" min="0" max="100" step="5" class="dd-op2" value="0"></label></div>`;
     openModal("My daily work · " + fmtDate(today()), body, (m) => {
