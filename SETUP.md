@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 36
+- **Demo: Telegram preview.** In the demo (sample data in the browser) nothing can reach the real GID bot. Now everyone in the demo sees the "Send a copy to my Telegram" option, and after Send a **Telegram preview** opens with the exact message and photos the bot sends in the real system, plus **Copy text**. Staff accounts work as before (real message to their own Telegram).
+
 ## Version 35
 - **Unit rates on requests:** a site engineer can leave the unit price blank when he does not know it ("No rate yet" shows on the request). Whoever reviews the request at its current step (the project's PM, QS, the MD or Procurement) presses **Unit rates** on the request and types or changes the rate of each item to order. The total is worked out again and the change is written in the History (old rate → new rate, who, when). If the new total reaches USD 500 and the route had no MD step, the MD step is added before Procurement automatically. No database change.
 

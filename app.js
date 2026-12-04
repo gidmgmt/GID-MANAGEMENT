@@ -497,10 +497,23 @@
   // v34: send a site report (text in the client-group layout + its photos) to the reporter's own Telegram chat with the
   // GID bot, so he can forward it to the client group instead of writing it twice. Only to the person who sent it.
   const hasTg = (u) => !!u && !!String(u.telegram_chat_id || "").trim();
+  // demo (local mode): nothing can reach the real bot, so everyone gets the option and sees a preview of the Telegram message
+  const canTg = (u) => hasTg(u) || (!!u && Store.mode !== "supabase");
   const tgPrefKey = (u) => "gid-report-tg-" + u.id;
   const tgPref = (u) => { try { return localStorage.getItem(tgPrefKey(u)) !== "0"; } catch (e) { return true; } };
+  // demo: show the exact message the GID bot would send (same text builder as the server)
+  async function tgPreview(id) {
+    const r = byId("daily_reports", id); if (!r) return;
+    let text = "";
+    try { const m = await import("./supabase/functions/gid-files/report_text.js?v=" + (window.GID_VERSION || "")); text = m.reportText(r, byId("projects", r.project_id) || {}, byId("staff", r.author_id) || {}); }
+    catch (e) { toast("In the real system the report and its photos are sent to your Telegram."); return; }
+    const photos = (r.photos || []).filter((x) => /^(data:|https?:|blob:)/.test(String(x)));
+    openModal("Telegram preview", `<p class="muted small">Demo: in the real system the GID bot sends this message and the photos to your own Telegram. You forward both to the client group.</p>
+      <div class="tg-prev"><div class="tg-bubble">${esc(text)}</div>${photos.length ? `<div class="tg-album">${photos.slice(0, 10).map((x, i) => `<img src="${esc(x)}" alt="Photo ${i + 1}">`).join("")}</div>` : ""}</div>
+      <div class="form-actions">${btn("Copy text", async () => { try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (e) { toast("Could not copy", true); } })}${btn("Close", modalBack, "primary")}</div>`);
+  }
   async function reportToTelegram(id, quiet) {
-    if (Store.mode !== "supabase" || !sessionToken()) { if (!quiet) toast("In the real system the report and its photos are sent to your Telegram."); return; }
+    if (Store.mode !== "supabase" || !sessionToken()) { if (!quiet) tgPreview(id); return; }
     try {
       const j = await filesCall("/report-telegram", { headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
       if (!quiet) toast("Report sent to your Telegram" + (j.photos ? " with " + j.photos + " photo" + (j.photos === 1 ? "" : "s") : "") + ". Forward it to the client group.");
@@ -2590,7 +2603,7 @@
           <div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>
           <small>Add as many photos as you need, then write a short caption under each one. Captions go into the PDF report.</small></div>
         ${offlineNow() ? '<div class="offline"><span class="sigdot"></span><span><b>No internet on site</b>You can still fill in and save this report. It will send by itself when the signal comes back. The time and place are recorded now.</span></div>' : ""}
-        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${hasTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="sd-tg" ${f.tg ? "checked" : ""}> ${editRec ? "Send the updated report to my Telegram" : "Send a copy to my Telegram (to forward to the client group)"}</label>` : ""}${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
+        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="sd-tg" ${f.tg ? "checked" : ""}> ${editRec ? "Send the updated report to my Telegram" : "Send a copy to my Telegram (to forward to the client group)"}</label>` : ""}${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
     };
     const paint = () => {
       const m = $("#modal .modal-body"); m.innerHTML = body();
@@ -2649,7 +2662,7 @@
             lat: pos && !pos.error ? pos.lat : null, lng: pos && !pos.error ? pos.lng : null, loc_acc: pos && !pos.error ? pos.acc : null, distance_m: lc.distance_m, loc_status: lc.loc_status,
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(), late: li.late, late_minutes: li.late_minutes };
           const summ = projLabel(f.project_id) + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
-          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); ob[ob.length - 1].tg = !!(f.tg && hasTg(u)); setOutbox(ob);
+          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); ob[ob.length - 1].tg = !!(f.tg && canTg(u)); setOutbox(ob);
             try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
             render(); closeAllModals(); toast("No internet. The report is saved on this phone and will send by itself.", false); };
           if (offlineNow()) { goOffline(); return; }
@@ -2668,7 +2681,7 @@
             (r) => projLabel(f.project_id) + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
           } catch (netE) { if (isNetErr(netE)) { goOffline(photos); return; } throw netE; }
           try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
-          if (f.tg && hasTg(u)) reportToTelegram(rec.id); // v34: a copy to his own Telegram, in the background
+          if (f.tg && canTg(u)) reportToTelegram(rec.id); // v34: a copy to his own Telegram, in the background
           render(); dropModal(); // the sent form is finished: Report sent takes its place
           openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(projLabel(rec.project_id))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
             <p class="quick" style="justify-content:center">${locChip(rec)}${lateChip(rec)}</p>${rec.late ? `<p class="muted small">Morning reports are due before ${LATE_AT}. Your PM and the MD have been told.</p>` : ""}
@@ -2704,7 +2717,7 @@
           catch (netE) { throw new Error(isNetErr(netE) ? "No internet. Your changes are still on the screen: try again when the signal is back." : netE.message); }
           await patch("daily_reports", editRec.id, Object.assign(fields, { photos }), "Edited " + projLabel(editRec.project_id) + " " + s.toLowerCase() + " report " + editRec.report_date + (wasReviewed ? " · edited after review" : ""));
           render(); dropModal(); toast("Report updated.");
-          if (f.tg && hasTg(u)) reportToTelegram(editRec.id);
+          if (f.tg && canTg(u)) reportToTelegram(editRec.id);
         } catch (err) { toast(err.message, true); lock(false); e.target.textContent = "Save changes"; }
       };
     };
@@ -2785,7 +2798,7 @@
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
         + (d.author_id === u.id ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the person who sent it can correct it (not the location)
-        + (d.author_id === u.id && hasTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v34
+        + (d.author_id === u.id && canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v34
       detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],

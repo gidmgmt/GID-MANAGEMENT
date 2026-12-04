@@ -38,8 +38,10 @@ async def main():
             await pg.locator("#sd-tg").scroll_into_view_if_needed(); await pg.wait_for_timeout(300)
             await pg.screenshot(path=os.path.join(SHOTS, "form_tg.png"))
         await pg.click("#sd-go"); await pg.wait_for_timeout(1500)
-        toast = await pg.evaluate("Array.from(document.querySelectorAll('.toast')).map(t => t.innerText).join(' | ')")
-        check("Telegram" in toast, "after Send: Telegram copy started (demo explains it) (%s)" % toast[:90])
+        prev = await pg.evaluate("Array.from(document.querySelectorAll('.tg-bubble')).map(t => t.innerText).join(' | ')")
+        check("Subject: Daily Report (End of day)" in prev and "Total:" in prev, "after Send (demo): Telegram preview shows the client-group text (%s)" % prev[:60].replace("\n", " / "))
+        check(await pg.locator(".tg-album img").count() >= 1, "demo preview shows the photos")
+        if SHOTS: await pg.screenshot(path=os.path.join(SHOTS, "preview_tg.png"))
         for _ in range(3):
             if await pg.locator("#modal").count() == 0: break
             await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
@@ -56,7 +58,7 @@ async def main():
         # someone without Telegram linked: no option
         await login(pg, "s12", "daily"); await pg.wait_for_timeout(500)
         await pg.locator(".main .btn.primary").first.click(); await pg.wait_for_timeout(900)
-        check(await pg.locator("#sd-tg").count() == 0, "no Telegram linked: option not shown")
+        check(await pg.locator("#sd-tg").count() == 1, "demo: option shown even without Telegram linked (preview only)")
         for e in errs: check(False, "page error: " + e)
         await b.close()
     print("\n%d passed, %d failed" % (passes, len(fails))); sys.exit(1 if fails else 0)

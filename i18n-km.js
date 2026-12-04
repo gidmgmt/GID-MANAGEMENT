@@ -1047,3 +1047,9 @@ Object.assign(window.GID_KM, {
     [/^Unit rates saved · total (\S+)( · MD approval added)?$/, (m) => "បានរក្សាទុកតម្លៃឯកតា · សរុប " + m[1] + (m[2] ? " · បន្ថែមការអនុម័តពី MD" : "")]
   );
 })();
+// v36: demo Telegram preview
+Object.assign(window.GID_KM, {
+  "Telegram preview": "មើលសារ Telegram ជាមុន",
+  "Demo: in the real system the GID bot sends this message and the photos to your own Telegram. You forward both to the client group.": "សាកល្បង៖ ក្នុងប្រព័ន្ធពិត GID bot នឹងផ្ញើសារនេះ និងរូបថតទៅ Telegram របស់អ្នក។ អ្នកបញ្ជូនបន្តទាំងពីរទៅក្រុមអតិថិជន។",
+  "Copy text": "ចម្លងអត្ថបទ", "Could not copy": "មិនអាចចម្លងបានទេ"
+});
