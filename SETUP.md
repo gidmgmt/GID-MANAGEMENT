@@ -266,6 +266,13 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 33
+- **Copied site report kept yesterday's text (fixed):** on 4 Dec a morning report made with "Copy last report" was saved with yesterday's plan. Two causes: the send failed half-way on a weak site signal and the report was kept on the phone exactly as it was at the first press, and Send used the typing record instead of what is on the screen. Now Send always takes what is on the screen, the form is locked while sending with "Uploading photo 3 of 8…", each photo is tried 3 times, photos already uploaded are not uploaded again, and a report waiting to send can be opened and changed.
+- **Edit report:** the person who sent a site report can correct it (text, workers, weather, photos and captions). The location, project, date, session and send time cannot change; the database also refuses it. The report shows "Edited 09:15". If the PM had already reviewed it, it goes back to Submitted so the PM sees the new version.
+- **Sign in once:** no more signing in every day after 3 AM. Tick **Remember this device** and the app stays signed in until you sign out, the System Admin signs the device out, or the account is disabled.
+- **Updates load by themselves:** when a new version is published, the app reloads by itself as soon as no window is open, and stays signed in. Database: `supabase/update-v33.sql`.
+- Tell staff: you no longer need to sign in every morning (tick Remember this device once). If a report was sent wrong, open it and press **Edit report**. No Reset demo needed.
+
 ## Version 32
 - **The MD is now also System Admin, with every function and no exceptions** (decided by Jack). He opens every module and every admin setting (permissions, devices, accounts, file storage), and may do every step himself: mark bills and payments Paid, approve any step of a request (not only the MD step), PM-check any variation or claim, approve his own drawings, and check twice in a row.
 - Everyone else keeps the earlier rules: only Finance marks Paid, only the project's PM does the PM check, nobody approves their own drawing.

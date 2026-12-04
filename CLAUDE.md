@@ -60,14 +60,14 @@ Staff ids: s01 MD (also System Admin) · s02 Senior PM · s03–s05 PM · s06 Se
 
 ## Deploying (lead only)
 1. All tests pass; security review done.
-2. Bump the version notes in `SETUP.md` ("Version NN" section, plain words). If the database changes: add `supabase/update-vNN.sql`, run it on Supabase with the connector (`execute_sql`), verify, then regenerate `schema.sql`.
+2. Run `node tools/bump-version.js NN` (so phones load the new files by themselves). Bump the version notes in `SETUP.md` ("Version NN" section, plain words). If the database changes: add `supabase/update-vNN.sql`, run it on Supabase with the connector (`execute_sql`), verify, then regenerate `schema.sql`.
 3. `git fetch` and confirm `origin/main` is what you last pulled, then commit with a clear message and push to `main`.
 4. Wait about 1 minute and check the live site serves the new files.
 5. Tell Jack in plain words: what changed, what to tell staff, whether to press **Reset demo** (only the System Admin, once; it wipes everyone's test data).
 
 ## Business rules (keep them true)
 - Requests: Material/Purchase/Payment → PM → QS → MD (only USD 500+) → Procurement/Finance. Petty cash → PM → MD (500+) → Finance. Leave → line manager → HR. Overtime → line manager. Line manager: site staff → project PM; office teams → department head. A PO cannot exceed the approved amount.
-- Site reports: Morning (late after 09:00), End of day (photos required), Overtime; GPS within 200 m of the site pin; date is always today; offline queue.
+- Site reports: Morning (late after 09:00), End of day (photos required), Overtime; GPS within 200 m of the site pin; date is always today; offline queue. v33: the person who sent a report can edit it (Edit report) but never its location, project, date, session or send time (the database trigger `daily_reports_keep_place` keeps them); a reviewed report goes back to Submitted when edited. Send always reads the values on the screen.
 - Documents: Draft → In review (PDF required) → Approved (Head of Design / Engineering) → Issued (Document Engineer / System Admin); one number per project; newest revision wins.
 - VO: Raised → Priced (QS) → PM checked → MD approves price → Sent to client → Client approved (signed copy) → In claim.
 - Subcontractors: Claimed → QS checked (certified ≤ claimed; retention by contract %, 0% allowed) → PM approved (creates bill) → Paid by Finance. Retention released by bill.
@@ -75,7 +75,8 @@ Staff ids: s01 MD (also System Admin) · s02 Senior PM · s03–s05 PM · s06 Se
 - Devices: only the System Admin and backup admin can sign devices out.
 - Accounts: only the System Admin / backup admin remove disabled or rejected accounts (soft: removed_at, login freed). Forgot password sends a temporary password to the System Admin (email via Resend key in private.settings, and Telegram); the old password works until the temporary one is used.
 - Projects: only Completed projects are archived (archived_on), by the project PM, MD or System Admin; restore any time.
-- Announcements: System Admin, backup admin, MD and HR can send. Sign-in ends every day at 03:00 Phnom Penh time.
+- Announcements: System Admin, backup admin, MD and HR can send.
+- Decided by Jack (v33): **sign in once**. No daily 03:00 sign-out; a session ends only when the person signs out, the System Admin signs the device out, or the account is disabled. New versions load by themselves: every deploy runs `node tools/bump-version.js NN` (index.html `?v=` and version.json); the app reloads when no window is open and keeps the sign-in.
 - Decided by Jack (v23):
   - VO "PM checked": only the PM of that VO's project does it (not the MD; the MD still approves the price at the next step). Nobody does two checks in a row on the same VO.
   - Marking bills, payments, invoices and subcontractor payments as Paid: Finance staff only (Finance group). Not Procurement, Admin or the System Admin.

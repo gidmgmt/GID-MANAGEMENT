@@ -1,4 +1,6 @@
-"""v23 Sign in every day: a sign-in lasts until 03:00 the next morning (Phnom Penh time).
+"""v33 (decided by Jack): sign in once. A sign-in no longer ends at 03:00; it lasts until the person signs out, the device
+is signed out by the System Admin, or the server ends the session. New versions of the app load by themselves without
+signing in again (version.json). Replaces the v23 "sign in every day" checks.
 Passkey mode (local) and account mode (with a small fake of the Supabase library; nothing leaves this machine).
 Run from the repo root:  python3 tests/test_daily_signin.py     (about 1 minute; exit code 1 if anything fails)"""
 import asyncio, os, sys, json, re
@@ -57,35 +59,17 @@ async def main():
         b = await p.chromium.launch()
         errs = []
 
-        # ---- passkey mode ----
+        # ---- passkey mode (demo): a passkey entered yesterday still opens the app today ----
         ctx = await new_context(b, remembered_device=False)
         await ctx.add_init_script(remember_script(YESTERDAY_JS))
         pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
-        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector("#gate", timeout=8000)
-        ok("passkey, yesterday's stamp: passkey screen shown", await pg.locator(".rail").count() == 0 and await pg.locator("#pk").is_visible())
-        ok("passkey, yesterday's stamp: message " + MSG, MSG in await pg.inner_text("#gmsg"))
-        await pg.screenshot(path=os.path.join(SHOTS, "daily-passkey-gate.png"))
-        await ctx.close()
-
-        ctx = await new_context(b, remembered_device=False)  # today's stamp, set once only (so a sign-out is not undone on reload)
-        await ctx.add_init_script("if(!sessionStorage.getItem('t-init')){sessionStorage.setItem('t-init','1');" + remember_script() + "}")
-        pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
-        await login(pg, "s07", "home")
-        ok("passkey, today's stamp: app opens", await pg.locator(".rail").count() == 1)
-        until = await pg.inner_text(".rail-until")
-        ok("menu shows 'Signed in until 03:00 ...' (" + until + ")", re.match(r"^Signed in until 03:00 (today|tomorrow)$", until.strip()))
-        # a form is open when the day ends: warning first, the window stays
-        await pg.locator(".main .btn.primary", has_text="New request").click(); await pg.wait_for_selector("#modal")
-        await pg.locator("#modal .typebtn", has_text="Leave").click(); await pg.wait_for_selector("#mform")
+        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector(".rail", timeout=10000)
+        ok("passkey from yesterday: app opens, no sign-in screen", await pg.locator(".rail").count() == 1)
+        ok("no 'Signed in until' line any more", await pg.locator(".rail-until").count() == 0)
+        # the day changes while the app is open: still signed in
         await pg.evaluate(f"localStorage.setItem('gid-pass-day', {YESTERDAY_JS}); document.dispatchEvent(new Event('visibilitychange'))")
-        await pg.wait_for_timeout(500)
-        ok("day ended with a form open: warning shown, form kept", await pg.locator("#dayend").count() == 1 and await pg.locator("#modal").count() == 1)
-        await pg.screenshot(path=os.path.join(SHOTS, "daily-form-warning.png"))
-        await pg.click("#modal .x"); await pg.wait_for_timeout(300)
-        if await pg.locator("#modal .x").count(): await pg.click("#modal .x")
-        await pg.wait_for_selector("#gate", timeout=30000)
-        ok("after closing the window: passkey screen with the message", MSG in await pg.inner_text("#gmsg"))
-        ok("the remembered passkey is forgotten", await pg.evaluate("localStorage.getItem('gid-pass')") is None)
+        await pg.wait_for_timeout(1500)
+        ok("day changes while open: still signed in", await pg.locator(".rail").count() == 1 and await pg.locator("#gate:not([hidden])").count() == 0)
         await ctx.close()
 
         # ---- account mode ----
@@ -94,49 +78,50 @@ async def main():
             await c.route("**/*", acct_route)
             await c.add_init_script("if(!sessionStorage.getItem('t-init')){sessionStorage.setItem('t-init','1');" + init + "}")
             return c
+        CALLS.clear()
         ctx = await acct_ctx(f"localStorage.setItem('gid-session','T1');localStorage.setItem('gid-session-day',{YESTERDAY_JS});localStorage.setItem('gid-outbox',JSON.stringify([{json.dumps(OUTBOX_ITEM)}]));")
-        pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)));
-        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector("#gin", timeout=10000)
-        ok("account, yesterday's sign-in: sign-in screen with the message", MSG in await pg.inner_text("#gmsg"))
-        ok("account, yesterday's sign-in: token dropped", await pg.evaluate("localStorage.getItem('gid-session')") is None)
-        ok("account, yesterday's sign-in: offline queue kept", len(json.loads(await pg.evaluate("localStorage.getItem('gid-outbox')") or "[]")) == 1)
-        await pg.screenshot(path=os.path.join(SHOTS, "daily-account-gate-phone.png"))
-        await pg.wait_for_timeout(1500)
-        ok("account, yesterday's sign-in: server told to end it", "gid_sign_out" in CALLS)
-        # sign in again: today's stamp saved, the queued report is sent
-        await pg.wait_for_timeout(1500)  # (the queued report must not be sent, and the app not drawn, before signing in)
-        ok("nothing is sent and the app stays closed before signing in", await pg.locator(".rail").count() == 0 and not await pg.evaluate("window.__inserts.length"))
-        await pg.fill("#li", "012345678")
-        await pg.fill("#lp", "good1234"); await pg.click("#gin .gate-go")
-        await pg.wait_for_selector(".rail", timeout=10000)
-        ok("signed in again: today's day stamp saved", await pg.evaluate(f"localStorage.getItem('gid-session-day') === {WORKDAY_JS}"))
-        await pg.wait_for_timeout(3500)
-        sent = await pg.evaluate("window.__inserts.some(x => x[0]==='daily_reports' && x[1].some(r => r.id==='dr-offline-1'))")
-        ok("the queued report is sent after signing in again", sent and len(json.loads(await pg.evaluate("localStorage.getItem('gid-outbox')") or "[]")) == 0)
-        # account menu
-        await pg.click("#who"); await pg.wait_for_selector("#modal")
-        until = await pg.inner_text("#modal .acct-until")
-        ok("My account shows 'Signed in until 03:00 ...' (" + until + ")", re.match(r"^Signed in until 03:00 (today|tomorrow)$", until.strip()))
-        await pg.screenshot(path=os.path.join(SHOTS, "daily-account-menu-phone.png"))
-        await pg.click("#modal .x"); await pg.wait_for_timeout(300)
-        # the day ends while the app is open (no form): signed out at once, queue kept
-        await pg.evaluate(f"localStorage.setItem('gid-outbox',JSON.stringify([{json.dumps(OUTBOX_ITEM)}])); localStorage.setItem('gid-session-day', {YESTERDAY_JS}); document.dispatchEvent(new Event('visibilitychange'))")
-        await pg.wait_for_selector("#gin", timeout=10000)
-        ok("account, day over while open: sign-in screen with the message", MSG in await pg.inner_text("#gmsg"))
-        ok("account, day over while open: offline queue still there", len(json.loads(await pg.evaluate("localStorage.getItem('gid-outbox')") or "[]")) == 1)
-        await ctx.close()
-
-        # server expiry time earlier than 03:00 is respected too
-        ctx = await acct_ctx(f"localStorage.setItem('gid-session','T1');localStorage.setItem('gid-session-day',{WORKDAY_JS});localStorage.setItem('gid-session-exp',new Date(Date.now()-60000).toISOString());")
-        pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
-        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector("#gin", timeout=10000)
-        ok("account, server expiry passed: sign-in screen", MSG in await pg.inner_text("#gmsg"))
-        await ctx.close()
-        # a valid session today opens the app
-        ctx = await acct_ctx(f"localStorage.setItem('gid-session','T1');localStorage.setItem('gid-session-day',{WORKDAY_JS});")
         pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
         await pg.goto("http://localhost/index.html"); await pg.wait_for_selector(".rail", timeout=10000)
-        ok("account, today's sign-in: app opens", True)
+        ok("account signed in yesterday: app opens without signing in", await pg.locator(".rail").count() == 1)
+        ok("account: the sign-in is kept", await pg.evaluate("localStorage.getItem('gid-session')") == "T1")
+        ok("account: not signed out on the server", "gid_sign_out" not in CALLS)
+        await pg.wait_for_timeout(3500)
+        sent = await pg.evaluate("window.__inserts.some(x => x[0]==='daily_reports' && x[1].some(r => r.id==='dr-offline-1'))")
+        ok("account: a report waiting on the phone is sent", sent)
+        await pg.click("#who"); await pg.wait_for_selector("#modal")
+        ok("My account: no 'Signed in until' line", await pg.locator("#modal .acct-until").count() == 0)
+        await ctx.close()
+
+        # the server can still end a session (device signed out, account disabled): sign-in screen
+        STATE["session"] = {"ok": False, "error": "no_session"}
+        ctx = await acct_ctx("localStorage.setItem('gid-session','T1');")
+        pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector("#gin", timeout=10000)
+        ok("session ended by the System Admin: sign-in screen", await pg.locator("#gin").is_visible())
+        await ctx.close()
+        STATE["session"] = {"ok": True, "staff_id": "s07", "name": "Se Sothavan", "account_id": "a1", "login": "012345678", "must_change_password": False}
+
+        # ---- updates load by themselves, without signing in again ----
+        VER = {"v": "33"}
+        async def ver_route(r):
+            if "/version.json" in r.request.url: return await r.fulfill(body=json.dumps(VER), content_type="application/json")
+            return await acct_route(r)
+        ctx = await b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, timezone_id="Asia/Phnom_Penh")
+        await ctx.route("**/*", ver_route)
+        await ctx.add_init_script("if(!sessionStorage.getItem('t-init')){sessionStorage.setItem('t-init','1');localStorage.setItem('gid-session','T1');}")
+        pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
+        await pg.goto("http://localhost/index.html"); await pg.wait_for_selector(".rail", timeout=10000)
+        # a window is open: the update waits
+        await pg.locator(".main .btn.primary", has_text="New request").first.click(); await pg.wait_for_selector("#modal")
+        VER["v"] = "34"
+        await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(1500)
+        ok("update waits while a window is open", "v=34" not in pg.url and await pg.locator("#modal").count() == 1)
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
+        if await pg.locator("#modal").count(): await pg.keyboard.press("Escape")
+        await pg.wait_for_url("**v=34**", timeout=25000)
+        await pg.wait_for_selector(".rail", timeout=10000)
+        ok("after the window closes: the new version loads", "v=34" in pg.url)
+        ok("still signed in after the update (no sign-in screen)", await pg.locator(".rail").count() == 1 and await pg.evaluate("localStorage.getItem('gid-session')") == "T1")
         await ctx.close()
         ok("no page errors", not errs)
         await b.close()

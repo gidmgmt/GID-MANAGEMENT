@@ -534,7 +534,19 @@
     let odQ = 0;
     new MutationObserver(() => { if (!odQ) odQ = setTimeout(() => { odQ = 0; resolveRefsIn(document.body).catch(() => {}); }, 30); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "href", "style"] });
   }
-  async function storeFiles(list, prefix) { const out = []; for (let i = 0; i < (list || []).length; i++) out.push(await storeFile(list[i], prefix + "-" + (i + 1) + ".jpg")); return out; }
+  async function storeFiles(list, prefix, onStep) {
+    // v33: each photo is tried up to 3 times (weak site signal). If it still fails, the error carries the photos already
+    // uploaded (err.partial), so a report kept on the phone does not upload them a second time.
+    const out = (list || []).slice();
+    for (let i = 0; i < out.length; i++) {
+      if (onStep) onStep(i + 1, out.length);
+      for (let tryNo = 1; ; tryNo++) {
+        try { out[i] = await storeFile(out[i], prefix + "-" + (i + 1) + ".jpg"); break; }
+        catch (e) { if (tryNo >= 3 || !isNetErr(e)) { e.partial = out.slice(); throw e; } await new Promise((r) => setTimeout(r, 1500 * tryNo)); }
+      }
+    }
+    return out;
+  }
   // ---------- OUTBOX: site reports made with no internet ----------
   // The report (with its photos) is kept on the phone and sent by itself when the signal comes back.
   // The time and GPS place are those of the moment the report was made, so it is not counted late because it uploaded late.
@@ -2477,16 +2489,23 @@
   }
   const lateChip = (r) => r && r.late ? `<span class="tag bad">${svgI("clock")}Late ${esc(timeOf(r.submitted_at))}${r.late_minutes ? " · " + r.late_minutes + " min" : ""}</span>` : "";
   const sentChip = (r) => r && r.submitted_at ? `<span class="tag">${svgI("clock")}Sent ${esc(timeOf(r.submitted_at))}</span>` : "";
-  function newSiteDaily(u, preset) {
-    const projects = projectOptions(u);
+  // v33: editRec = a report already sent (or waiting to send) by this person: everything can be changed except the
+  // location, project, date, session and the time it was sent (the database keeps those too).
+  function newSiteDaily(u, preset, editRec) {
+    const projects = editRec ? [[editRec.project_id, projLabel(editRec.project_id)]] : projectOptions(u);
     if (!projects.length) { toast("You are not assigned to a project yet. Ask your PM.", true); return; }
+    if (editRec) preset = { project_id: editRec.project_id, session: editRec.session || "End of day", weather: editRec.weather || "Sunny", manpower: editRec.manpower != null ? String(editRec.manpower) : "",
+      work_done: editRec.work_done || "", issues: editRec.issues || "", plan: editRec.plan || "", safety_note: editRec.safety_note || "", ot_start: editRec.ot_start || "17:30", ot_end: editRec.ot_end || "",
+      trades: (editRec.trades || []).length ? editRec.trades.map((t) => ({ trade: t.trade, workers: String(t.workers) })) : [{ trade: "GID site staff", workers: "" }],
+      photos: reportPhotos(editRec).slice(), captions: (editRec.captions || []).slice(), times: [], loc_note: editRec.loc_note || "" };
     const f = Object.assign({ project_id: state.project || projects[0][0], report_date: today(), session: defaultSession(), weather: "Sunny", manpower: "", work_done: "", issues: "", plan: "", safety_note: "",
       ot_start: "17:30", ot_end: "", trades: [{ trade: "GID site staff", workers: "" }], photos: [], captions: [], times: [], loc_note: "" }, preset || {});
-    f.report_date = today(); // a site report is always for today: the date cannot be changed
-    let pos = null, locBusy = true;
+    f.report_date = editRec ? editRec.report_date : today(); // a site report is always for today: the date cannot be changed
+    let pos = null, locBusy = !editRec;
     const findPos = async () => { locBusy = true; repaintLoc(); pos = await getPosition(); locBusy = false; repaintLoc(); };
     const locNow = () => locCheck(pos, byId("projects", f.project_id));
     const locBanner = () => {
+      if (editRec) return `<div class="locbar ${editRec.loc_status === "On site" ? "ok" : "muted"}">${svgI("map")}<span><b>Location when sent: ${esc(editRec.loc_status || "not recorded")}${editRec.distance_m != null && editRec.distance_m !== "" ? " · " + fmtDist(editRec.distance_m) : ""}</b><small>Sent ${esc(timeOf(editRec.submitted_at || editRec.created_at))}. The location, project, date and session cannot be changed.</small></span></div>`;
       if (locBusy) return `<div class="locbar wait">${svgI("map")}<span><b>Checking your location…</b><small>Allow location when the phone asks. Reports must be sent within ${SITE_RADIUS} m of the site.</small></span></div>`;
       const c = locNow();
       if (c.loc_status === "On site") return `<div class="locbar ok">${svgI("map")}<span><b>On site · ${fmtDist(c.distance_m)} from the site pin</b><small>Location accurate to about ${pos.acc} m</small></span></div>`;
@@ -2502,8 +2521,8 @@
     const body = () => {
       const s = sess(), tradeTotal = sum(f.trades, (t) => Number(t.workers) || 0);
       const workLabel = s === "Morning" ? "Workers arrived" : s === "Overtime" ? "Workers on overtime" : "Workers on site";
-      return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.map((x) => `<button type="button" class="${x === s ? "on" : ""}" data-sess="${x}"><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : "after overtime"}</small></button>`).join("")}</div>
-        <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id">${projects.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : "after overtime"}</small></button>`).join("")}</div>
+        <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${projects.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
           <label class="field"><span>Date</span><input type="date" value="${val("report_date")}" readonly title="Site reports are always for today"><small>Today. The send time is recorded by the system.</small></label></div>
         <div id="sd-loc">${locBanner()}</div>
         ${s === "Overtime" ? `<div class="row2"><label class="field"><span>Overtime start *</span><input type="time" data-f="ot_start" value="${val("ot_start")}"></label><label class="field"><span>Overtime end *</span><input type="time" data-f="ot_end" value="${val("ot_end")}"></label></div>` : ""}
@@ -2521,7 +2540,7 @@
           <div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>
           <small>Add as many photos as you need, then write a short caption under each one. Captions go into the PDF report.</small></div>
         ${offlineNow() ? '<div class="offline"><span class="sigdot"></span><span><b>No internet on site</b>You can still fill in and save this report. It will send by itself when the signal comes back. The time and place are recorded now.</span></div>' : ""}
-        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn" id="sd-copy">Copy last report</button><button type="button" class="btn primary" id="sd-go">${offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
+        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
     };
     const paint = () => {
       const m = $("#modal .modal-body"); m.innerHTML = body();
@@ -2535,7 +2554,7 @@
       m.querySelectorAll("[data-cap]").forEach((el) => el.addEventListener("input", () => { f.captions[el.dataset.cap] = el.value; }));
       m.querySelectorAll("[data-prm]").forEach((b) => b.onclick = () => { const i = Number(b.dataset.prm); f.photos.splice(i, 1); f.captions.splice(i, 1); f.times.splice(i, 1); paint(); });
       $("#sd-ph", m).onchange = async (e) => { for (const file of e.target.files) { try { f.photos.push(await compressImage(file)); f.captions.push(""); f.times.push(nowHM()); } catch (x) { toast("Could not read a photo", true); } } paint(); };
-      $("#sd-copy", m).onclick = () => {
+      if ($("#sd-copy", m)) $("#sd-copy", m).onclick = () => {
         const last = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === f.project_id).sort((a, b) => String(b.submitted_at || b.report_date).localeCompare(String(a.submitted_at || a.report_date)));
         const exact = last.find((d) => (d.session || "End of day") === f.session), same = exact || last[0];
         if (!same) { toast("No earlier report on this project to copy.", true); return; }
@@ -2545,7 +2564,17 @@
         if (exact) { f.plan = exact.plan || ""; f.safety_note = exact.safety_note || ""; f.work_done = f.session === "Morning" ? "" : (exact.work_done || ""); }
         paint(); toast("Copied from " + fmtDate(same.report_date) + ". Check and change what is different today.");
       };
+      // v33: take every value from the screen at the moment Send is pressed (never only from typing events), so what
+      // the person sees is exactly what is sent, even after Copy last report or with a phone keyboard that does not report each change.
+      const readScreen = () => {
+        m.querySelectorAll("[data-f]").forEach((el) => { if (!el.readOnly && !el.disabled) f[el.dataset.f] = el.value; });
+        m.querySelectorAll("[data-cap]").forEach((el) => { f.captions[el.dataset.cap] = el.value; });
+        m.querySelectorAll("[data-t]").forEach((el) => { if (f.trades[el.dataset.t]) f.trades[el.dataset.t][el.dataset.tk] = el.value; });
+      };
+      const lock = (on) => m.querySelectorAll("input, textarea, select, button").forEach((el) => { if (on) { el.dataset.wasDis = el.disabled ? "1" : ""; el.disabled = true; } else el.disabled = el.dataset.wasDis === "1"; });
       $("#sd-go", m).onclick = async (e) => {
+        readScreen();
+        if (editRec) return saveEdit(e);
         const s = sess(), trades = f.trades.filter((t) => t.trade && Number(t.workers) > 0).map((t) => ({ trade: t.trade, workers: Number(t.workers) }));
         const workers = f.manpower !== "" ? Number(f.manpower) : sum(trades, (t) => t.workers);
         const need = (ok, msg) => { if (!ok) throw new Error(msg); };
@@ -2555,11 +2584,12 @@
           if (s === "Morning") need(f.plan.trim(), "Write the plan for today.");
           else { need(f.work_done.trim(), "Write the work done."); need(f.photos.length, "Add at least one photo."); }
           if (s === "Overtime") { need(f.ot_start && f.ot_end, "Enter the overtime start and end time."); need(f.plan.trim(), "Write the reason for overtime."); }
-          need(!db.daily_reports.some((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === f.project_id && d.report_date === f.report_date && (d.session || "End of day") === s), "You already sent the " + s.toLowerCase() + " report for this project and date.");
+          const dup = db.daily_reports.find((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === f.project_id && d.report_date === f.report_date && (d.session || "End of day") === s);
+          need(!dup, dup && dup._pending ? "Your " + s.toLowerCase() + " report is waiting to send. Open it in Daily report and press Edit report to change it." : "You already sent the " + s.toLowerCase() + " report for this project and date. Open it and press Edit report to change it.");
           need(!locBusy, "Still checking your location. Wait a moment.");
           const lc = locNow();
           if (lc.loc_status === "Away from site" || lc.loc_status === "No location") need(String(f.loc_note || "").trim(), "Give the reason why the report is not sent from site.");
-          e.target.disabled = true; e.target.textContent = "Sending…";
+          lock(true); e.target.textContent = "Sending…";
           const sentAt = nowIso(), li = lateInfo(sentAt, s);
           const caps = f.photos.map((_, i) => (f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));
           const base = { kind: "Site", session: s, project_id: f.project_id, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
@@ -2568,12 +2598,14 @@
             lat: pos && !pos.error ? pos.lat : null, lng: pos && !pos.error ? pos.lng : null, loc_acc: pos && !pos.error ? pos.acc : null, distance_m: lc.distance_m, loc_status: lc.loc_status,
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(), late: li.late, late_minutes: li.late_minutes };
           const summ = projLabel(f.project_id) + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
-          const goOffline = () => { const r = queueOffline("daily_reports", base, f.photos.slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); setOutbox(ob);
+          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); setOutbox(ob);
             try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
             render(); closeAllModals(); toast("No internet. The report is saved on this phone and will send by itself.", false); };
           if (offlineNow()) { goOffline(); return; }
           let photos;
-          try { photos = await storeFiles(f.photos, "site"); } catch (netE) { if (isNetErr(netE)) { goOffline(); return; } throw netE; }
+          try { photos = await storeFiles(f.photos, "site", (i, n) => { e.target.textContent = "Uploading photo " + i + " of " + n + "…"; }); }
+          catch (netE) { if (isNetErr(netE)) { goOffline(netE.partial); return; } throw netE; }
+          e.target.textContent = "Sending…";
           let rec;
           try { rec = await save("daily_reports", { kind: "Site", session: s, project_id: f.project_id, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
             work_done: f.work_done.trim(), issues: s === "End of day" ? f.issues.trim() : "", plan: f.plan.trim(), safety_note: f.safety_note.trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "",
@@ -2583,18 +2615,48 @@
             // With the shared database the server sets the send time and the late flag, so a wrong phone clock cannot change them
             late: Store.mode === "supabase" ? null : li.late, late_minutes: Store.mode === "supabase" ? -1 : li.late_minutes },
             (r) => projLabel(f.project_id) + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
-          } catch (netE) { if (isNetErr(netE)) { goOffline(); return; } throw netE; }
+          } catch (netE) { if (isNetErr(netE)) { goOffline(photos); return; } throw netE; }
           try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
           render(); dropModal(); // the sent form is finished: Report sent takes its place
           openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(projLabel(rec.project_id))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
             <p class="quick" style="justify-content:center">${locChip(rec)}${lateChip(rec)}</p>${rec.late ? `<p class="muted small">Morning reports are due before ${LATE_AT}. Your PM and the MD have been told.</p>` : ""}
             <p class="muted">Download the photo report as a PDF to share with the client or the office.</p>
             <div class="quick" style="justify-content:center">${btn("PDF in English", () => reportPdf(rec, "en"), "primary")}${btn("PDF ជាភាសាខ្មែរ", () => reportPdf(rec, "km"), "primary")}${btn("Close", closeAllModals)}</div></div>`);
-        } catch (err) { toast(err.message, true); e.target.disabled = false; e.target.textContent = "Send " + s.toLowerCase() + " report"; }
+        } catch (err) { toast(err.message, true); lock(false); e.target.textContent = "Send " + s.toLowerCase() + " report"; }
+      };
+      // v33: save the changes to a report already sent (or still waiting to send on this phone)
+      const saveEdit = async (e) => {
+        const s = sess(), trades = f.trades.filter((t) => t.trade && Number(t.workers) > 0).map((t) => ({ trade: t.trade, workers: Number(t.workers) }));
+        const workers = f.manpower !== "" ? Number(f.manpower) : sum(trades, (t) => t.workers);
+        const need = (ok, msg) => { if (!ok) throw new Error(msg); };
+        try {
+          need(workers > 0 || s === "Overtime" && workers >= 0 && trades.length, "Enter the number of workers.");
+          if (s === "Morning") need(String(f.plan).trim(), "Write the plan for today.");
+          else { need(String(f.work_done).trim(), "Write the work done."); need(f.photos.length, "Add at least one photo."); }
+          if (s === "Overtime") { need(f.ot_start && f.ot_end, "Enter the overtime start and end time."); need(String(f.plan).trim(), "Write the reason for overtime."); }
+          lock(true); e.target.textContent = "Saving…";
+          const caps = f.photos.map((_, i) => String(f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));
+          const wasReviewed = editRec.status === "Reviewed";
+          const fields = { weather: f.weather, manpower: workers, trades, work_done: String(f.work_done).trim(), issues: s === "End of day" ? String(f.issues).trim() : "", plan: String(f.plan).trim(),
+            safety_note: String(f.safety_note).trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "", captions: caps, edited_at: nowIso(), edited_by: u.id };
+          if (wasReviewed) Object.assign(fields, { status: "Submitted", reviewed_by: "" }); // the reviewer looks again at the new version
+          if (editRec._pending) {
+            const l = outbox(), it = l.find((x) => x.row && x.row.id === editRec.id);
+            if (it) { Object.assign(it.row, fields); it.photos = f.photos.slice(); setOutbox(l); }
+            Object.assign(editRec, fields, { photos: f.photos.slice() });
+            render(); dropModal(); toast("Changes saved. The report will send by itself when the signal is back.");
+            return;
+          }
+          let photos;
+          try { photos = await storeFiles(f.photos, "site", (i, n) => { e.target.textContent = "Uploading photo " + i + " of " + n + "…"; }); }
+          catch (netE) { throw new Error(isNetErr(netE) ? "No internet. Your changes are still on the screen: try again when the signal is back." : netE.message); }
+          await patch("daily_reports", editRec.id, Object.assign(fields, { photos }), "Edited " + projLabel(editRec.project_id) + " " + s.toLowerCase() + " report " + editRec.report_date + (wasReviewed ? " · edited after review" : ""));
+          render(); dropModal(); toast("Report updated.");
+        } catch (err) { toast(err.message, true); lock(false); e.target.textContent = "Save changes"; }
       };
     };
-    openModal("Site daily report", "", paint);
-    findPos();
+    openModal(editRec ? "Edit site report" : "Site daily report", "", paint);
+    if (!editRec) findPos();
   }
 
   // Designer daily work: hours and progress against their own drawings and tasks
@@ -2668,7 +2730,8 @@
         `<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc(x.label)}</td><td>${esc(projLabel(x.project_id))}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
-      const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"));
+      const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
+        + (d.author_id === u.id ? btn("Edit report", () => newSiteDaily(u, null, d)) : ""); // v33: the person who sent it can correct it (not the location)
       detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],
@@ -2676,7 +2739,7 @@
         ss === "Morning" && d.safety_note ? ["Safety briefing", esc(d.safety_note)] : null, ss === "Morning" && d.work_done ? ["Notes", `<span class="pre">${esc(d.work_done)}</span>`] : null,
         ss === "End of day" ? ["Issues", d.issues ? `<span class="late pre">${esc(d.issues)}</span>` : "None"] : null,
         ss === "End of day" ? ["Plan for tomorrow", `<span class="pre">${esc(d.plan)}</span>`] : null, ss === "Overtime" ? ["Reason", esc(d.plan)] : null,
-        ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "")]], pdfBtns + act_,
+        ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "") + (d.edited_at ? ` <span class="tag">${svgI("clock")}Edited ${esc(rTime(d.edited_at))}</span>` : "") + (d._pending ? ' <span class="tag bad">Waiting to send</span>' : "")]], pdfBtns + act_,
         ph.length ? `<h4>Photos (${ph.length})</h4>${gallery(ph, "", (d.captions && d.captions.length) ? d.captions : ph.map((_, i) => "Photo " + (i + 1)))}` : "");
     }
   }
@@ -5849,13 +5912,37 @@
       return;
     }
   }
-  // ---------- v23: sign in every day ----------
+  // ---------- v33: new versions load by themselves, without signing in again ----------
+  // version.json holds the version on the website. When it differs from this copy, the app reloads itself as soon as no
+  // window with a form is open (a report being written is never lost), with ?v= so the phone fetches the new files.
+  // The sign-in and the reports waiting to send are kept on the phone, so nobody has to sign in again.
+  const MY_VERSION = String(window.GID_VERSION || "");
+  let newVersion = "";
+  async function checkVersion() {
+    if (!MY_VERSION || !navigator.onLine) return;
+    try {
+      const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" }); if (!r.ok) return;
+      const v = String((await r.json()).v || ""); if (v && v !== MY_VERSION) { newVersion = v; applyUpdate(); }
+    } catch (e) { /* try again later */ }
+  }
+  function applyUpdate() {
+    if (!newVersion) return;
+    if ($("#modal") || $("#lightbox")) { setTimeout(applyUpdate, 15000); return; } // wait until the open window is closed
+    const q = new URLSearchParams(location.search);
+    if (q.get("v") === newVersion) return; // already tried this version once: never reload in a loop
+    q.set("v", newVersion);
+    location.replace(location.pathname + "?" + q.toString() + location.hash);
+  }
+  setTimeout(checkVersion, 8000); setInterval(checkVersion, 10 * 60000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkVersion(); });
+  // ---------- v23: sign in every day (v33: no more; kept only for sign-ins that carry an end time) ----------
   // A sign-in (account or demo passkey) lasts until 03:00 the next morning, Phnom Penh time. index.html keeps the day stamp
   // (window.GID_SESSION_END); the server also refuses account sessions after that time. The offline report queue is kept.
   const DAILY_MSG = "Everyone signs in again each day after 3:00 am. Please sign in.";
   const signInEnds = () => { try { return window.GID_SESSION_END ? Number(window.GID_SESSION_END()) || 0 : 0; } catch (e) { return 0; } };
   const dayOver = () => { const e = signInEnds(); return !!e && Date.now() >= e; };
-  function untilTxt() { const e = signInEnds(); if (!e) return ""; return "Signed in until " + timeOf(e) + (dateInPP(e) === dateInPP(Date.now()) ? " today" : " tomorrow"); }
+  // v33: sign in once; the "signed in until" line only shows if a sign-in really ends within a day
+  function untilTxt() { const e = signInEnds(); if (!e || e - Date.now() > 86400000) return ""; return "Signed in until " + timeOf(e) + (dateInPP(e) === dateInPP(Date.now()) ? " today" : " tomorrow"); }
   // A window with a form is open: warn first and give the person time to save (up to 30 minutes), then sign out
   const formOpen = () => { const m = $("#modal"); return !!(m && m.querySelector("form, textarea")); };
   let dayEndWarned = 0;
@@ -5935,7 +6022,7 @@
         // (v23) tell the new user on Telegram (if their Telegram is saved on the staff profile) that the account is ready
         const login = a.login_email || (a.login_phone ? "0" + String(a.login_phone).replace(/^855/, "") : "");
         if (v.staff_id) await insertNotes([noteRow(v.staff_id, state.user, "staff", v.staff_id, { kind: "welcome", title: "Your GID account is ready", title_km: "គណនី GID របស់អ្នករួចរាល់ហើយ",
-          body: (login ? "Sign in with " + login + ". " : "") + "Sign in again every day after 3:00 am.", body_km: (login ? "ចូលប្រើដោយ " + login + "។ " : "") + "សូមចូលប្រើម្តងទៀតជារៀងរាល់ថ្ងៃ បន្ទាប់ពីម៉ោង 3:00 ព្រឹក។" }, nowIso())]);
+          body: (login ? "Sign in with " + login + ". " : "") + "Tick Remember this device and you stay signed in.", body_km: (login ? "ចូលប្រើដោយ " + login + "។ " : "") + "ធីក «ចងចាំឧបករណ៍នេះ» ហើយអ្នកនឹងនៅតែចូលប្រើជានិច្ច។" }, nowIso())]);
         toast("Account approved. " + a.full_name + " can sign in now."); accReload();
       }
     }, "Approve", { extraHtml: `<p class="muted small"><b class="notr">${esc(a.full_name)}</b> · <span class="notr">${esc(accLogin(a))}</span>${a.note ? `<br>${esc(a.note)}` : ""}</p>` });

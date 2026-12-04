@@ -1006,3 +1006,22 @@ window.GID_KM_PATTERNS.push([/^Photos and PDFs go to (Google Drive|OneDrive) \((
 Object.assign(window.GID_KM, {
   "The PDF took too long on this phone. Close other apps and try again.": "PDF ប្រើពេលយូរពេកលើទូរស័ព្ទនេះ។ សូមបិទកម្មវិធីផ្សេងៗ ហើយសាកម្ដងទៀត។"
 });
+
+// v33: edit a sent site report; sending with a weak signal
+Object.assign(window.GID_KM, {
+  "Edit report": "កែរបាយការណ៍", "Edit site report": "កែរបាយការណ៍ការដ្ឋាន", "Save changes": "រក្សាទុកការកែប្រែ", "Saving…": "កំពុងរក្សាទុក…",
+  "Report updated.": "បានកែរបាយការណ៍។", "Waiting to send": "កំពុងរង់ចាំផ្ញើ",
+  "Changes saved. The report will send by itself when the signal is back.": "បានរក្សាទុកការកែប្រែ។ របាយការណ៍នឹងផ្ញើដោយខ្លួនឯង ពេលមានសេវាវិញ។",
+  "No internet. Your changes are still on the screen: try again when the signal is back.": "គ្មានអ៊ីនធឺណិត។ ការកែប្រែរបស់អ្នកនៅលើអេក្រង់នៅឡើយ៖ សូមសាកម្ដងទៀតពេលមានសេវាវិញ។"
+});
+(function () {
+  const t = (x) => (window.I18N && window.I18N.t(x)) || x;
+  window.GID_KM_PATTERNS.push(
+  [/^Uploading photo (\d+) of (\d+)…$/, (m) => "កំពុងផ្ទុករូបថតទី " + m[1] + " ក្នុងចំណោម " + m[2] + "…"],
+  [/^Location when sent: (.+)$/, (m) => "ទីតាំងពេលផ្ញើ៖ " + m[1]],
+  [/^Sent (\d\d:\d\d)\. The location, project, date and session cannot be changed\.$/, (m) => "បានផ្ញើម៉ោង " + m[1] + "។ មិនអាចកែទីតាំង គម្រោង កាលបរិច្ឆេទ និងវេនបានទេ។"],
+  [/^Edited (\d\d:\d\d)$/, (m) => "បានកែម៉ោង " + m[1]],
+  [/^Your (.+) report is waiting to send\. Open it in Daily report and press Edit report to change it\.$/, (m) => "របាយការណ៍" + t(m[1].replace(/^./, (c) => c.toUpperCase())) + " របស់អ្នកកំពុងរង់ចាំផ្ញើ។ បើកវានៅក្នុងរបាយការណ៍ប្រចាំថ្ងៃ ហើយចុច «កែរបាយការណ៍» ដើម្បីកែ។"],
+  [/^You already sent the (.+) report for this project and date\. Open it and press Edit report to change it\.$/, (m) => "អ្នកបានផ្ញើរបាយការណ៍" + t(m[1].replace(/^./, (c) => c.toUpperCase())) + " សម្រាប់គម្រោង និងកាលបរិច្ឆេទនេះរួចហើយ។ បើកវា ហើយចុច «កែរបាយការណ៍» ដើម្បីកែ។"]
+);
+})();
