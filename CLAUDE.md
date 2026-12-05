@@ -76,6 +76,7 @@ Staff ids: s01 MD (also System Admin) · s02 Senior PM · s03–s05 PM · s06 Se
 - IPC: Draft → QS checked → PM verified → MD approved → Invoiced → Paid.
 - Devices: only the System Admin and backup admin can sign devices out.
 - Accounts: only the System Admin / backup admin remove disabled or rejected accounts (soft: removed_at, login freed). Forgot password sends a temporary password to the System Admin (email via Resend key in private.settings, and Telegram); the old password works until the temporary one is used.
+- Project settings (v45, asked by Jack): `projectSettings(p)` edits name, client, city, dates, contract value and the site pin; allowed for the creator (from the activity log), the project PM, MD and System Admin (`canEditProject`); only MD / System Admin change the PM (`canChangePM`); the code never changes.
 - Projects: only Completed projects are archived (archived_on), by the project PM, MD or System Admin; restore any time.
 - Announcements: System Admin, backup admin, MD and HR can send.
 - Decided by Jack (v33): **sign in once**. No daily 03:00 sign-out; a session ends only when the person signs out, the System Admin signs the device out, or the account is disabled. New versions load by themselves: every deploy runs `node tools/bump-version.js NN` (index.html `?v=` and version.json); the app reloads when no window is open and keeps the sign-in.

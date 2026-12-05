@@ -2263,7 +2263,7 @@
     const u = me();
     const canEdit = canManageProject(u, p.id);
     const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "")
-      + (canEdit ? btn("Manage team", () => manageTeam(p), "primary") + btn("Site location", () => editSiteLocation(p)) : btn("Org chart", () => openProjectOrg(p)));
+      + (canEdit ? btn("Manage team", () => manageTeam(p), "primary") + btn("Project settings", () => projectSettings(p)) : btn("Org chart", () => openProjectOrg(p)));
     const li = (m) => `<li>${esc(staffName(m.staff_id))} · <small>${esc(m.role)}</small></li>`;
     const last = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)))[0];
     const teamHtml = `<h4>Progress by scope</h4>${scopeTable(p)}<h4 class="ochead"><span>Project org chart</span>${btn("Full view and PDF", () => openProjectOrg(p))}</h4>${orgChartHtml(projectOrgData(p))}`
@@ -2323,6 +2323,39 @@
       m.querySelector("#site_loc").value = g.lat.toFixed(6) + ", " + g.lng.toFixed(6);
       msg.textContent = "Location found, accurate to about " + g.acc + " m."; msg.className = "help good";
     });
+  }
+  // v45 (asked by Jack): Project settings. The person who created the project, its PM, the MD and the System Admin can
+  // correct the project details and the site location. Only the MD / System Admin change the PM (it moves control of the
+  // project). The project code stays fixed because documents, requests and numbers already use it.
+  const projectCreator = (p) => { const a = db.audit_log.find((x) => x.tbl === "projects" && x.record_id === p.id && x.action === "Created"); return a ? a.actor_id : ""; };
+  const canEditProject = (u, p) => !!(u && p) && (canManageProject(u, p.id) || projectCreator(p) === u.id);
+  const canChangePM = (u) => hasTag(u, "MD") || isSysAdmin(u);
+  function projectSettings(p) {
+    const u = me(); if (!canEditProject(u, p)) return toast("Only the project's creator, its PM, the MD or the System Admin can change the project settings.", true);
+    const pmF = canChangePM(u) ? [{ name: "pm_id", label: "Project Manager", type: "select", options: staffOptions(inGroup("PM")), value: p.pm_id, required: true }] : [];
+    formModal("Project settings · " + p.code, [
+      { name: "name", label: "Name", required: true, value: p.name || "" },
+      { name: "client", label: "Client", value: p.client || "" },
+      { name: "location", label: "City / province", value: p.location || "" }
+    ].concat(pmF, [
+      { name: "start_date", label: "Start", type: "date", value: p.start_date || "" }, { name: "end_date", label: "Finish", type: "date", value: p.end_date || "" },
+      { name: "contract_value", label: "Contract value (USD)", type: "number", value: p.contract_value == null ? "" : p.contract_value }
+    ]), async (v) => {
+      if (!canEditProject(me(), p)) throw new Error("Only the project's creator, its PM, the MD or the System Admin can change the project settings.");
+      const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
+      delete v.site_loc;
+      if (!canChangePM(me())) delete v.pm_id;
+      if (v.end_date && v.start_date && v.end_date < v.start_date) throw new Error("The finish date is before the start date.");
+      v.contract_value = v.contract_value === "" ? null : Number(v.contract_value);
+      const changes = Object.keys(v).filter((k) => String(v[k] == null ? "" : v[k]) !== String(p[k] == null ? "" : p[k]));
+      const moved = hasSitePin(p) ? Math.round(distanceM({ lat: Number(p.lat), lng: Number(p.lng) }, ll)) : null;
+      if (!hasSitePin(p) || moved > 0) changes.push("site location");
+      if (!changes.length) { toast("Nothing changed"); return; }
+      const label = { name: "name", client: "client", location: "city", pm_id: "PM", start_date: "start", end_date: "finish", contract_value: "contract value" };
+      await patch("projects", p.id, Object.assign(v, ll), p.code + " project settings changed: " + changes.map((k) => label[k] || k).join(", "));
+      toast("Project settings saved");
+    }, "Save settings", { extraHtml: (canChangePM(u) ? "" : `<p class="muted small">Project Manager: <b>${esc(staffName(p.pm_id))}</b>. Only the MD or the System Admin can change the PM.</p>`)
+      + `<p class="muted small">Project code: <b>${esc(p.code)}</b>. The code cannot change because documents and requests already use it.</p>` + locationField(p), onReady: (m) => wireLocation(m) });
   }
   function editSiteLocation(p) {
     openModal("Site location · " + p.code, `<form id="lform">${locationField(p)}<div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" type="submit">Save location</button></div></form>`, (m) => {
@@ -4353,7 +4386,7 @@
       body = (canAssignSubs(u, p.id) ? `<div class="sec-h"><span></span>${btn("Assign subcontractor", () => assignSub(u, p), "primary")}</div>` : "") + (list.length ? subTable(list, p.id) : empty("No subcontractors on this project yet.")) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
     else if (cur === "handover") body = handoverBody(u, new Set([p.id]), p.id);
     else body = embedScreen(cur, u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canManageProject(u, p.id) ? btn("Site location", () => editSiteLocation(p)) : "")
+    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
       + schedBtn(u, "projects", p, { type: "Site visit", title: "Site visit · " + p.code, location: p.name });
     return `<h1>Projects</h1><p class="muted">${esc(p.code)} · everything about this job in one place</p>
       <a class="backlink" href="#projects">‹ All projects</a>

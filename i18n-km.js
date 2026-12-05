@@ -1125,3 +1125,13 @@ window.GID_KM_PATTERNS.unshift(
   [/^(\d+) entries · showing the newest (\d+) \(Download CSV has all\)$/, (m) => m[1] + " កំណត់ត្រា · បង្ហាញ " + m[2] + " ថ្មីបំផុត (ទាញយក CSV មានទាំងអស់)"],
   [/^(\d+) signed in · (\d+) phones?$/, (m) => m[1] + " បានចូល · ទូរស័ព្ទ " + m[2]]
 );
+
+// ---------- v45: Project settings ----------
+Object.assign(window.GID_KM, {
+  "Project settings": "ការកំណត់គម្រោង", "Save settings": "រក្សាទុកការកំណត់", "Project settings saved": "បានរក្សាទុកការកំណត់គម្រោង", "Nothing changed": "គ្មានអ្វីផ្លាស់ប្តូរ",
+  "Only the project's creator, its PM, the MD or the System Admin can change the project settings.": "មានតែអ្នកបង្កើតគម្រោង PM របស់គម្រោង MD ឬ System Admin ទេ ដែលអាចប្តូរការកំណត់គម្រោង។",
+  "The finish date is before the start date.": "កាលបរិច្ឆេទបញ្ចប់ មុនកាលបរិច្ឆេទចាប់ផ្តើម។",
+  "Only the MD or the System Admin can change the PM.": "មានតែ MD ឬ System Admin ទេ ដែលអាចប្តូរ PM។",
+  "The code cannot change because documents and requests already use it.": "លេខកូដមិនអាចប្តូរបានទេ ព្រោះឯកសារ និងសំណើបានប្រើវារួចហើយ។"
+});
+window.GID_KM_PATTERNS.unshift([/^Project settings · (.+)$/, (m) => "ការកំណត់គម្រោង · " + m[1]]);

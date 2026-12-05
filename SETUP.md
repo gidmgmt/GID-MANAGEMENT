@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 45
+- **Project settings (asked by Jack):** on the project page, **Project settings** opens a window to correct the project name, client, city, start and finish dates, contract value and the **site location (GPS pin)**. The old "Site location" button is now inside it. Who can use it: the person who created the project, the project's PM, the MD and the System Admin. Only the MD or System Admin can change the PM. The project code stays fixed. Every change is written in the activity log.
+
 ## Version 44
 - **Archived projects are now a tab (asked by Jack):** Projects & Tasks shows **Projects · Tasks · Archived (N)**. The old grey "Archived" button beside the search is gone. The tab shows only when at least one project is archived; Restore works from there as before.
 
