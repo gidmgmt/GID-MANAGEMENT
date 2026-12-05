@@ -2284,6 +2284,14 @@
     return Math.round(2 * R * Math.asin(Math.sqrt(h)));
   }
   const fmtDist = (m) => m == null || m === "" ? "" : Number(m) >= 1000 ? (Number(m) / 1000).toFixed(1) + " km" : Math.round(Number(m)) + " m";
+  // v42 (asked by Jack): a site report cannot be sent without the phone's location. This window explains how to turn it on.
+  function locHelp(onRetry) {
+    openModal("Turn on location", `<div class="lochelp"><p><b>Your location is off, so the report cannot be sent.</b> Turn on location for GID, then press Try again.</p>
+      <h4>iPhone</h4><ol><li>Settings → Privacy &amp; Security → Location Services → turn it on.</li><li>Scroll down to Safari (or Chrome) → choose "While Using the App".</li></ol>
+      <h4>Android</h4><ol><li>Turn Location on (pull down from the top of the screen).</li><li>In Chrome, tap the icon left of the web address → Permissions → Location → Allow.</li></ol>
+      <p class="muted small">Then stand outside or near a window and wait for the green "On site" bar.</p></div>
+      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Close</button><button class="btn primary" data-act="${act(() => { modalBack(); if (onRetry) onRetry(); })}">Try again</button></div>`);
+  }
   // Reads the phone's GPS. Resolves {lat,lng,acc} or {error}
   function getPosition() {
     return new Promise((res) => {
@@ -2618,12 +2626,14 @@
       const c = locNow();
       if (c.loc_status === "On site") return `<div class="locbar ok">${svgI("map")}<span><b>On site · ${fmtDist(c.distance_m)} from the site pin</b><small>Location accurate to about ${pos.acc} m</small></span></div>`;
       if (c.loc_status === "No site pin") return `<div class="locbar muted">${svgI("map")}<span><b>This project has no site pin yet</b><small>The PM sets it in Projects → Site location. Your location is still recorded.</small></span></div>`;
+      if (c.loc_status === "No location") return `<div class="locbar bad">${svgI("map")}<span><b>Location is off: turn it on to send</b><small>${esc((pos && pos.error) || "Location not available.")} Site reports need your location.</small></span><button type="button" class="btn small" id="sd-relock">Try again</button></div>
+        <button type="button" class="btn small" id="sd-lochelp">How to turn on location</button>`;
       const msg = c.loc_status === "Away from site" ? `You are ${fmtDist(c.distance_m)} from the site pin (limit ${SITE_RADIUS} m).` : (pos && pos.error) || "Location not available.";
       return `<div class="locbar bad">${svgI("map")}<span><b>${c.loc_status === "Away from site" ? "Away from site" : "Location not found"}</b><small>${esc(msg)} You can still send, but you must give a reason and the PM will be told.</small></span><button type="button" class="btn small" id="sd-relock">Try again</button></div>
         <label class="field"><span>Reason *</span><input data-f="loc_note" value="${esc(f.loc_note)}" placeholder="Example: writing the report at the office after the site visit"></label>`;
     };
     const repaintLoc = () => { const el = $("#sd-loc"); if (el) { el.innerHTML = locBanner(); wireLoc(); } };
-    const wireLoc = () => { const r = $("#sd-relock"); if (r) r.onclick = findPos; const n = $('#sd-loc [data-f="loc_note"]'); if (n) n.addEventListener("input", () => { f.loc_note = n.value; }); };
+    const wireLoc = () => { const r = $("#sd-relock"); if (r) r.onclick = findPos; const h = $("#sd-lochelp"); if (h) h.onclick = () => locHelp(findPos); const n = $('#sd-loc [data-f="loc_note"]'); if (n) n.addEventListener("input", () => { f.loc_note = n.value; }); };
     const val = (k) => esc(f[k] == null ? "" : f[k]);
     const sess = () => f.session;
     const body = () => {
@@ -2697,7 +2707,8 @@
           need(!dup, dup && dup._pending ? "Your " + s.toLowerCase() + " report is waiting to send. Open it in Daily report and press Edit report to change it." : "You already sent the " + s.toLowerCase() + " report for this project and date. Open it and press Edit report to change it.");
           need(!locBusy, "Still checking your location. Wait a moment.");
           const lc = locNow();
-          if (lc.loc_status === "Away from site" || lc.loc_status === "No location") need(String(f.loc_note || "").trim(), "Give the reason why the report is not sent from site.");
+          if (lc.loc_status === "No location") { locHelp(findPos); return; }
+          if (lc.loc_status === "Away from site") need(String(f.loc_note || "").trim(), "Give the reason why the report is not sent from site.");
           lock(true); e.target.textContent = "Sending…";
           const sentAt = nowIso(), li = lateInfo(sentAt, s);
           const caps = f.photos.map((_, i) => (f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));

@@ -1094,3 +1094,17 @@ window.GID_KM_PATTERNS.unshift(
   [/^Chapter (\d+) · (.+)$/, (m, tr) => "ជំពូក " + m[1] + " · " + (tr(m[2]) || m[2])],
   [/^(Site engineers|Designers|Project managers) \(you\)$/, (m, tr) => (tr(m[1]) || m[1]) + " (អ្នក)"]
 );
+
+// ---------- v42: location required for site reports ----------
+Object.assign(window.GID_KM, {
+  "Turn on location": "បើកទីតាំង", "Location is off: turn it on to send": "ទីតាំងបិទ៖ សូមបើកវាដើម្បីផ្ញើ",
+  "How to turn on location": "របៀបបើកទីតាំង", "Site reports need your location.": "របាយការណ៍ការដ្ឋានត្រូវការទីតាំងរបស់អ្នក។",
+  "Your location is off, so the report cannot be sent.": "ទីតាំងរបស់អ្នកបិទ ដូច្នេះមិនអាចផ្ញើរបាយការណ៍បានទេ។",
+  "Turn on location for GID, then press Try again.": "សូមបើកទីតាំងសម្រាប់ GID រួចចុច ព្យាយាមម្តងទៀត។",
+  "iPhone": "iPhone", "Android": "Android",
+  "Settings → Privacy & Security → Location Services → turn it on.": "ការកំណត់ (Settings) → ឯកជនភាព និងសុវត្ថិភាព (Privacy & Security) → សេវាទីតាំង (Location Services) → បើកវា។",
+  "Scroll down to Safari (or Chrome) → choose \"While Using the App\".": "រំកិលចុះទៅ Safari (ឬ Chrome) → ជ្រើស \"While Using the App\"។",
+  "Turn Location on (pull down from the top of the screen).": "បើកទីតាំង (Location) (អូសចុះពីខាងលើអេក្រង់)។",
+  "In Chrome, tap the icon left of the web address → Permissions → Location → Allow.": "ក្នុង Chrome ចុចរូបតំណាងខាងឆ្វេងអាសយដ្ឋានវេប → Permissions → Location → Allow។",
+  "Then stand outside or near a window and wait for the green \"On site\" bar.": "បន្ទាប់មក ឈរខាងក្រៅ ឬក្បែរបង្អួច ហើយរង់ចាំរបារពណ៌បៃតង \"នៅការដ្ឋាន\"។"
+});
