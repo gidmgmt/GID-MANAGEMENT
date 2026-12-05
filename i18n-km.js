@@ -1108,3 +1108,20 @@ Object.assign(window.GID_KM, {
   "In Chrome, tap the icon left of the web address → Permissions → Location → Allow.": "ក្នុង Chrome ចុចរូបតំណាងខាងឆ្វេងអាសយដ្ឋានវេប → Permissions → Location → Allow។",
   "Then stand outside or near a window and wait for the green \"On site\" bar.": "បន្ទាប់មក ឈរខាងក្រៅ ឬក្បែរបង្អួច ហើយរង់ចាំរបារពណ៌បៃតង \"នៅការដ្ឋាន\"។"
 });
+
+// ---------- v43: Settings tabs ----------
+Object.assign(window.GID_KM, {
+  "Overview": window.GID_KM["Overview"] || "ទិដ្ឋភាពទូទៅ", "Files & data": "ឯកសារ និងទិន្នន័យ", "Activity log": window.GID_KM["Activity log"] || "កំណត់ហេតុសកម្មភាព",
+  "System health": window.GID_KM["System health"] || "សុខភាពប្រព័ន្ធ", "Devices online": "ឧបករណ៍កំពុងប្រើ", "Telegram linked": "បានភ្ជាប់ Telegram",
+  "Last change": "ការផ្លាស់ប្តូរចុងក្រោយ", "All good": "ល្អទាំងអស់", "Database and Telegram working": "មូលដ្ឋានទិន្នន័យ និង Telegram ដំណើរការ",
+  "staff with alerts": "បុគ្គលិកទទួលការជូនដំណឹង", "None yet": "មិនទាន់មាន", "Loading…": window.GID_KM["Loading…"] || "កំពុងផ្ទុក…",
+  "Download CSV": "ទាញយក CSV", "Search name or details": "ស្វែងរកឈ្មោះ ឬព័ត៌មានលម្អិត", "All actions": "សកម្មភាពទាំងអស់",
+  "Last 7 days": window.GID_KM["Last 7 days"] || "៧ ថ្ងៃចុងក្រោយ", "Last 30 days": window.GID_KM["Last 30 days"] || "៣០ ថ្ងៃចុងក្រោយ", "All": window.GID_KM["All"] || "ទាំងអស់",
+  "Database": "មូលដ្ឋានទិន្នន័យ", "Telegram bot": window.GID_KM["Telegram bot"] || "Telegram bot"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\d+) problems?$/, (m) => m[1] + " បញ្ហា"],
+  [/^(\d+) entr(?:y|ies)$/, (m) => m[1] + " កំណត់ត្រា"],
+  [/^(\d+) entries · showing the newest (\d+) \(Download CSV has all\)$/, (m) => m[1] + " កំណត់ត្រា · បង្ហាញ " + m[2] + " ថ្មីបំផុត (ទាញយក CSV មានទាំងអស់)"],
+  [/^(\d+) signed in · (\d+) phones?$/, (m) => m[1] + " បានចូល · ទូរស័ព្ទ " + m[2]]
+);

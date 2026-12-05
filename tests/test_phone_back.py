@@ -92,7 +92,7 @@ async def main():
             # permissions on the phone (English only, once per size)
             ctx = await new_context(b, phone=True, viewport={"width": w, "height": h}, has_touch=True, is_mobile=True)
             pg = await ctx.new_page()
-            await login(pg, "s33", "admin")
+            await login(pg, "s33", "admin/perm")
             sc = pg.locator(".card .scroll").filter(has=pg.locator("table.perm")).first
             target = pg.locator("table.perm tbody tr").nth(2).locator("select").last
             await target.scroll_into_view_if_needed()

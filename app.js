@@ -5910,22 +5910,69 @@
       await putSetting("pm_scope", { mode: el.value }, el.value === "all" ? "PMs see all projects" : "PMs see only their own projects"); toast("Saved"); render(); })));
     return `<section class="card projset"><h2>Projects</h2>${pmHtml}</section>`;
   }
+  // v43 (approved by Jack): Settings for the System Admin / MD / backup admin = summary tiles + tabs
+  // (Overview · Announcements · Permissions · Devices · Activity log · Files & data). Other roles keep their short page.
+  function dataCard() {
+    return `<section class="card"><h2>Data</h2><p>${Store.mode === "supabase" ? "Connected to Supabase. Every change is saved in the online database and everyone using this link sees it." : "Browser demo: data is saved only in this browser on this device. Connect Supabase (see SETUP.md) to share data between people."}</p>
+      <div class="quick">${Store.mode === "local" ? btn("Reset demo data", resetDemo, "danger") : ""}
+      ${btn("Download all data (JSON)", () => { const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "gid-data-" + today() + ".json"; a.click(); })}</div></section>`;
+  }
+  const AL_DAYS = { 7: "Last 7 days", 30: "Last 30 days", 0: "All" };
+  function auditRows() {
+    const days = state.alDays == null ? 7 : state.alDays, act_ = state.alAct || "";
+    const from = days ? Date.now() - days * 864e5 : 0;
+    return db.audit_log.filter((a) => (!act_ || a.action === act_) && (!from || new Date(a.at).getTime() >= from))
+      .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+  function auditCard() {
+    const actions = [...new Set(db.audit_log.map((a) => a.action).filter(Boolean))].sort();
+    const rows = auditRows(), shown = rows.slice(0, 300);
+    const when = (a) => fmtDate(a.at) + ` <small>${timeOf(a.at)}</small>`;
+    AFTER.push(() => {
+      const q = $("#al-q"), list = document.querySelectorAll(".audit tbody tr");
+      const run = () => { const t = String(q.value || "").toLowerCase(); state.alQ = q.value; list.forEach((tr) => { tr.style.display = !t || tr.textContent.toLowerCase().includes(t) ? "" : "none"; }); };
+      if (q) { q.addEventListener("input", run); if (q.value) run(); }
+      const sa = $("#al-act"); if (sa) sa.onchange = () => { state.alAct = sa.value; render(); };
+      const sd = $("#al-days"); if (sd) sd.onchange = () => { state.alDays = Number(sd.value); render(); };
+    });
+    const csv = () => {
+      const t = String(state.alQ || "").toLowerCase();
+      const out = rows.filter((a) => !t || [staffName(a.actor_id), a.action, a.summary].join(" ").toLowerCase().includes(t));
+      const cell = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      const text = "﻿" + [["Date", "Time", "Who", "Action", "Details"].map(cell).join(",")].concat(out.map((a) => [dateInPP(a.at), timeOf(a.at), staffName(a.actor_id), a.action, a.summary].map(cell).join(","))).join("\r\n");
+      const el = document.createElement("a"); el.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })); el.download = "gid-activity-log-" + today() + ".csv"; el.click();
+    };
+    return `<section class="card audit"><div class="card-head"><h2>Activity log</h2><div class="quick">${btn("Download CSV", csv, "small")}</div></div>
+      <div class="al-filter"><input id="al-q" type="search" placeholder="Search name or details" value="${esc(state.alQ || "")}">
+        <select id="al-act" aria-label="Action"><option value="">All actions</option>${actions.map((x) => `<option ${x === state.alAct ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+        <select id="al-days" aria-label="Period">${Object.keys(AL_DAYS).sort((x, y) => (+x || 999) - (+y || 999)).map((k) => `<option value="${k}" ${+k === (state.alDays == null ? 7 : state.alDays) ? "selected" : ""}>${AL_DAYS[k]}</option>`).join("")}</select></div>
+      <p class="muted small">${rows.length} ${rows.length === 1 ? "entry" : "entries"}${rows.length > shown.length ? " · showing the newest " + shown.length + " (Download CSV has all)" : ""}</p>
+      <div class="tscroll">${table([{ label: "When", get: when }, { label: "Who", get: (a) => esc(staffName(a.actor_id)) }, { label: "Action", get: (a) => esc(a.action) }, { label: "Details", get: (a) => esc(a.summary) }], shown)}</div></section>`;
+  }
+  function settingsTiles(go) {
+    const db_ = Store.mode === "supabase", all = staffNow(), linked = all.filter((s) => String(s.telegram_chat_id || "").trim()).length;
+    const probs = [!db_ ? "Database" : "", db_ && tgStatus.checked && !tgStatus.ready ? "Telegram bot" : "", !linked ? "Telegram" : ""].filter(Boolean);
+    if (!DEV.loaded && !DEV.tried && !DEV.missing) AFTER.push(() => { DEV.tried = true; devLoad().then(() => { if (state.route === "admin") render(); }, () => { /* offline */ }); });
+    const actv = DEV.list.filter((d) => d.status === "active"), online = actv.filter((d) => minsAgo(d.last_seen) <= ONLINE_MIN).length, phones = actv.filter((d) => d.kind !== "Computer").length;
+    const last = db.audit_log.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+    const tile = (k, t, big, sub, bad) => `<button class="st-tile" data-act="${act(() => go(k))}"><small>${t}</small><b class="${bad ? "st-bad" : ""}">${big}</b><span>${sub}</span></button>`;
+    return `<div class="st-tiles">
+      ${tile("overview", "System health", probs.length ? probs.length + (probs.length === 1 ? " problem" : " problems") : "All good", probs.length ? esc(probs.join(" · ")) : "Database and Telegram working", probs.length)}
+      ${tile("devices", "Devices online", DEV.loaded ? String(online) : "…", DEV.loaded ? `${actv.length} signed in · ${phones} ${phones === 1 ? "phone" : "phones"}` : "Loading…")}
+      ${tile("overview", "Telegram linked", `${linked} of ${all.length}`, "staff with alerts", !linked)}
+      ${tile("log", "Last change", last ? fmtDate(last.at) + " " + timeOf(last.at) : "None yet", last ? esc(staffName(last.actor_id) + " · " + last.action) : "")}
+    </div>`;
+  }
   SCREENS.admin = (u) => {
-    const audit = db.audit_log.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 60);
     const sys = isAdminPage(u);
     if (!sys) return `<h1>Settings</h1><p class="muted">${canAnnounce(u) ? "Send announcements to staff." : "Project settings."}</p>${canAnnounce(u) ? annCard(u) : ""}${projectSettingsCard(u)}`; // HR: announcements; QS: project settings
+    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]]);
+    const go = (k) => { state.tab.settings = k; render(); };
+    const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
+    const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + permEditor(u)
+      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : fileStorageCard(u) + dataCard();
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
-      ${canAnnounce(u) ? annCard(u) : ""}
-      ${isAdminPage(u) ? healthCard() : ""}
-      ${isAdminPage(u) ? devicesCard(u) : ""}
-      ${fileStorageCard(u)}
-      ${projectSettingsCard(u)}
-      ${permEditor(u)}
-      ${sys ? `<section class="card"><h2>Data</h2><p>${Store.mode === "supabase" ? "Connected to Supabase. Every change is saved in the online database and everyone using this link sees it." : "Browser demo: data is saved only in this browser on this device. Connect Supabase (see SETUP.md) to share data between people."}</p>
-        <div class="quick">${Store.mode === "local" ? btn("Reset demo data", resetDemo, "danger") : ""}
-        ${btn("Download all data (JSON)", () => { const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "gid-demo-data-" + today() + ".json"; a.click(); })}</div></section>` : ""}
-      <section class="card"><h2>Activity log</h2>${table([{ label: "When", get: (a) => fmtDate(a.at) + ` <small>${new Date(a.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</small>` },
-        { label: "Who", get: (a) => esc(staffName(a.actor_id)) }, { label: "Action", get: (a) => esc(a.action) }, { label: "Details", get: (a) => esc(a.summary) }], audit)}</section>`;
+      ${settingsTiles(go)}<div class="st-tabs">${T.html}</div>${body}`;
   };
 
   // From inside a window or panel: take the place of its Back step, so Back returns to the screen before
@@ -5938,6 +5985,8 @@
     const u = me(); const def = can(u, "dashboard", "view") ? "dashboard" : "home"; let r = (location.hash || "").replace(/^#\/?/, "") || def;
     // a project page: #projects/<id>
     const pm = /^projects\/(.+)$/.exec(r); state.pid = pm ? decodeURIComponent(pm[1]) : ""; if (pm) r = "projects";
+    // a Settings tab: #admin/<tab> (overview, ann, perm, devices, log, files)
+    const st = /^admin\/(\w+)$/.exec(r); if (st) { state.tab.settings = st[1]; r = "admin"; }
     return SCREENS[r] ? r : def;
   }
 

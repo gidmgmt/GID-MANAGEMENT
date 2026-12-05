@@ -46,7 +46,7 @@ async def main():
                     ctx = await new_context(b, phone=True, viewport={"width": w, "height": h}, has_touch=True, is_mobile=True)
                     pg = await ctx.new_page(); cdp = await ctx.new_cdp_session(pg); errs = []
                     pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
-                    await login(pg, user, "admin")
+                    await login(pg, user, "admin/perm")
                     if mode == "km-dark":
                         await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))"); await pg.reload(); await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(400)
                     x, ymid = w // 2, int(h * .7)

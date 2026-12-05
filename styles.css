@@ -1862,3 +1862,20 @@ html[data-theme="dark"] .tg-prev { background:#1c2a22; }
   .hv-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .hv-meta b { font-size: 13px; }
 }
+
+/* ---------- Settings (v43): summary tiles, tabs, activity log filter ---------- */
+.st-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 6px 0 14px; }
+.st-tile { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card-solid); color: var(--ink); font: inherit; cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.st-tile:hover, .st-tile:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(20, 60, 30, .12); }
+.st-tile small { color: var(--muted); font-size: 12px; }
+.st-tile b { font-size: 20px; line-height: 1.25; }
+.st-tile span { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-tile .st-bad { color: #c0392b; }
+html[data-theme="dark"] .st-tile .st-bad { color: #ff8a80; }
+.st-tabs { margin-bottom: 14px; }
+.st-tabs .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.st-tabs .tabs .tab { white-space: nowrap; }
+.al-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.al-filter input, .al-filter select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-solid); color: var(--ink); font: inherit; font-size: 13px; }
+.al-filter input { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 640px) { .st-tiles { grid-template-columns: 1fr 1fr; gap: 10px; } .st-tile b { font-size: 17px; } }

@@ -127,7 +127,7 @@ async def main():
         ok("PE2: everyone gets WELCOME with a Khmer title", wl and wl[-1]["kind"] == "welcome" and wl[-1]["module"] == "people" and "Test Newcomer" in (wl[-1]["title_km"] or ""))
 
         # 6. announcement + Telegram link #open=announcements:<id>
-        await login(pg, "s33", "admin")
+        await login(pg, "s33", "admin/ann")
         await pg.locator(".card.ann .btn.primary").click(); await pg.wait_for_selector("#mform")
         await pg.fill("#mform input[name=title]", "Notif test notice"); await pg.fill("#mform textarea[name=message]", "Hello\nteam")
         await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(900)

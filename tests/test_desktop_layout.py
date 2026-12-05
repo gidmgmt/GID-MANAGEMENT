@@ -47,7 +47,7 @@ async def main():
             w = await pg.evaluate("Math.min(...[...document.querySelectorAll('#d-cat .legend .lg')].map(e => e.getBoundingClientRect().width))")
             check(n == 0 and w > 100, f"{mode} dashboard spend legend text does not overlap ({n} overlaps, row width {w:.0f}px)")
             # 2, 3
-            await login(pg, "s33", "admin"); await ui(pg, mode)
+            await login(pg, "s33", "admin/perm"); await ui(pg, mode)
             await pg.locator("table.perm").scroll_into_view_if_needed(); await pg.wait_for_timeout(300)
             cut = await pg.evaluate("[...document.querySelectorAll('table.perm th')].filter(t => t.scrollWidth > t.clientWidth + 1).map(t => t.textContent)")
             check(not cut, f"{mode} permissions headers fit ({cut})")

@@ -86,7 +86,7 @@ async def main():
         # PM s04 now sees p1 too; then back to own projects
         await login(pg, "s04", "projects")
         ok("with the switch on, PM s04 sees DEMO-101", "DEMO-101" in await pg.inner_text(".main"))
-        await login(pg, "s01", "admin")
+        await login(pg, "s01", "admin/perm")
         await pg.check('input[name="pmscope"][value="own"]'); await pg.wait_for_timeout(500)
         await login(pg, "s04", "projects")
         ok("switched back: PM s04 no longer sees DEMO-101", "DEMO-101" not in await pg.inner_text(".main"))

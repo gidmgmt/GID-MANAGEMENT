@@ -266,6 +266,11 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 43
+- **Settings rearranged (approved by Jack):** for the System Admin, MD and backup admin, Settings now has 4 tiles at the top (System health, Devices online, Telegram linked, Last change; tap one to open it) and tabs: **Overview · Announcements · Permissions · Devices · Activity log · Files & data**. Only one topic shows at a time.
+- **Activity log:** search by name or details, filter by action and by period (7 days, 30 days, all), and **Download CSV** to open it in Excel.
+- HR (Announcements) and QS (What PMs see) keep their short Settings page. No rule changes; who can do what is the same.
+
 ## Version 42
 - **Site reports need the phone's location (asked by Jack):** if location is turned off or not allowed, the report cannot be sent. The red bar says "Location is off: turn it on to send", and pressing Send opens a window with the steps for iPhone and Android, plus **Try again**. Reports sent away from the site (more than 200 m) still need a reason, as before. Editing a report that was already sent is not affected.
 

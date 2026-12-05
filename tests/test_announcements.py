@@ -47,16 +47,16 @@ async def main():
         # who may write
         await login(pg, "s07", "admin")
         ok("s07 (site engineer) cannot see the Announcements card", await pg.locator(".card.ann").count() == 0)
-        await login(pg, "s01", "admin")
+        await login(pg, "s01", "admin/ann")
         ok("MD (owner: may send) sees the Announcements card in Settings", await pg.locator(".card.ann").count() == 1)
         await login(pg, "s35", "admin")
         ok("HR (owner: may send) sees the Announcements card", await pg.locator(".card.ann").count() == 1)
         ok("HR sees only announcements in Settings (no permissions, devices or activity log)", await pg.locator(".main .card").count() == 1 and "Activity log" not in await pg.inner_text(".main"))
-        await login(pg, "s30", "admin")
+        await login(pg, "s30", "admin/ann")
         ok("backup admin (s30) sees the Announcements card", await pg.locator(".card.ann .btn.primary").count() == 1)
 
         # 1. Important, to everyone
-        await login(pg, "s33", "admin")
+        await login(pg, "s33", "admin/ann")
         await compose(pg, "Office closed <Friday>", "Line one\nLine two <img src=x onerror=alert(1)>\n\nThanks", True)
         await shot(pg, "ann-compose-desktop")
         ok("preview shows the message with line breaks", "Line one\nLine two" in await pg.inner_text("#modal .ann-prev .annc-m"))
@@ -101,7 +101,7 @@ async def main():
         ok("MD sees the banner on the Dashboard", await pg.locator(".main .annc.imp").count() == 1)
 
         # history: read count and Withdraw
-        await login(pg, "s33", "admin")
+        await login(pg, "s33", "admin/ann")
         txt = await pg.inner_text(".card.ann")
         ok(f"history shows read count 2 / {n_all}", f"2 / {n_all}" in txt)
         await pg.locator(".card.ann tr", has_text="Office closed").locator(".btn.danger").click(); await pg.wait_for_timeout(600)
@@ -120,12 +120,12 @@ async def main():
         pg = await ctx.new_page(); errs2 = []
         pg.on("pageerror", lambda e: errs2.append(str(e)))
         pg.on("dialog", lambda d: asyncio.ensure_future(d.accept()))
-        await login(pg, "s33", "admin")
+        await login(pg, "s33", "admin/ann")
         await compose(pg, "Safety week", "Wear your helmet.\nEvery day on every site.", True)
         await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(700)
         for lang in ("en", "km"):
             theme = "dark" if lang == "km" else "light"
-            await login(pg, "s33", "admin")
+            await login(pg, "s33", "admin/ann")
             await pg.evaluate(f"localStorage.setItem('gid-ui', JSON.stringify({{theme:'{theme}',lang:'{lang}'}}))"); await pg.reload(); await pg.wait_for_selector(".rail")
             await pg.locator(".card.ann").scroll_into_view_if_needed()
             wide = await pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
