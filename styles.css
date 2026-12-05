@@ -1879,3 +1879,21 @@ html[data-theme="dark"] .st-tile .st-bad { color: #ff8a80; }
 .al-filter input, .al-filter select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-solid); color: var(--ink); font: inherit; font-size: 13px; }
 .al-filter input { flex: 1 1 220px; min-width: 0; }
 @media (max-width: 640px) { .st-tiles { grid-template-columns: 1fr 1fr; gap: 10px; } .st-tile b { font-size: 17px; } }
+
+/* ---------- Close-out (v46): Settings tab and its 4-step window ---------- */
+.co-row { display: grid; grid-template-columns: 1.6fr 1.3fr .8fr auto; gap: 10px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.co-row small { display: block; color: var(--muted); font-size: 12px; }
+.co-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.co-due { color: #b26a00; font-weight: 700; }
+html[data-theme="dark"] .co-due { color: #ffb74d; }
+.co-ok { color: #2e7d32; }
+html[data-theme="dark"] .co-ok { color: #81c784; }
+.co-steps { display: flex; gap: 6px; margin: 0 0 14px; }
+.co-steps span { flex: 1; padding: 6px 8px; border-radius: 10px; background: var(--line); font-size: 12px; text-align: center; }
+.co-steps span.on { background: #2e7d32; color: #fff; }
+.co-steps span.done { background: #cfe8d3; color: #1b3a24; }
+.co-list { list-style: none; padding: 0; margin: 8px 0; columns: 2; font-size: 13px; }
+.co-list li { padding: 2px 0; break-inside: avoid; }
+.co-danger { border: 1px solid #e0a39c; background: #fdeceb; color: #5a1e18; border-radius: 12px; padding: 12px; margin: 0 0 12px; }
+html[data-theme="dark"] .co-danger { background: #3a1c19; color: #ffd8d3; border-color: #7a3a33; }
+@media (max-width: 640px) { .co-row { grid-template-columns: 1fr; gap: 6px; } .co-acts { justify-content: flex-start; } .co-list { columns: 1; } }

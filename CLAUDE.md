@@ -24,7 +24,7 @@ Give each agent a precise brief: the files, the business rule, the roles involve
 - **Never put secrets in any file, commit, chat or memory**: no Telegram bot token, no Supabase database password, no `service_role` key. The bot token lives only in Supabase `private.settings`. `config.js` holds only the public URL and anon key.
 - **Two kinds of data (v26):** staff accounts use the real shared database (pilot, real company data); the demo passkey runs on sample data in the browser only (local mode). Never load demo data into the shared database, and never let Reset demo touch it.
 - **Database lock (v26):** every public table allows only requests carrying a valid `x-gid-session` header (`public.gid_req_staff()`). Per-role row rules are still in the app only; tightening them in the database, and storage (photo) rules, are the next security steps.
-- Do not delete staff or data: use soft delete (`left_on`, status changes). Keep history.
+- Do not delete staff or data: use soft delete (`left_on`, status changes). Keep history. **Only exception (v46, decided by Jack):** Settings → Close-out, where the MD / System Admin delete a project archived 1 year+ or a year 2+ years old, after exporting its package (`gid_closeout_project` / `gid_closeout_year`).
 - Before any push: check that nobody changed `main` since your last pull (`git fetch`, compare); never overwrite Jack's own uploads (for example `splash-particles.js`, the particle intro, came from him).
 - Do not commit test output, screenshots or `tests/.libs/`.
 - Ask Jack before changing a business rule (who approves what). Fix bugs without asking.
@@ -53,7 +53,7 @@ Plain HTML/JS, no build step. Files:
 
 ## Testing (required before every deploy)
 ```
-npm install --prefix tests/.libs jspdf html2canvas @fontsource/noto-sans-khmer @fontsource/plus-jakarta-sans   # once, optional (PDFs/fonts)
+npm install --prefix tests/.libs jspdf html2canvas xlsx@0.18.5 jszip@3.10.1 @fontsource/noto-sans-khmer @fontsource/plus-jakarta-sans   # once, optional (PDFs/fonts)
 python3 tests/smoke.py       # every screen × 13 roles × desktop/phone × English/Khmer-dark, plus key permission rules
 python3 tests/workflows.py   # variations, subcontractor payments, retention, test sheets, handover
 ```
@@ -76,8 +76,9 @@ Staff ids: s01 MD (also System Admin) · s02 Senior PM · s03–s05 PM · s06 Se
 - IPC: Draft → QS checked → PM verified → MD approved → Invoiced → Paid.
 - Devices: only the System Admin and backup admin can sign devices out.
 - Accounts: only the System Admin / backup admin remove disabled or rejected accounts (soft: removed_at, login freed). Forgot password sends a temporary password to the System Admin (email via Resend key in private.settings, and Telegram); the old password works until the temporary one is used.
-- Project settings (v45, asked by Jack): `projectSettings(p)` edits name, client, city, dates, contract value and the site pin; allowed for the creator (from the activity log), the project PM, MD and System Admin (`canEditProject`); only MD / System Admin change the PM (`canChangePM`); the code never changes.
-- Projects: only Completed projects are archived (archived_on), by the project PM, MD or System Admin; restore any time.
+- Project settings (v45, asked by Jack): `projectSettings(p)` edits name, client, city, dates, contract value and the site pin; allowed for the MD, QS, System Admin and the project's PM (`canEditProject`, set by Jack 5 Dec); only MD / System Admin change the PM (`canChangePM`); the code never changes.
+- Projects: only Completed projects are archived (archived_on), by the project PM, MD or System Admin; restore any time (not after close-out).
+- Close-out (v46, asked and approved by Jack): Settings → Close-out (`closeoutCard`, `closeoutWizard`), MD and System Admin only (`canCloseout`; the database checks again in `private.gid_can_closeout`). Export package = record book PDF (`makePdf` with `returnBlob`) + Excel (SheetJS) + restore JSON + READ ME + photos, to Google Drive (`/upload`, folder Archive/<year>/<name>) and/or a ZIP (JSZip). Delete after 4 steps (export, check, type code + reason, last check). Projects: 1 year archived; years: 2+ years old. Stock moves deleted are replaced by one "Carried forward" line per item and store; a site store still holding stock blocks it. Deleted projects keep their row (status Removed, removed_at, package_ref).
 - Announcements: System Admin, backup admin, MD and HR can send.
 - Decided by Jack (v33): **sign in once**. No daily 03:00 sign-out; a session ends only when the person signs out, the System Admin signs the device out, or the account is disabled. New versions load by themselves: every deploy runs `node tools/bump-version.js NN` (index.html `?v=` and version.json); the app reloads when no window is open and keeps the sign-in.
 - Decided by Jack (v23):

@@ -1129,9 +1129,35 @@ window.GID_KM_PATTERNS.unshift(
 // ---------- v45: Project settings ----------
 Object.assign(window.GID_KM, {
   "Project settings": "ការកំណត់គម្រោង", "Save settings": "រក្សាទុកការកំណត់", "Project settings saved": "បានរក្សាទុកការកំណត់គម្រោង", "Nothing changed": "គ្មានអ្វីផ្លាស់ប្តូរ",
-  "Only the project's creator, its PM, the MD or the System Admin can change the project settings.": "មានតែអ្នកបង្កើតគម្រោង PM របស់គម្រោង MD ឬ System Admin ទេ ដែលអាចប្តូរការកំណត់គម្រោង។",
+  "Only the MD, QS, the System Admin or the project's PM can change the project settings.": "មានតែ MD, QS, System Admin ឬ PM របស់គម្រោងទេ ដែលអាចប្តូរការកំណត់គម្រោង។",
   "The finish date is before the start date.": "កាលបរិច្ឆេទបញ្ចប់ មុនកាលបរិច្ឆេទចាប់ផ្តើម។",
   "Only the MD or the System Admin can change the PM.": "មានតែ MD ឬ System Admin ទេ ដែលអាចប្តូរ PM។",
   "The code cannot change because documents and requests already use it.": "លេខកូដមិនអាចប្តូរបានទេ ព្រោះឯកសារ និងសំណើបានប្រើវារួចហើយ។"
 });
 window.GID_KM_PATTERNS.unshift([/^Project settings · (.+)$/, (m) => "ការកំណត់គម្រោង · " + m[1]]);
+
+// ---------- v46: Close-out ----------
+Object.assign(window.GID_KM, {
+  "Close-out": "បិទបញ្ចប់", "Project close-out": "ការបិទបញ្ចប់គម្រោង", "Yearly close-out (company data)": "ការបិទបញ្ចប់ប្រចាំឆ្នាំ (ទិន្នន័យក្រុមហ៊ុន)",
+  "Archived projects. After 1 year a project is ready to close out: export it first (Google Drive or Download), then it can be deleted from the system. Only the MD and the System Admin see this.": "គម្រោងដែលបានរក្សាទុក។ បន្ទាប់ពី ១ ឆ្នាំ គម្រោងអាចបិទបញ្ចប់បាន៖ នាំចេញជាមុន (Google Drive ឬទាញយក) បន្ទាប់មកអាចលុបចេញពីប្រព័ន្ធ។ មានតែ MD និង System Admin ទេដែលឃើញផ្នែកនេះ។",
+  "Stock movements, leave and overtime, announcements, alerts and the activity log of a year 2 or more years old. Staff, stock items and stock balances always stay.": "ចលនាស្តុក ច្បាប់ឈប់សម្រាក និងម៉ោងបន្ថែម សេចក្តីជូនដំណឹង ការជូនដំណឹង និងកំណត់ហេតុសកម្មភាព នៃឆ្នាំដែលមានអាយុ ២ ឆ្នាំឡើងទៅ។ បុគ្គលិក មុខទំនិញស្តុក និងសមតុល្យស្តុក នៅដដែលជានិច្ច។",
+  "Ready to close out": "រួចរាល់សម្រាប់បិទបញ្ចប់", "Ready": "រួចរាល់", "Not yet": "មិនទាន់", "Done": window.GID_KM["Done"] || "រួចរាល់", "Export": "នាំចេញ", "Delete…": "លុប…",
+  "Contains": "មាន", "No archived projects.": "គ្មានគម្រោងដែលបានរក្សាទុក។", "No earlier years yet.": "មិនទាន់មានឆ្នាំមុនៗ។", "Deleted after close-out": "បានលុបក្រោយការបិទបញ្ចប់",
+  "Package": "កញ្ចប់ឯកសារ", "Deleted": "បានលុប", "2 or more years old": "មានអាយុ ២ ឆ្នាំឡើងទៅ",
+  "1 Export": "១ នាំចេញ", "2 Check": "២ ពិនិត្យ", "3 Type code": "៣ វាយលេខកូដ", "4 Delete": "៤ លុប",
+  "Download to this device (ZIP)": "ទាញយកមកឧបករណ៍នេះ (ZIP)", "Both": "ទាំងពីរ", "Export now": "នាំចេញឥឡូវ", "Cancel": window.GID_KM["Cancel"] || "បោះបង់",
+  "Stop here (keep the data)": "ឈប់ត្រឹមនេះ (រក្សាទិន្នន័យ)", "Continue to delete": "បន្តទៅលុប", "I opened the package and checked it.": "ខ្ញុំបានបើក និងពិនិត្យកញ្ចប់ឯកសាររួចហើយ។",
+  "Record book (PDF)": "សៀវភៅកំណត់ត្រា (PDF)", "Data (Excel)": "ទិន្នន័យ (Excel)", "Restore file": "ឯកសារស្តារ", "Next": window.GID_KM["Next"] || "បន្ទាប់", "Delete for good": "លុបជាស្ថាពរ",
+  "Reason (for the activity log)": window.GID_KM["Reason (for the activity log)"] || "មូលហេតុ (សម្រាប់កំណត់ហេតុសកម្មភាព)",
+  "This cannot be undone in the app. Only the restore file can bring it back.": "មិនអាចត្រឡប់វិញក្នុងកម្មវិធីបានទេ។ មានតែឯកសារស្តារទេដែលអាចយកវាមកវិញ។",
+  "Tick that you opened and checked the package.": "សូមធីកថាអ្នកបានបើក និងពិនិត្យកញ្ចប់ឯកសារ។", "Give a reason.": "សូមផ្តល់មូលហេតុ។",
+  "Only the MD or the System Admin can do this.": "មានតែ MD ឬ System Admin ទេដែលអាចធ្វើបាន។",
+  "This project's site store still holds stock. Move the stock back to the main store first.": "ឃ្លាំងការដ្ឋានរបស់គម្រោងនេះនៅមានស្តុក។ សូមផ្ទេរស្តុកត្រឡប់ទៅឃ្លាំងធំជាមុនសិន។",
+  "Not ready yet: a project after 1 year archived, a year when it is 2 years old.": "មិនទាន់រួចរាល់៖ គម្រោងបន្ទាប់ពីរក្សាទុក ១ ឆ្នាំ ឆ្នាំនៅពេលមានអាយុ ២ ឆ្នាំ។",
+  "Export the package first.": "សូមនាំចេញកញ្ចប់ឯកសារជាមុន។", "Close-out done": "ការបិទបញ្ចប់បានធ្វើរួច"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Archived (.+) \((\d+) (years?|days?)\)$/, (m) => "បានរក្សាទុក " + m[1] + " (" + m[2] + (/year/.test(m[3]) ? " ឆ្នាំ" : " ថ្ងៃ") + ")"],
+  [/^Ready (\d.+)$/, (m) => "រួចរាល់ " + m[1]], [/^Year (\d{4})$/, (m) => "ឆ្នាំ " + m[1]], [/^Kept until January (\d{4})$/, (m) => "រក្សាទុករហូតដល់ខែមករា " + m[1]],
+  [/^(Close out|Export) (.+)$/, (m) => (m[1] === "Export" ? "នាំចេញ " : "បិទបញ្ចប់ ") + m[2]], [/^Closed out (.+)$/, (m) => "បានបិទបញ្ចប់ " + m[1]]
+);

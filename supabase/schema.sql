@@ -78,7 +78,11 @@ create table public.projects (
   handover_date date,
   dlp_months int,
   archived_on date,
-  archived_by text
+  archived_by text,
+  removed_at timestamptz,
+  removed_by text,
+  removed_note text,
+  package_ref text
 );
 
 create table public.project_members (

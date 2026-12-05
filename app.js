@@ -990,9 +990,10 @@
       host.remove(); pdfLocalUrls.splice(0).forEach((b) => setTimeout(() => URL.revokeObjectURL(b), 60000));
       const out = pdf.output("blob");
       pdfTrace("5 PDF made, " + Math.round(out.size / 1024) + " KB");
+      if (o.returnBlob) return out; // v46: the close-out package keeps the PDF instead of offering it for download
       pdfDeliver(out, o.fileName);
       pdfTrace("6 save window shown · share " + !!(navigator.canShare && navigator.share));
-    } catch (err) { pdfTrace("ERROR " + ((err && (err.name + ": " + err.message)) || err)); host.remove(); toast(/insecure|tainted|SecurityError/i.test(String(err && (err.name + err.message))) ? "A photo could not be added to the PDF. Check the internet and try again." : (err.message || String(err)), true); }
+    } catch (err) { pdfTrace("ERROR " + ((err && (err.name + ": " + err.message)) || err)); host.remove(); if (o.returnBlob) throw err; toast(/insecure|tainted|SecurityError/i.test(String(err && (err.name + err.message))) ? "A photo could not be added to the PDF. Check the internet and try again." : (err.message || String(err)), true); }
   }
   const pdfGenerated = (lang) => rDT(nowIso(), lang);
   const pdfLogo = () => `<div class="rp-brand"><img class="rp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="rp-co">Structure · Architecture · MEP · ELV</small></div>`;
@@ -2258,7 +2259,10 @@
   }
 
   // Opening a project goes to its own page with tabs
-  function openProject(p) { if (p) go("projects/" + encodeURIComponent(p.id)); }
+  function openProject(p) {
+    if (p && p.removed_at) return toast(p.code + " was deleted after close-out on " + fmtDate(p.removed_at) + ". Package: " + (p.package_ref || "see the activity log"));
+    if (p) go("projects/" + encodeURIComponent(p.id));
+  }
   function openProjectModal(p) {
     const u = me();
     const canEdit = canManageProject(u, p.id);
@@ -2324,14 +2328,13 @@
       msg.textContent = "Location found, accurate to about " + g.acc + " m."; msg.className = "help good";
     });
   }
-  // v45 (asked by Jack): Project settings. The person who created the project, its PM, the MD and the System Admin can
-  // correct the project details and the site location. Only the MD / System Admin change the PM (it moves control of the
+  // v45 (asked by Jack, rule set 5 Dec): Project settings. The MD, QS, the System Admin and the project's PM can correct
+  // the project details and the site location. Only the MD / System Admin change the PM (it moves control of the
   // project). The project code stays fixed because documents, requests and numbers already use it.
-  const projectCreator = (p) => { const a = db.audit_log.find((x) => x.tbl === "projects" && x.record_id === p.id && x.action === "Created"); return a ? a.actor_id : ""; };
-  const canEditProject = (u, p) => !!(u && p) && (canManageProject(u, p.id) || projectCreator(p) === u.id);
+  const canEditProject = (u, p) => !!(u && p) && !p.removed_at && (canManageProject(u, p.id) || groupsOf(u).includes("QS"));
   const canChangePM = (u) => hasTag(u, "MD") || isSysAdmin(u);
   function projectSettings(p) {
-    const u = me(); if (!canEditProject(u, p)) return toast("Only the project's creator, its PM, the MD or the System Admin can change the project settings.", true);
+    const u = me(); if (!canEditProject(u, p)) return toast("Only the MD, QS, the System Admin or the project's PM can change the project settings.", true);
     const pmF = canChangePM(u) ? [{ name: "pm_id", label: "Project Manager", type: "select", options: staffOptions(inGroup("PM")), value: p.pm_id, required: true }] : [];
     formModal("Project settings · " + p.code, [
       { name: "name", label: "Name", required: true, value: p.name || "" },
@@ -2341,7 +2344,7 @@
       { name: "start_date", label: "Start", type: "date", value: p.start_date || "" }, { name: "end_date", label: "Finish", type: "date", value: p.end_date || "" },
       { name: "contract_value", label: "Contract value (USD)", type: "number", value: p.contract_value == null ? "" : p.contract_value }
     ]), async (v) => {
-      if (!canEditProject(me(), p)) throw new Error("Only the project's creator, its PM, the MD or the System Admin can change the project settings.");
+      if (!canEditProject(me(), p)) throw new Error("Only the MD, QS, the System Admin or the project's PM can change the project settings.");
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc;
       if (!canChangePM(me())) delete v.pm_id;
@@ -2537,7 +2540,7 @@
   }
 
   SCREENS.projects = (u) => {
-    if (state.pid) { const pp = byId("projects", state.pid); if (pp && inScope(u, pp.id)) return projectPage(u, pp); }
+    if (state.pid) { const pp = byId("projects", state.pid); if (pp && !pp.removed_at && inScope(u, pp.id)) return projectPage(u, pp); }
     // v44 (asked by Jack): archived projects are a third tab next to Projects and Tasks (was a button beside the search)
     const archN = archivedProjects(u).length;
     if (!archN && state.tab.projects === "archived") state.tab.projects = "projects";
@@ -2546,11 +2549,11 @@
       const arch = T.cur === "archived";
       const rows = (arch ? archivedProjects(u) : myProjects(u)).filter((p) => matchSearch(p, ["code", "name", "client"]));
       const canArch = (p) => p.status === "Completed" && canManageProject(u, p.id);
-      const archCol = { label: "", get: (p) => arch ? (canManageProject(u, p.id) ? `<span class="proj-arch">${btn("Restore", () => restoreProject(p), "small")}</span>` : "")
+      const archCol = { label: "", get: (p) => p.removed_at ? '<span class="muted small">Deleted after close-out</span>' : arch ? (canManageProject(u, p.id) ? `<span class="proj-arch">${btn("Restore", () => restoreProject(p), "small")}</span>` : "")
         : canArch(p) ? `<span class="proj-arch">${btn("Archive", () => archiveProject(p), "small")}</span>` : "" };
       const html = table([{ label: "Code", get: (p) => esc(p.code) }, { label: "Project", get: (p) => `<b>${esc(p.name)}</b><br><small>${esc(p.client)}</small>` },
           { label: "PM", get: (p) => esc(staffName(p.pm_id)) }, { label: "Progress", get: (p) => bar(p.progress) + `<small>${esc(p.progress)}%</small>` },
-          { label: "Finish", get: (p) => fmtDate(p.end_date) }, { label: arch ? "Archived" : "Status", get: (p) => arch ? fmtDate(p.archived_on) : badge(p.status) }, archCol], rows, openProject)
+          { label: "Finish", get: (p) => fmtDate(p.end_date) }, { label: arch ? "Archived" : "Status", get: (p) => arch ? fmtDate(p.archived_on) + (p.removed_at ? `<br><small>Deleted ${fmtDate(p.removed_at)} · ${esc(p.package_ref || "")}</small>` : "") : badge(p.status) }, archCol], rows, openProject)
         .replace(/<tr ([^>]*)>(?=(?:(?!<\/tr>)[\s\S])*?proj-arch)/g, (m, a) => `<tr ${a.replace('class="click"', 'class="click swipe"')}>`);
       AFTER.push(swipeRows);
       return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { project: false, buttons: !arch && canManageProject(u) ? btn("New project", () => newProject(u), "primary") : "" })}
@@ -2579,6 +2582,7 @@
   }
   async function restoreProject(p) {
     if (!canManageProject(me(), p.id)) return toast("Only the project's PM, the MD or the System Admin can restore it.", true);
+    if (p.removed_at) return toast("This project was deleted after close-out. Only the restore file in its package can bring it back.", true);
     await patch("projects", p.id, { archived_on: null, archived_by: null }, "Restored: " + p.code + " " + p.name);
     toast("Project restored."); render();
   }
@@ -5945,6 +5949,336 @@
       await putSetting("pm_scope", { mode: el.value }, el.value === "all" ? "PMs see all projects" : "PMs see only their own projects"); toast("Saved"); render(); })));
     return `<section class="card projset"><h2>Projects</h2>${pmHtml}</section>`;
   }
+  // ================= v46 CLOSE-OUT (asked and approved by Jack, 5 Dec 2026) =================
+  // Settings → Close-out, for the MD and the System Admin only. A project archived for 1 year or more, and company data
+  // of a year 2 or more years old, can be exported (Google Drive and/or Download: record book PDF + Excel + restore file
+  // + photos) and then deleted after 4 confirmations. The database function does the delete (gid_closeout_project /
+  // gid_closeout_year); stock balances never change (deleted movements become one "Carried forward" line).
+  const XLSX_LIB = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", ZIP_LIB = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
+  const canCloseout = (u) => !!u && (hasTag(u, "MD") || hasTag(u, "SYSADMIN"));
+  const CO_TABLES = ["daily_reports", "requests", "purchase_orders", "documents", "cost_lines", "claims", "invoices", "inspections", "defects", "safety", "monthly_costs",
+    "variations", "tests", "warranties", "handover_items", "events", "tasks", "project_members", "site_visits", "sub_contracts", "stores", "stock_moves"];
+  const CO_NAMES = { daily_reports: "Daily reports", requests: "Requests", purchase_orders: "Purchase orders", documents: "Drawings", cost_lines: "Budget", claims: "Claims IPC",
+    invoices: "Invoices", inspections: "Inspections", defects: "Defects", safety: "Safety", monthly_costs: "Monthly costs", variations: "Variations", tests: "Test sheets",
+    warranties: "Warranties", handover_items: "Handover", events: "Meetings", tasks: "Tasks", project_members: "Team", site_visits: "Site visits", sub_contracts: "Subcontracts",
+    sub_payments: "Subcontractor payments", stores: "Stores", stock_moves: "Stock moves", audit_log: "History", announcements: "Announcements", notifications: "Alerts", leave: "Leave and overtime" };
+  const coDays = (d) => Math.floor((Date.parse(today()) - Date.parse(String(d).slice(0, 10))) / 864e5);
+  const coReady = (p) => !!p.archived_on && !p.removed_at && coDays(p.archived_on) >= 365;
+  const thisYear = () => Number(today().slice(0, 4));
+  const yearOf = (x) => Number(String(x || "").slice(0, 4)) || 0;
+  function coProjectBundle(p) {
+    const tables = {}; const ids = new Set([p.id]);
+    for (const t of CO_TABLES) { tables[t] = (db[t] || []).filter((r) => r.project_id === p.id); tables[t].forEach((r) => ids.add(r.id)); }
+    const cids = new Set(tables.sub_contracts.map((c) => c.id));
+    tables.sub_payments = (db.sub_payments || []).filter((x) => cids.has(x.contract_id)); tables.sub_payments.forEach((r) => ids.add(r.id));
+    tables.audit_log = (db.audit_log || []).filter((a) => ids.has(a.record_id)).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    tables.projects = [p];
+    return { tables, ids };
+  }
+  function coYearBundle(y) {
+    const inY = (d) => yearOf(d) === y;
+    return { tables: {
+      stock_moves: (db.stock_moves || []).filter((m) => inY(m.move_date)),
+      leave: (db.requests || []).filter((r) => (r.type === "Leave" || r.type === "Overtime") && inY(r.created_at)),
+      announcements: (db.announcements || []).filter((a) => inY(a.sent_at || a.created_at)),
+      notifications: (db.notifications || []).filter((n) => inY(n.at || n.created_at)),
+      audit_log: (db.audit_log || []).filter((a) => inY(a.at || a.created_at)) } };
+  }
+  const yearClosed = (y) => settingVal("closeout_year:" + y);
+  function coYears() {
+    const ys = new Set();
+    (db.stock_moves || []).forEach((m) => ys.add(yearOf(m.move_date)));
+    (db.audit_log || []).forEach((a) => ys.add(yearOf(a.at)));
+    (db.requests || []).forEach((r) => { if (r.type === "Leave" || r.type === "Overtime") ys.add(yearOf(r.created_at)); });
+    (db.announcements || []).forEach((a) => ys.add(yearOf(a.sent_at || a.created_at)));
+    (db.app_settings || []).forEach((x) => { const m = /^closeout_year:(\d{4})$/.exec(x.key); if (m) ys.add(Number(m[1])); });
+    return [...ys].filter((y) => y > 2000 && y < thisYear()).sort();
+  }
+  const coCount = (tables) => Object.entries(tables).filter(([t]) => t !== "projects").reduce((n, [, rows]) => n + rows.length, 0);
+  const photosOf = (r) => [].concat(r.photos || [], r.photo ? [r.photo] : [], r.delivered_photo ? [r.delivered_photo] : [], r.file_url ? [r.file_url] : [],
+    (Array.isArray(r.evidence) ? r.evidence : []).map((e) => (e && (e.url || e.src || e.data)) || e)).filter((x) => typeof x === "string" && x);
+  // one Excel cell per value: people by name, files by name, long text cut at Excel's limit
+  function coCell(k, v) {
+    if (v == null) return "";
+    if (typeof v === "string") {
+      if (/^data:/.test(v)) return "[file]";
+      if ((/(_id|_by|^by)$/.test(k) || ["requester_id", "author_id", "owner_id", "assigned_to", "raised_by", "reported_by", "inspector_id", "pm_id", "actor_id", "to_id"].includes(k)) && byId("staff", v)) return staffName(v);
+      return v.length > 32000 ? v.slice(0, 32000) : v;
+    }
+    if (typeof v === "object") { const j = JSON.stringify(v, (kk, vv) => typeof vv === "string" && /^data:/.test(vv) ? "[file]" : vv); return j.length > 32000 ? j.slice(0, 32000) : j; }
+    return v;
+  }
+  async function coXlsx(sheets) {
+    await loadScript(XLSX_LIB);
+    const X = window.XLSX, wb = X.utils.book_new();
+    for (const [name, rows] of sheets) {
+      const flat = rows.map((r) => { const o = {}; for (const k of Object.keys(r)) if (k !== "_pending") o[k] = coCell(k, r[k]); return o; });
+      const ws = X.utils.json_to_sheet(flat.length ? flat : [{ Note: "None recorded" }]);
+      const keys = Object.keys(flat[0] || { Note: 1 }); ws["!cols"] = keys.map((k) => ({ wch: Math.min(60, Math.max(10, k.length + 2, ...flat.slice(0, 200).map((r) => String(r[k] == null ? "" : r[k]).length + 2))) }));
+      X.utils.book_append_sheet(wb, ws, String(name).slice(0, 31));
+    }
+    return new Blob([X.write(wb, { type: "array", bookType: "xlsx" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  const coT = (head, rows) => rows.length ? `<table class="sf-t sf-cols"><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : c)}</td>`).join("")}</tr>`).join("")}</table>` : `<p class="muted">None recorded.</p>`;
+  const coH = (n, t) => `<h2><i>${n}</i>${esc(t)}</h2>`;
+  const money0 = (v) => v == null || v === "" ? "" : "$" + Math.round(Number(v)).toLocaleString("en-US");
+  // the readable record book (same sections as the sample Jack approved)
+  async function coProjectPdf(p, T) {
+    const n = (t) => T[t] || [];
+    const hist = n("audit_log").map((a) => [fmtDate(a.at), staffName(a.actor_id), a.action, a.summary]);
+    ["requests", "variations", "claims", "sub_payments"].forEach((t) => n(t).forEach((r) => (r.history || []).forEach((h) => hist.push([fmtDate(h.at), staffName(h.by), h.action, (r.ref_no || r.vo_no || r.ipc_no || r.pc_no || "") + " " + (r.title || r.period || "") + (h.note ? " · " + h.note : "")]))));
+    const reports = n("daily_reports").slice().sort((a, b) => String(a.report_date + (a.session || "")).localeCompare(String(b.report_date + (b.session || ""))));
+    const blocks = [
+      coH(1, "Summary and money") + coT(["Item", "Value"], [["Client", p.client], ["Location", p.location], ["Project Manager", staffName(p.pm_id)], ["Dates", fmtDate(p.start_date) + " → " + fmtDate(p.end_date)],
+        ["Contract value", money0(p.contract_value)], ["Final progress", (p.progress || 0) + "%"], ["Archived", fmtDate(p.archived_on)], ["Certified (IPCs)", money0(sum(n("claims"), (c) => Number(c.certified) || 0))],
+        ["Budget (BOQ)", money0(sum(n("cost_lines"), (c) => Number(c.budget) || 0))], ["Actual cost", money0(sum(n("cost_lines"), (c) => Number(c.actual) || 0))], ["Exported", fmtDate(today()) + " by " + staffName(state.user)]]),
+      coH(2, "Team") + coT(["Name", "Role", "Job title"], n("project_members").map((m) => [staffName(m.staff_id), m.role, (byId("staff", m.staff_id) || {}).title])),
+      coH(3, "Progress by scope") + coT(["Scope", "Share", "Progress"], (p.scopes || []).map((x) => [x.scope || x.name, (x.weight || "") + "%", (x.progress || 0) + "%"])),
+      coH(4, "Daily site reports") + coT(["Date", "Session", "By", "Workers", "Work done / plan", "Issues", "Location"], reports.map((r) => [fmtDate(r.report_date), r.kind === "Design" ? "Design" : r.session || "End of day", staffName(r.author_id), r.manpower, r.work_done || r.plan || "", r.issues || "", r.loc_status || ""])),
+      coH(5, "Requests and purchase orders") + coT(["No.", "Type", "Title", "By", "Amount", "Status"], n("requests").map((r) => [r.ref_no, r.type, r.title, staffName(r.requester_id), money0(r.amount), r.status]))
+        + coT(["PO", "Supplier", "Description", "Amount", "Status"], n("purchase_orders").map((x) => [x.po_no, (byId("suppliers", x.supplier_id) || {}).name, x.description, money0(x.amount), x.status])),
+      coH(6, "Variations (VO)") + coT(["VO", "Title", "Asked by", "Date", "Amount", "Status"], n("variations").map((v) => [v.vo_no, v.title, v.asked_by, fmtDate(v.asked_date), money0(v.amount), v.status])),
+      coH(7, "Claims, invoices and payments") + coT(["IPC", "Period", "Claimed", "Certified", "Status"], n("claims").map((c) => [c.ipc_no, c.period, money0(c.claimed), money0(c.certified), c.status]))
+        + coT(["No.", "In/Out", "Party", "Amount", "Status"], n("invoices").map((i) => [i.inv_no, i.direction, i.party, money0(i.amount), i.status])),
+      coH(8, "Subcontractors") + coT(["Subcontractor", "Scope", "Contract", "Retention", "Status"], n("sub_contracts").map((c) => [(byId("subcontractors", c.sub_id) || {}).name, c.scope, money0(c.contract_value), (c.retention_pct || 0) + "%", c.status]))
+        + coT(["Claim", "Claimed", "Certified", "Status"], n("sub_payments").map((x, i) => [x.pc_no || "Claim " + (i + 1), money0(x.claimed), money0(x.certified), x.status])),
+      coH(9, "Drawings and documents") + coT(["No.", "Title", "Type", "Rev", "Status", "Owner"], n("documents").map((x) => [x.doc_no, x.title, x.doc_type, x.revision, x.status, staffName(x.owner_id)])),
+      coH(10, "QA/QC") + coT(["Inspection", "Area", "Inspector", "Date", "Result"], n("inspections").map((x) => [x.title, x.area, staffName(x.inspector_id), fmtDate(x.insp_date), x.result]))
+        + coT(["Defect location", "Description", "Priority", "Status"], n("defects").map((x) => [x.location, x.description, x.priority, x.status]))
+        + coT(["Test", "System", "Type", "Result"], n("tests").map((x) => [x.test_no, x.system, x.test_type, x.result])),
+      coH(11, "Safety") + coT(["Date", "Type", "Description", "Status"], n("safety").map((x) => [fmtDate(x.rec_date), x.rec_type, x.description, x.status])),
+      coH(12, "Stock used on this project") + coT(["Date", "Item", "Qty", "Move", "Ref"], n("stock_moves").map((x) => [fmtDate(x.move_date), (byId("stock_items", x.item_id) || {}).name, x.qty, x.move_type, x.ref])),
+      coH(13, "Tasks, meetings, warranties") + coT(["Task", "Assigned to", "Due", "Status"], n("tasks").map((x) => [x.title, staffName(x.assignee_id), fmtDate(x.due_date), x.status]))
+        + coT(["Meeting", "Type", "Date"], n("events").map((x) => [x.title, x.type, fmtDate(x.date)])) + coT(["Warranty", "Supplier", "Until"], n("warranties").map((x) => [x.item, x.supplier, fmtDate(x.end_date)])),
+      coH(14, "History") + coT(["When", "Who", "Action", "Details"], hist.sort((a, b) => 0))];
+    const photos = [];
+    reports.forEach((r) => (r.photos || []).forEach((src, i) => photos.push({ src, cap: fmtDate(r.report_date) + " · " + (r.session || "") + ((r.captions || [])[i] ? " · " + r.captions[i] : "") })));
+    sfCss();
+    return makePdf({ lang: "en", no: p.code, fileName: p.code + " - Project record book.pdf", returnBlob: true,
+      head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1 class="sf-h1">Project close-out record</h1><small>${esc(p.code)} · ${esc(p.name)}</small></div></div>`,
+      mini: (x) => `<div class="rp-mini"><span><b>${x}</b> · ${esc(p.code)}</span><span>Close-out record</span></div>`, contTitle: "Project close-out record (continued)", photoTitle: "Site photos",
+      blocks, photos: photos.slice(0, 300), footLeft: "GID Management System · exported " + esc(fmtDate(today())), pageLabel: (a, b) => "Page " + a + " of " + b });
+  }
+  async function coYearPdf(y, T) {
+    const blocks = [coH(1, "Summary") + coT(["Data", "Records"], Object.entries(T).map(([t, rows]) => [CO_NAMES[t] || t, rows.length])),
+      coH(2, "Leave and overtime") + coT(["No.", "Type", "By", "Title", "Status", "Sent"], T.leave.map((r) => [r.ref_no, r.type, staffName(r.requester_id), r.title, r.status, fmtDate(r.created_at)])),
+      coH(3, "Stock movements") + coT(["Date", "Item", "Store", "Qty", "Move", "Project"], T.stock_moves.map((m) => [fmtDate(m.move_date), (byId("stock_items", m.item_id) || {}).name, (byId("stores", m.store_id) || {}).name, m.qty, m.move_type, projLabel(m.project_id)])),
+      coH(4, "Announcements") + coT(["Sent", "Title", "By"], T.announcements.map((a) => [fmtDate(a.sent_at), a.title, staffName(a.sent_by)])),
+      `<p class="muted">The activity log (${T.audit_log.length} lines) and the alerts (${T.notifications.length}) are in the Excel file.</p>`];
+    sfCss();
+    return makePdf({ lang: "en", no: "Year " + y, fileName: "GID " + y + " - Company record book.pdf", returnBlob: true,
+      head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1 class="sf-h1">Company close-out record ${y}</h1><small>Stock, leave and overtime, announcements, activity log</small></div></div>`,
+      mini: (x) => `<div class="rp-mini"><span><b>${x}</b> · ${y}</span><span>Close-out record</span></div>`, contTitle: "Company close-out record " + y + " (continued)", photoTitle: "",
+      blocks, photos: [], footLeft: "GID Management System · exported " + esc(fmtDate(today())), pageLabel: (a, b) => "Page " + a + " of " + b });
+  }
+  const coSafe = (x) => String(x || "").replace(/[\\/:*?"<>|]+/g, "-").trim();
+  // files of the package: [{ name, blob }] and the list of photos/drawings to add (refs)
+  async function coBuild(kind, key, onStep) {
+    const step = (t) => { if (onStep) onStep(t); };
+    let base, tables, pdf, sheets, files = [];
+    if (kind === "project") {
+      const p = byId("projects", key); ({ tables } = coProjectBundle(p)); base = coSafe(p.code + " " + p.name);
+      step("Making the record book (PDF)…"); pdf = await coProjectPdf(p, tables);
+      sheets = [["Summary", [{ Code: p.code, Name: p.name, Client: p.client, Location: p.location, PM: staffName(p.pm_id), Start: p.start_date, Finish: p.end_date, "Contract value": p.contract_value, "Progress %": p.progress, Archived: p.archived_on, Exported: today() }]]]
+        .concat(Object.keys(tables).filter((t) => t !== "projects").map((t) => [CO_NAMES[t] || t, tables[t]]));
+      files.push({ name: p.code + " - Project record book.pdf", blob: pdf });
+    } else {
+      ({ tables } = coYearBundle(key)); base = "GID " + key + " company data";
+      step("Making the record book (PDF)…"); pdf = await coYearPdf(key, tables);
+      sheets = Object.keys(tables).map((t) => [CO_NAMES[t] || t, tables[t]]);
+      files.push({ name: "GID " + key + " - Company record book.pdf", blob: pdf });
+    }
+    step("Making the Excel file…");
+    files.push({ name: (kind === "project" ? byId("projects", key).code + " - Project data" : "GID " + key + " - Company data") + ".xlsx", blob: await coXlsx(sheets) });
+    const restore = JSON.stringify({ gid_restore: 1, kind, key, exported_at: nowIso(), exported_by: state.user, tables }, (k, v) => v, 1);
+    files.push({ name: (kind === "project" ? byId("projects", key).code : "GID " + key) + " - Restore file (for System Admin).json", blob: new Blob([restore], { type: "application/json" }) });
+    const media = [];
+    const mediaName = (t, r, i) => t === "documents" ? "Drawings/" + coSafe(r.doc_no + " rev " + (r.revision || 0)) + (i ? " (" + (i + 1) + ")" : "")
+      : "Photos/" + (CO_NAMES[t] || t) + "/" + coSafe((r.report_date || r.rec_date || r.insp_date || String(r.created_at || "").slice(0, 10)) + " " + (r.session || r.ref_no || r.vo_no || "") + " " + staffName(r.author_id || r.raised_by || "").split(" ")[0] + " " + (i + 1));
+    if (kind === "project") Object.entries(tables).forEach(([t, rows]) => rows.forEach((r) => photosOf(r).forEach((ref, i) => media.push({ ref, name: mediaName(t, r, i) }))));
+    const links = media.filter((m) => isRef(m.ref)).map((m) => m.name + "\t" + (String(m.ref).startsWith("gd:") ? "https://drive.google.com/file/d/" + String(m.ref).slice(3) + "/view" : m.ref)).join("\r\n");
+    files.push({ name: "READ ME.txt", blob: new Blob([`GID Management System - close-out package\r\n${base}\r\nExported ${fmtDate(today())} by ${staffName(state.user)}\r\n\r\n1. Record book (PDF): read everything.\r\n2. Data (Excel): the same data, one sheet per topic.\r\n3. Photos / Drawings: the original files.\r\n4. Restore file: lets the System Admin put the data back into the app. No need to open it.\r\n` + (links ? "\r\nFiles kept in Google Drive:\r\n" + links + "\r\n" : "")], { type: "text/plain" }) });
+    return { base, files, media, records: coCount(tables), tables };
+  }
+  const extOf = (blob, ref) => { const t = String((blob && blob.type) || ""); return t.includes("pdf") ? ".pdf" : t.includes("png") ? ".png" : t.includes("svg") ? ".svg" : /\.pdf$/i.test(ref) ? ".pdf" : ".jpg"; };
+  async function coFetchMedia(m) { const url = await resolveRef(m.ref); const r = await fetch(url, { mode: "cors", credentials: "omit" }); if (!r.ok) throw new Error(r.status); return r.blob(); }
+  // Download: one ZIP with everything (photos included when they can be read)
+  async function coDownload(pk, onStep) {
+    await loadScript(ZIP_LIB);
+    const zip = new window.JSZip(), root = zip.folder(pk.base); let got = 0, miss = 0;
+    pk.files.forEach((f) => root.file(f.name, f.blob));
+    for (let i = 0; i < pk.media.length; i++) {
+      if (onStep) onStep("Adding photos and drawings " + (i + 1) + " of " + pk.media.length + "…");
+      try { const b = await coFetchMedia(pk.media[i]); root.file(pk.media[i].name + extOf(b, pk.media[i].ref), b); got++; } catch (e) { miss++; }
+    }
+    if (onStep) onStep("Packing the ZIP…");
+    const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+    const name = pk.base + " - close-out package.zip", a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return { name, size: blob.size, got, miss };
+  }
+  // Google Drive: the PDF, Excel, restore file and READ ME go to GID Management/Archive/<year>/<name>; photos already in Drive stay where they are (their links are in READ ME)
+  async function coToDrive(pk, onStep) {
+    if (!oneDriveOn()) throw new Error("Google Drive is not connected. Connect it in Settings → Files & data, or choose Download.");
+    const folder = ["Archive", today().slice(0, 4), pk.base].join("/"); const refs = [];
+    for (let i = 0; i < pk.files.length; i++) {
+      const f = pk.files[i]; if (onStep) onStep("Saving to Google Drive " + (i + 1) + " of " + pk.files.length + "…");
+      const j = await filesCall("/upload", { headers: { "content-type": f.blob.type || "application/octet-stream", "x-file-name": f.name, "x-folder": folder }, body: f.blob });
+      refs.push(j.ref || "gd:" + j.id);
+    }
+    return { folder: "GID Management/" + folder, refs };
+  }
+  // the delete itself (database function in the real system; same rules in the demo)
+  async function coDelete(kind, key, reason, pkgRef) {
+    if (Store.mode === "supabase") {
+      const fn = kind === "project" ? "gid_closeout_project" : "gid_closeout_year";
+      const args = kind === "project" ? { p_id: key, p_reason: reason, p_package: pkgRef } : { p_year: key, p_reason: reason, p_package: pkgRef };
+      const { data, error } = await Store.client.rpc(fn, args);
+      if (error) throw new Error(CO_ERR[String(error.message).replace(/^.*?(\w+)$/, "$1")] || error.message);
+      await Store.loadAllRemote(); return data || {};
+    }
+    return coDeleteLocal(kind, key, reason, pkgRef);
+  }
+  const CO_ERR = { not_ready: "Not ready yet: a project after 1 year archived, a year when it is 2 years old.", already_removed: "Already deleted.", site_store_not_empty: "This project's site store still holds stock. Move the stock back to the main store first.",
+    not_allowed: "Only the MD or the System Admin can do this.", not_signed_in: "You were signed out. Please sign in again.", no_package: "Export the package first.", no_reason: "Give a reason." };
+  function coDeleteLocal(kind, key, reason, pkgRef) {
+    const by = state.user, carry = [];
+    const carryFwd = (moves, date, ref, note) => { const g = {}; moves.forEach((m) => { const k = m.item_id + "|" + m.store_id; g[k] = (g[k] || 0) + Number(m.qty || 0); });
+      Object.entries(g).forEach(([k, q]) => { if (q) { const [item_id, store_id] = k.split("|"); carry.push({ id: uid(), created_at: nowIso(), move_date: date, item_id, store_id, qty: q, move_type: "Carried forward", project_id: null, ref, by_id: by, note }); } }); };
+    let total = 0;
+    if (kind === "project") {
+      const p = byId("projects", key);
+      if (!p || p.removed_at) throw new Error(CO_ERR.already_removed); if (!coReady(p)) throw new Error(CO_ERR.not_ready);
+      const { tables, ids } = coProjectBundle(p), siteStores = new Set(tables.stores.map((x) => x.id));
+      const held = {}; (db.stock_moves || []).filter((m) => siteStores.has(m.store_id)).forEach((m) => { held[m.item_id] = (held[m.item_id] || 0) + Number(m.qty || 0); });
+      if (Object.values(held).some((q) => q)) throw new Error(CO_ERR.site_store_not_empty);
+      carryFwd(db.stock_moves.filter((m) => m.project_id === p.id && !siteStores.has(m.store_id)), today(), p.code, "Close-out of " + p.code);
+      const drop = (t, f) => { const n0 = (db[t] || []).length; db[t] = (db[t] || []).filter((r) => !f(r)); return n0 - db[t].length; };
+      total += drop("stock_moves", (m) => m.project_id === p.id || siteStores.has(m.store_id));
+      const cids = new Set(tables.sub_contracts.map((c) => c.id)); total += drop("sub_payments", (x) => cids.has(x.contract_id));
+      CO_TABLES.filter((t) => t !== "stock_moves").forEach((t) => { total += drop(t, (r) => r.project_id === p.id); });
+      drop("notifications", (n) => ids.has(n.record_id)); drop("audit_log", (a) => ids.has(a.record_id));
+      Object.assign(p, { status: "Removed", removed_at: nowIso(), removed_by: by, removed_note: reason, package_ref: pkgRef });
+      db.audit_log.push({ id: uid(), created_at: nowIso(), at: nowIso(), actor_id: by, action: "Closed out", tbl: "projects", record_id: p.id, summary: p.code + " " + p.name + " deleted after export (" + total + " records). Package: " + pkgRef + ". Reason: " + reason });
+    } else {
+      const y = Number(key); if (y > thisYear() - 2) throw new Error(CO_ERR.not_ready);
+      const inY = (d) => yearOf(d) === y, drop = (t, f) => { const n0 = (db[t] || []).length; db[t] = (db[t] || []).filter((r) => !f(r)); return n0 - db[t].length; };
+      carryFwd(db.stock_moves.filter((m) => inY(m.move_date)), y + "-12-31", "Year " + y, "Close-out of year " + y);
+      total += drop("stock_moves", (m) => inY(m.move_date));
+      total += drop("requests", (r) => (r.type === "Leave" || r.type === "Overtime") && inY(r.created_at));
+      total += drop("announcements", (a) => inY(a.sent_at || a.created_at));
+      total += drop("notifications", (n) => inY(n.at || n.created_at));
+      total += drop("audit_log", (a) => inY(a.at || a.created_at));
+      db.audit_log.push({ id: uid(), created_at: nowIso(), at: nowIso(), actor_id: by, action: "Closed out", tbl: "year", record_id: String(y), summary: "Year " + y + " company data deleted after export (" + total + " records). Package: " + pkgRef + ". Reason: " + reason });
+      db.app_settings.push({ id: uid(), created_at: nowIso(), key: "closeout_year:" + y, value: { at: nowIso(), by, package: pkgRef, records: total }, updated_by: by, updated_at: nowIso() });
+    }
+    db.stock_moves.push(...carry); Store.writeLocal();
+    return { ok: true, records: total };
+  }
+  // after a delete: the MD and System Admin are told (Telegram)
+  async function coTell(text) {
+    const to = staffNow().filter((s) => hasTag(s, "MD") || hasTag(s, "SYSADMIN"));
+    try { await Store.insertMany("notifications", to.map((s) => ({ to_id: s.id, actor_id: state.user, title: "Close-out done", body: text, tbl: "projects", record_id: "", read: false, at: nowIso(), kind: "info", module: "admin" }))); } catch (e) { /* the activity log has it anyway */ }
+  }
+  // Export only, or export then delete: 4 steps with confirmations
+  function closeoutWizard(kind, key, mode) {
+    const u = me(); if (!canCloseout(u)) return toast(CO_ERR.not_allowed, true);
+    const p = kind === "project" ? byId("projects", key) : null, label = p ? p.code : "Year " + key, del = mode === "delete";
+    const ready = kind === "project" ? coReady(p) : Number(key) <= thisYear() - 2 && !yearClosed(key);
+    if (del && !ready) return toast(CO_ERR.not_ready, true);
+    const drive = oneDriveOn();
+    let pk = null, saved = null, dl = null, stepNo = 1;
+    const steps = (n) => `<div class="co-steps">${(del ? ["1 Export", "2 Check", "3 Type code", "4 Delete"] : ["1 Export", "2 Check"]).map((s, i) => `<span class="${i + 1 === n ? "on" : i + 1 < n ? "done" : ""}">${s}</span>`).join("")}</div>`;
+    const title = (del ? "Close out " : "Export ") + label;
+    const show = (n, html) => { stepNo = n; const m = $("#modal .modal-body"); if (m && $("#modal").dataset.title === title) { m.innerHTML = steps(n) + html; wire(); } else openModal(title, steps(n) + html, () => wire()); };
+    const busy = (t) => { const b = $("#co-busy"); if (b) b.textContent = t; };
+    function step1() {
+      show(1, `<p>${del ? "Before deleting, keep a copy of" : "Make a copy of"} <b>${esc(label)}</b>${p ? " · " + esc(p.name) : ""}. Choose where:</p>
+        <label class="chk"><input type="radio" name="co-w" value="drive" ${drive ? "checked" : "disabled"}> Save to Google Drive (folder GID Management / Archive / ${today().slice(0, 4)})${drive ? "" : ` <small class="muted">· not connected${Store.mode === "supabase" ? ": connect it in Files & data" : " in the demo"}</small>`}</label>
+        <label class="chk"><input type="radio" name="co-w" value="download" ${drive ? "" : "checked"}> Download to this device (ZIP)</label>
+        <label class="chk"><input type="radio" name="co-w" value="both" ${drive ? "" : "disabled"}> Both</label>
+        <p class="muted small" id="co-busy"></p>
+        <div class="form-actions"><button type="button" class="btn" data-co="cancel">Cancel</button><button type="button" class="btn primary" data-co="export">Export now</button></div>`);
+    }
+    function step2() {
+      const T = pk.tables, rows = Object.entries(T).filter(([t, r]) => t !== "projects" && r.length).map(([t, r]) => `<li>✓ ${esc(CO_NAMES[t] || t)}: ${r.length}</li>`).join("");
+      show(2, `${saved ? `<p class="co-ok"><b>✓ Saved to Google Drive</b> · ${esc(saved.folder)}</p>` : ""}${dl ? `<p class="co-ok"><b>✓ Downloaded</b> · ${esc(dl.name)} (${Math.max(1, Math.round(dl.size / 1024))} KB)${pk.media.length ? ` · ${dl.got} of ${pk.media.length} photos and drawings` : ""}</p>${dl.miss ? `<p class="warnline">${dl.miss} file(s) could not be read; their Google Drive links are in READ ME.txt.</p>` : ""}` : ""}
+        <ul class="co-list"><li>✓ Record book (PDF)</li><li>✓ Data (Excel)</li><li>✓ Restore file</li>${rows}</ul><p class="muted small">${pk.records} records in total.</p>
+        ${del ? `<label class="chk"><input type="checkbox" id="co-checked"> I opened the package and checked it.</label>
+        <div class="form-actions"><button type="button" class="btn" data-co="stop">Stop here (keep the data)</button><button type="button" class="btn danger" data-co="next2">Continue to delete</button></div>`
+        : `<div class="form-actions"><button type="button" class="btn primary" data-co="cancel">Done</button></div>`}`);
+    }
+    function step3() {
+      show(3, `<div class="co-danger"><b>This deletes ${esc(label)} from the system for every user.</b><br>${pk.records} records. The package you exported stays.${kind === "project" ? " Stock balances stay the same." : " Staff, stock items and stock balances stay."}</div>
+        <label class="field"><span>Type ${esc(kind === "project" ? "the project code" : "the year")} to confirm</span><input id="co-code" autocomplete="off" placeholder="${esc(p ? p.code : String(key))}"></label>
+        <label class="field"><span>Reason (for the activity log)</span><input id="co-why" value="${esc(kind === "project" ? "Archived 1 year, close-out done" : "Older than 2 years, close-out done")}"></label>
+        <div class="form-actions"><button type="button" class="btn" data-co="cancel">Cancel</button><button type="button" class="btn danger" data-co="next3">Next</button></div>`);
+    }
+    let why = "";
+    function step4() {
+      show(4, `<div class="co-danger"><b>Last check: delete ${esc(label)} now?</b><br>This cannot be undone in the app. Only the restore file can bring it back.</div>
+        <p class="muted small">${kind === "project" ? `A line stays in Projects → Archived: "${esc(label)} removed ${esc(fmtDate(today()))} by ${esc(staffName(state.user))}", with where the package is.` : "The year is marked as closed out."} The MD and the System Admin get a message.</p>
+        <p class="muted small" id="co-busy"></p>
+        <div class="form-actions"><button type="button" class="btn" data-co="cancel">Cancel</button><button type="button" class="btn danger" data-co="delete">Delete for good</button></div>`);
+    }
+    function wire() {
+      const m = $("#modal"); if (!m) return;
+      m.querySelectorAll("[data-co]").forEach((b) => b.onclick = async () => {
+        const a = b.dataset.co;
+        if (a === "cancel" || a === "stop") { closeModal(); render(); return; }
+        if (a === "export") {
+          const w = (m.querySelector('input[name="co-w"]:checked') || {}).value || "download";
+          m.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+          try {
+            pk = await coBuild(kind, key, busy);
+            if (w === "drive" || w === "both") saved = await coToDrive(pk, busy);
+            if (w === "download" || w === "both") dl = await coDownload(pk, busy);
+            await log("Exported", kind === "project" ? "projects" : "year", String(key), label + " close-out package " + (saved ? "saved to Google Drive (" + saved.folder + ")" : "") + (saved && dl ? " and " : "") + (dl ? "downloaded" : ""));
+            step2();
+          } catch (e) { m.querySelectorAll("button").forEach((x) => { x.disabled = false; }); busy(""); toast("Export failed: " + e.message, true); }
+          return;
+        }
+        if (a === "next2") { if (!$("#co-checked").checked) return toast("Tick that you opened and checked the package.", true); step3(); return; }
+        if (a === "next3") {
+          const code = String($("#co-code").value || "").trim(); why = String($("#co-why").value || "").trim();
+          if (code.toUpperCase() !== String(p ? p.code : key).toUpperCase()) return toast("The " + (p ? "project code" : "year") + " does not match.", true);
+          if (!why) return toast("Give a reason.", true);
+          step4(); return;
+        }
+        if (a === "delete") {
+          m.querySelectorAll("button").forEach((x) => { x.disabled = true; }); busy("Deleting…");
+          const pkg = saved ? "Google Drive: " + saved.folder : "Downloaded: " + dl.name + " (" + fmtDate(today()) + ")";
+          try {
+            const r = await coDelete(kind, key, why, pkg);
+            await coTell(label + " deleted by " + staffName(state.user) + " after export (" + (r.records || 0) + " records). Package: " + pkg);
+            closeModal(); render(); toast(label + " deleted. Package: " + pkg);
+          } catch (e) { m.querySelectorAll("button").forEach((x) => { x.disabled = false; }); busy(""); toast(e.message, true); }
+        }
+      });
+    }
+    step1();
+  }
+  function closeoutCard(u) {
+    const projs = db.projects.filter((p) => p.archived_on).sort((a, b) => String(a.archived_on).localeCompare(String(b.archived_on)));
+    const live = projs.filter((p) => !p.removed_at), gone = projs.filter((p) => p.removed_at);
+    const pRow = (p) => { const T = coProjectBundle(p).tables, d = coDays(p.archived_on), ready = coReady(p);
+      return `<div class="co-row"><div><b>${esc(p.code)}</b> · ${esc(p.name)}<small>Archived ${esc(fmtDate(p.archived_on))} (${d >= 365 ? Math.floor(d / 365) + " year" + (d >= 730 ? "s" : "") : d + " day" + (d === 1 ? "" : "s")})</small></div>
+        <div><small>Contains</small>${T.daily_reports.length} reports · ${T.requests.length} requests · ${T.documents.length} drawings · ${coCount(T)} records</div>
+        <div>${ready ? '<span class="co-due">Ready to close out</span>' : `<span class="muted small">Ready ${esc(fmtDate(new Date(Date.parse(p.archived_on) + 365 * 864e5).toISOString()))}</span>`}</div>
+        <div class="co-acts">${btn("Export", () => closeoutWizard("project", p.id, "export"), "small")}<button class="btn small danger" ${ready ? "" : "disabled"} data-act="${act(() => closeoutWizard("project", p.id, "delete"))}">Delete…</button></div></div>`; };
+    const years = coYears();
+    const yRow = (y) => { const T = coYearBundle(y).tables, closed = yearClosed(y), ready = y <= thisYear() - 2 && !closed;
+      return `<div class="co-row"><div><b>Year ${y}</b><small>${closed ? "Closed out " + esc(fmtDate(closed.at)) : ready ? "2 or more years old" : "Kept until January " + (y + 3)}</small></div>
+        <div><small>Contains</small>${T.stock_moves.length} stock moves · ${T.leave.length} leave/overtime · ${T.audit_log.length} log lines</div>
+        <div>${closed ? '<span class="muted small">Done</span>' : ready ? '<span class="co-due">Ready</span>' : '<span class="muted small">Not yet</span>'}</div>
+        <div class="co-acts">${btn("Export", () => closeoutWizard("year", y, "export"), "small")}<button class="btn small danger" ${ready ? "" : "disabled"} data-act="${act(() => closeoutWizard("year", y, "delete"))}">Delete…</button></div></div>`; };
+    return `<section class="card closeout"><h2>Project close-out</h2><p class="muted small">Archived projects. After 1 year a project is ready to close out: export it first (Google Drive or Download), then it can be deleted from the system. Only the MD and the System Admin see this.</p>
+      ${live.length ? live.map(pRow).join("") : '<p class="muted">No archived projects.</p>'}
+      ${gone.length ? `<h3>Deleted after close-out</h3>${table([{ label: "Project", get: (p) => `<b>${esc(p.code)}</b> · ${esc(p.name)}` }, { label: "Deleted", get: (p) => fmtDate(p.removed_at) + " · " + esc(staffName(p.removed_by)) }, { label: "Package", get: (p) => esc(p.package_ref || "") }], gone)}` : ""}</section>
+      <section class="card closeout"><h2>Yearly close-out (company data)</h2><p class="muted small">Stock movements, leave and overtime, announcements, alerts and the activity log of a year 2 or more years old. Staff, stock items and stock balances always stay.</p>
+      ${years.length ? years.map(yRow).join("") : '<p class="muted">No earlier years yet.</p>'}</section>`;
+  }
+
   // v43 (approved by Jack): Settings for the System Admin / MD / backup admin = summary tiles + tabs
   // (Overview · Announcements · Permissions · Devices · Activity log · Files & data). Other roles keep their short page.
   function dataCard() {
@@ -6001,11 +6335,12 @@
   SCREENS.admin = (u) => {
     const sys = isAdminPage(u);
     if (!sys) return `<h1>Settings</h1><p class="muted">${canAnnounce(u) ? "Send announcements to staff." : "Project settings."}</p>${canAnnounce(u) ? annCard(u) : ""}${projectSettingsCard(u)}`; // HR: announcements; QS: project settings
-    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]]);
+    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], canCloseout(u) ? [["closeout", "Close-out"]] : []);
     const go = (k) => { state.tab.settings = k; render(); };
     const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
     const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + permEditor(u)
-      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : fileStorageCard(u) + dataCard();
+      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : fileStorageCard(u) + dataCard();
+    AFTER.push(() => { const on = document.querySelector(".st-tabs .tab.on"), bar = on && on.parentElement; if (on && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2); });
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
       ${settingsTiles(go)}<div class="st-tabs">${T.html}</div>${body}`;
   };

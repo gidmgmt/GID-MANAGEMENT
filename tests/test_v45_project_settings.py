@@ -1,4 +1,4 @@
-"""v45 (asked by Jack): Project settings on the project page. The creator, the project's PM, the MD and the System Admin
+"""v45 (asked by Jack): Project settings on the project page. The MD, QS, the System Admin and the project's PM
 can change name, client, city, dates, contract value and the site location; only the MD / System Admin change the PM;
 the code stays fixed. Other people do not see the button."""
 import asyncio, os, sys
@@ -52,19 +52,17 @@ async def main():
             check(await pg.locator('#mform select[name="pm_id"]').count() == 1, f"{tag}: MD can change the PM")
             await pg.keyboard.press("Escape")
             # others: no button
-            for who in ("s11", "s04", "s31"):
+            for who in ("s11", "s04", "s39", "s18"):
                 await login(pg, who, "projects/p1"); await pg.wait_for_timeout(400)
                 check(await pg.locator(".main .btn", has_text="Project settings").count() == 0, f"{tag}: {who} has no Project settings")
             await ctx.close()
-        # creator who is not PM of the project (new project made by PM s04, then PM changed by MD)
+        # QS (s31) may edit any project; a PM who only created a project but is not its PM may not
         ctx = await new_context(b); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
-        await login(pg, "s04", "projects")
-        await pg.evaluate("""() => { const k='gid-demo-v6', d=JSON.parse(localStorage.getItem(k)); d.projects.push({id:'pz', code:'GID-TEST-099', name:'Test job', client:'X', pm_id:'s05', status:'Active', progress:0, lat:11.5, lng:104.9, start_date:'2026-12-01', end_date:'2027-06-01'});
-          d.audit_log.push({id:'az', at:new Date().toISOString(), actor_id:'s04', action:'Created', tbl:'projects', record_id:'pz', summary:'New project GID-TEST-099'}); localStorage.setItem(k, JSON.stringify(d)); }""")
-        await login(pg, "s01", "projects")
-        await pg.evaluate("() => { const k='gid-demo-v6', d=JSON.parse(localStorage.getItem(k)); const s=d.app_settings.find(x=>x.key==='pm_scope'); if (s) s.value={mode:'all'}; else d.app_settings.push({key:'pm_scope', value:{mode:'all'}}); localStorage.setItem(k, JSON.stringify(d)); }")
-        await login(pg, "s04", "projects/pz"); await pg.wait_for_timeout(400)
-        check(await pg.locator(".main .btn", has_text="Project settings").count() >= 1, "creator (not the PM) sees Project settings")
+        await login(pg, "s31", "projects/p1"); await pg.wait_for_timeout(400)
+        check(await pg.locator(".main .btn", has_text="Project settings").count() >= 1, "QS sees Project settings")
+        await pg.locator(".main .btn", has_text="Project settings").first.click(); await pg.wait_for_selector("#mform")
+        check(await pg.locator('#mform select[name="pm_id"]').count() == 0, "QS cannot change the PM")
+        await pg.keyboard.press("Escape")
         check(not errs, f"no page errors {errs[:3]}")
         await b.close()
     print(f"\n{passes} passed, {len(fails)} failed")
