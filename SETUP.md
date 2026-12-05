@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 44
+- **Archived projects are now a tab (asked by Jack):** Projects & Tasks shows **Projects · Tasks · Archived (N)**. The old grey "Archived" button beside the search is gone. The tab shows only when at least one project is archived; Restore works from there as before.
+
 ## Version 43
 - **Settings rearranged (approved by Jack):** for the System Admin, MD and backup admin, Settings now has 4 tiles at the top (System health, Devices online, Telegram linked, Last change; tap one to open it) and tabs: **Overview · Announcements · Permissions · Devices · Activity log · Files & data**. Only one topic shows at a time.
 - **Activity log:** search by name or details, filter by action and by period (7 days, 30 days, all), and **Download CSV** to open it in Excel.

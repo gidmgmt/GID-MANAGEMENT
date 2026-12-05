@@ -2505,20 +2505,22 @@
 
   SCREENS.projects = (u) => {
     if (state.pid) { const pp = byId("projects", state.pid); if (pp && inScope(u, pp.id)) return projectPage(u, pp); }
-    const T = tabs("projects", [["projects", "Projects"], ["tasks", "Tasks"]]);
-    if (T.cur === "projects") {
-      const arch = !!state.projArch, archN = archivedProjects(u).length;
+    // v44 (asked by Jack): archived projects are a third tab next to Projects and Tasks (was a button beside the search)
+    const archN = archivedProjects(u).length;
+    if (!archN && state.tab.projects === "archived") state.tab.projects = "projects";
+    const T = tabs("projects", [["projects", "Projects"], ["tasks", "Tasks"]].concat(archN ? [["archived", "Archived (" + archN + ")"]] : []));
+    if (T.cur === "projects" || T.cur === "archived") {
+      const arch = T.cur === "archived";
       const rows = (arch ? archivedProjects(u) : myProjects(u)).filter((p) => matchSearch(p, ["code", "name", "client"]));
       const canArch = (p) => p.status === "Completed" && canManageProject(u, p.id);
       const archCol = { label: "", get: (p) => arch ? (canManageProject(u, p.id) ? `<span class="proj-arch">${btn("Restore", () => restoreProject(p), "small")}</span>` : "")
         : canArch(p) ? `<span class="proj-arch">${btn("Archive", () => archiveProject(p), "small")}</span>` : "" };
-      const toggle = archN || arch ? `<button class="bt small${arch ? " primary" : ""}" data-act="${act(() => { state.projArch = !arch; render(); })}">${arch ? "Back to active projects" : "Archived (" + archN + ")"}</button>` : "";
       const html = table([{ label: "Code", get: (p) => esc(p.code) }, { label: "Project", get: (p) => `<b>${esc(p.name)}</b><br><small>${esc(p.client)}</small>` },
           { label: "PM", get: (p) => esc(staffName(p.pm_id)) }, { label: "Progress", get: (p) => bar(p.progress) + `<small>${esc(p.progress)}%</small>` },
           { label: "Finish", get: (p) => fmtDate(p.end_date) }, { label: arch ? "Archived" : "Status", get: (p) => arch ? fmtDate(p.archived_on) : badge(p.status) }, archCol], rows, openProject)
         .replace(/<tr ([^>]*)>(?=(?:(?!<\/tr>)[\s\S])*?proj-arch)/g, (m, a) => `<tr ${a.replace('class="click"', 'class="click swipe"')}>`);
       AFTER.push(swipeRows);
-      return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { project: false, extra: toggle, buttons: !arch && canManageProject(u) ? btn("New project", () => newProject(u), "primary") : "" })}
+      return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { project: false, buttons: !arch && canManageProject(u) ? btn("New project", () => newProject(u), "primary") : "" })}
         ${arch ? '<p class="muted small">Archived projects are hidden from every list. Nothing is deleted: open one to see its records, or restore it.</p>' : ""}${html}
         ${!arch && rows.some(canArch) ? '<p class="muted small only-phone">Swipe a completed project to the left to archive it.</p>' : ""}`;
     }
