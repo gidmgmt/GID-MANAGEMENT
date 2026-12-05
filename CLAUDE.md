@@ -42,6 +42,7 @@ Plain HTML/JS, no build step. Files:
   - Alerts: `NOTE_MODULE`, `NOTE_ICON`, `directRecipients()` → `notifications` table → Supabase trigger `notify_telegram` → Telegram.
   - Dates: always local Phnom Penh dates (`today()`, `dateInPP()`), never `toISOString().slice(0,10)`.
   - PDFs: `makePdf()` with English and Khmer labels.
+- `help.js` + `help/`: help videos (v41). `GID_HELP.chapters` lists the 17 chapters (file names must match `help/GID-Help-NN-<slug>.mp4` and `.jpg`); `GID_HELP.open(nos, start)` is the player. Sign-in link plays chapters 2 and 3; `SCREENS.help` shows all. Videos are made outside the repo (recorded from the demo with live permissions) and copied in small (about 2 MB).
 - `i18n.js` + `i18n-km.js`: Khmer by exact string plus regex patterns `[regex, (m, tr) => …]`. Every new English UI string needs a Khmer entry.
 - `styles.css`: light and dark (`html[data-theme="dark"]`), phone breakpoint 640px. Wide tables inside windows go in `<div class="tscroll">`.
 - `supabase/`:

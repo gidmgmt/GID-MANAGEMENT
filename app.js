@@ -1868,9 +1868,29 @@
     ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
     ["cost", "Cost & Claims", "cost", "Money & materials"], ["subs", "Subcontractors", "subs", "Money & materials"], ["procurement", "Procurement", "procurement", "Money & materials"],
     ["stock", "Stock", "stock", "Money & materials"], ["finance", "Finance", "finance", "Money & materials"],
-    ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"]
+    ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
+    ["help", "Help videos", null, "Help"]
   ];
   const navVisible = (u, mod) => mod === null || (mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : can(u, mod, "view") || level(u, mod) === "own");
+
+  // ---------- HELP VIDEOS ----------
+  // Short chapters (English voice, Khmer subtitles) from help.js; the person's own team is shown first.
+  const helpTeamOf = (u) => isSiteEng(u) ? "site" : isDesigner(u) ? "design" : (hasTag(u, "PM") || db.projects.some((p) => p.pm_id === u.id)) ? "pm" : "all";
+  SCREENS.help = (u) => {
+    const H = window.GID_HELP;
+    if (!H) return `<h1>Help videos</h1><div class="empty">The help videos could not load. Check your connection and open the page again.</div>`;
+    const mine = helpTeamOf(u), pick = state.helpTeam || mine;
+    const order = ["all", "site", "design", "pm"];
+    const chip = (k, l) => btn(l, () => { state.helpTeam = k; render(); }, "small" + (pick === k ? " primary" : ""));
+    const shown = pick === "every" ? H.chapters : H.chapters.filter((c) => c.team === pick || (pick !== "all" && c.team === "all"));
+    const card = (c, nos) => `<button class="hv-card" data-act="${act(() => H.open(nos, c.no))}"><span class="hv-thumb" style="background-image:url('${esc(c.poster)}')"><span class="hv-play">${svgI("help")}</span></span>
+      <span class="hv-meta"><small>Chapter ${c.no} · ${esc(H.teams[c.team])}</small><b>${esc(c.title)}</b></span></button>`;
+    const groups = order.filter((t) => shown.some((c) => c.team === t));
+    const nos = shown.map((c) => c.no);
+    return `<h1>Help videos</h1><p class="muted">Short videos: English voice with Khmer subtitles. Watch the ones for your team first.</p>
+      <div class="hv-filter">${chip("every", "All chapters")}${order.map((k) => chip(k, H.teams[k] + (k === mine && k !== "all" ? " (you)" : ""))).join("")}</div>
+      ${groups.map((t) => `<section class="hv-sec"><h3>${esc(H.teams[t])}</h3><div class="hv-grid">${shown.filter((c) => c.team === t).map((c) => card(c, nos)).join("")}</div></section>`).join("")}`;
+  };
 
   // ---------- HOME ----------
   SCREENS.home = (u) => {
@@ -2000,6 +2020,10 @@
       $("#mr-p", m).onchange = (e) => { pid = e.target.value; paint(); };
       m.querySelectorAll("[data-k]").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "change", () => { lines[el.dataset.i][el.dataset.k] = el.value; paint(); }));
       m.querySelectorAll("[data-rm]").forEach((el) => el.onclick = () => { lines.splice(Number(el.dataset.rm), 1); paint(); });
+      // keep typed values as they are typed, and keep the box focused when a button is pressed, so the
+      // first tap on "+ Add item", "Submit request" or × is not lost to the form redrawing when the box loses focus
+      m.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("input", () => { lines[el.dataset.i][el.dataset.k] = el.value; }));
+      m.querySelectorAll("#mr-add, #mr-go, [data-rm]").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
       $("#mr-add", m).onclick = () => { lines.push({ item_id: "", name: "", qty: "", cost: "" }); paint(); };
       $("#mr-go", m).onclick = async (e) => {
         const c = calc().filter((x) => x.item_id && x.q > 0);
@@ -4628,6 +4652,7 @@
     handover: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="m9 14 2 2 4-4"/>',
     svr: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/>',
     dashboard: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
+    help: '<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l6-3.5z"/>',
     home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/>',
     requests: '<path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/>',
     projects: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',

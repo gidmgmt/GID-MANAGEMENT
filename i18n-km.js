@@ -1075,3 +1075,22 @@ Object.assign(window.GID_KM, {
   "Example: DIMSUM EMPEROR": "ឧទាហរណ៍៖ DIMSUM EMPEROR", "Type the project name.": "សូមវាយឈ្មោះគម្រោង។",
   "These tasks are for you. To give work to someone else, ask the Head of Design, a PM, QS or the MD.": "កិច្ចការទាំងនេះសម្រាប់អ្នក។ ដើម្បីផ្តល់ការងារឱ្យអ្នកផ្សេង សូមស្នើប្រធានផ្នែករចនា PM QS ឬនាយក។"
 });
+
+// ---------- v41: help videos ----------
+Object.assign(window.GID_KM, {
+  "Help videos": "វីដេអូជំនួយ", "Help": "ជំនួយ", "Help video": "វីដេអូជំនួយ",
+  "Help video: create your account and get alerts": "វីដេអូជំនួយ៖ បង្កើតគណនី និងទទួលការជូនដំណឹង",
+  "Short videos: English voice with Khmer subtitles. Watch the ones for your team first.": "វីដេអូខ្លីៗ៖ សំឡេងអង់គ្លេស មានអក្សររត់ខ្មែរ។ សូមមើលវីដេអូសម្រាប់ក្រុមរបស់អ្នកជាមុនសិន។",
+  "The help videos could not load. Check your connection and open the page again.": "វីដេអូជំនួយមិនអាចបើកបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយបើកទំព័រម្តងទៀត។",
+  "All chapters": "ជំពូកទាំងអស់", "Project managers": "អ្នកគ្រប់គ្រងគម្រោង", "English voice · Khmer subtitles": "សំឡេងអង់គ្លេស · អក្សររត់ខ្មែរ",
+  "What is GID": "GID ជាអ្វី", "Create your account and sign in": "បង្កើតគណនី និងចូលប្រើ", "Find your way": "ស្វែងរកផ្លូវក្នុងកម្មវិធី",
+  "Leave, overtime and schedule": "ច្បាប់ឈប់សម្រាក ម៉ោងបន្ថែម និងកាលវិភាគ", "Morning report": "របាយការណ៍ពេលព្រឹក", "End of day report": "របាយការណ៍ចុងថ្ងៃ",
+  "Overtime, no signal, edit a report": "ម៉ោងបន្ថែម គ្មានសេវា កែរបាយការណ៍", "Material request and delivery": "សំណើសម្ភារៈ និងការដឹកជញ្ជូន",
+  "Your tasks": "កិច្ចការរបស់អ្នក", "Design daily work": "ការងាររចនាប្រចាំថ្ងៃ", "Drawings: upload and review": "គំនូរ៖ បញ្ចូល និងពិនិត្យ",
+  "Tasks for designers": "កិច្ចការសម្រាប់អ្នករចនា", "Approvals for PMs": "ការអនុម័តសម្រាប់ PM", "Review site and design reports": "ពិនិត្យរបាយការណ៍ការដ្ឋាន និងរចនា",
+  "Give tasks and follow progress": "ផ្តល់កិច្ចការ និងតាមដានវឌ្ឍនភាព", "Your project page": "ទំព័រគម្រោងរបស់អ្នក"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Chapter (\d+) · (.+)$/, (m, tr) => "ជំពូក " + m[1] + " · " + (tr(m[2]) || m[2])],
+  [/^(Site engineers|Designers|Project managers) \(you\)$/, (m, tr) => (tr(m[1]) || m[1]) + " (អ្នក)"]
+);

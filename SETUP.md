@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 41
+- **Help videos:** 17 short how-to videos (English voice, Khmer subtitles), in the new menu item **Help videos** (under Help) for everyone. Each person sees the videos for everyone plus their own team first (site engineers, designers or project managers); "All chapters" shows all 17. Videos play one after another.
+- **Help video on the sign-in screen:** the link "Help video: create your account and get alerts" plays chapter 2 (create account, sign in, put GID on the phone) and chapter 3 (Telegram alerts), so new staff can set up before they sign in.
+- **Fix: material request form:** typing a quantity and then tapping "+ Add item" or "Submit request" straight away now works on the first tap (before, the first tap was sometimes lost).
+- The videos are in the `help/` folder (small files, about 2 MB each, so they play well on site phones). No database change.
+
 ## Version 40
 - **New task, Project:** the "Project name" box now shows only when "Other project (type the name)" is chosen. Designers can choose from all of the company's projects (before, a designer who was not on a project's team saw only "Other project"). Your own tasks always show in your task list.
 
