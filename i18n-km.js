@@ -1125,7 +1125,8 @@ window.GID_KM_PATTERNS.unshift(
   [/^(\d+) problems?$/, (m) => m[1] + " បញ្ហា"],
   [/^(\d+) entr(?:y|ies)$/, (m) => m[1] + " កំណត់ត្រា"],
   [/^(\d+) entries · showing the newest (\d+) \(Download CSV has all\)$/, (m) => m[1] + " កំណត់ត្រា · បង្ហាញ " + m[2] + " ថ្មីបំផុត (ទាញយក CSV មានទាំងអស់)"],
-  [/^(\d+) signed in · (\d+) phones?$/, (m) => m[1] + " បានចូល · ទូរស័ព្ទ " + m[2]]
+  [/^(\d+) signed in · (\d+) phones?$/, (m) => m[1] + " បានចូល · ទូរស័ព្ទ " + m[2]],
+  [/^(\d+) (?:person|people) signed in · (\d+) devices?$/, (m) => m[1] + " នាក់បានចូល · ឧបករណ៍ " + m[2]]
 );
 
 // ---------- v45: Project settings ----------

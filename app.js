@@ -6450,12 +6450,12 @@
     const db_ = Store.mode === "supabase", all = staffNow(), linked = all.filter((s) => String(s.telegram_chat_id || "").trim()).length;
     const probs = [!db_ ? "Database" : "", db_ && tgStatus.checked && !tgStatus.ready ? "Telegram bot" : "", !linked ? "Telegram" : ""].filter(Boolean);
     if (!DEV.loaded && !DEV.tried && !DEV.missing) AFTER.push(() => { DEV.tried = true; devLoad().then(() => { if (state.route === "admin") render(); }, () => { /* offline */ }); });
-    const actv = DEV.list.filter((d) => d.status === "active"), online = actv.filter((d) => minsAgo(d.last_seen) <= ONLINE_MIN).length, phones = actv.filter((d) => d.kind !== "Computer").length;
+    const actv = DEV.list.filter((d) => d.status === "active"), online = actv.filter((d) => minsAgo(d.last_seen) <= ONLINE_MIN).length;
     const last = db.audit_log.slice().sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
     const tile = (k, t, big, sub, bad) => `<button class="st-tile" data-act="${act(() => go(k))}"><small>${t}</small><b class="${bad ? "st-bad" : ""}">${big}</b><span>${sub}</span></button>`;
     return `<div class="st-tiles">
       ${tile("overview", "System health", probs.length ? probs.length + (probs.length === 1 ? " problem" : " problems") : "All good", probs.length ? esc(probs.join(" · ")) : "Database and Telegram working", probs.length)}
-      ${tile("devices", "Devices online", DEV.loaded ? String(online) : "…", DEV.loaded ? `${actv.length} signed in · ${phones} ${phones === 1 ? "phone" : "phones"}` : "Loading…")}
+      ${tile("devices", "Devices online", DEV.loaded ? String(online) : "…", DEV.loaded ? (() => { const ppl = new Set(actv.map((d) => d.staff_id).filter(Boolean)).size; return `${ppl} ${ppl === 1 ? "person" : "people"} signed in · ${actv.length} ${actv.length === 1 ? "device" : "devices"}`; })() : "Loading…")}
       ${tile("overview", "Telegram linked", `${linked} of ${all.length}`, "staff with alerts", !linked)}
       ${tile("log", "Last change", last ? fmtDate(last.at) + " " + timeOf(last.at) : "None yet", last ? esc(staffName(last.actor_id) + " · " + last.action) : "")}
     </div>`;
