@@ -49,6 +49,9 @@ async def route(r):
     if "xlsx" in u and u.endswith(".js") or "jszip" in u:
         p = _lib("xlsx/dist/xlsx.full.min.js" if "xlsx" in u else "jszip/dist/jszip.min.js")
         return await r.fulfill(path=p, content_type="text/javascript") if p else await r.fulfill(body="", content_type="text/javascript")
+    if "leaflet" in u:  # v47 satellite map: Leaflet served locally; the photo tiles below stay offline
+        p = _lib("leaflet/dist/leaflet.js" if u.endswith(".js") else "leaflet/dist/leaflet.css")
+        return await r.fulfill(path=p, content_type="text/javascript" if u.endswith(".js") else "text/css") if p else await r.abort()
     if "fonts.g" in u or "jsdelivr" in u:
         return await r.fulfill(body="", content_type="text/css")
     if u.endswith("/config.js") or "/config.js?" in u:  # force local mode

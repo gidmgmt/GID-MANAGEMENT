@@ -266,6 +266,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 47
+- **Satellite map (approved by Jack):** the dashboard map box now shows real satellite photos (Esri). It opens on all of Cambodia; tap a bubble or a project in the list and the map flies to the site, with a small pin, the 200 m site circle and the project card. **← All Cambodia** zooms back out. The site photos for every project are loaded in the background so a tap is quick. With no internet the old drawn map is shown instead.
+- **Dashboard rearranged (approved by Jack):** 9 boxes in 5 even rows. Map full width; then Requests (tabs Waiting / Recent), Daily reports today and Checks for the MD, all the same height; then one **Sites and projects** box with tabs Progress · This week · Projects · Site visits; then Money (Spent vs billed, Spend by category); then Stock. "Today's schedule" left the dashboard (it is still in My work and This week). The chosen tab is remembered.
+
 ## Version 46
 - **Project settings, who can use it (set by Jack):** the MD, QS, the System Admin and the project's PM. Only the MD or System Admin can change the PM.
 - **Close-out (asked and approved by Jack):** new tab **Settings → Close-out**, for the MD and the System Admin only.

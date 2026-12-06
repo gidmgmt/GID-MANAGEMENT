@@ -66,7 +66,7 @@ window.GID_KM = {
   "Workers today": "កម្មករថ្ងៃនេះ", "Bubble size": "ទំហំរង្វង់", "Bubble size: contract value": "ទំហំរង្វង់៖ តម្លៃកិច្ចសន្យា",
   "Bubble size: workers on site today": "ទំហំរង្វង់៖ កម្មករនៅការដ្ឋានថ្ងៃនេះ", "Bubble size: open issues": "ទំហំរង្វង់៖ បញ្ហាមិនទាន់ដោះស្រាយ",
   "Contract value": "តម្លៃកិច្ចសន្យា", "Contract": "កិច្ចសន្យា", "Plan today": "ផែនការថ្ងៃនេះ", "PM": "អ្នកគ្រប់គ្រងគម្រោង", "Open project": "បើកគម្រោង", "Zoom in": "ពង្រីក", "Zoom out": "បង្រួម",
-  "Show all Cambodia": "បង្ហាញកម្ពុជាទាំងមូល", "No project in this filter.": "គ្មានគម្រោងក្នុងតម្រងនេះ។", "Interactive map of Cambodia with GID projects": "ផែនទីកម្ពុជាជាមួយគម្រោង GID",
+  "Show all Cambodia": "បង្ហាញកម្ពុជាទាំងមូល", "← All Cambodia": "← កម្ពុជាទាំងមូល", "Sites and projects": "ទីតាំង និងគម្រោង", "Waiting": "កំពុងរង់ចាំ", "Recent": "ថ្មីៗ", "No project in this filter.": "គ្មានគម្រោងក្នុងតម្រងនេះ។", "Interactive map of Cambodia with GID projects": "ផែនទីកម្ពុជាជាមួយគម្រោង GID",
   "Phnom Penh": "ភ្នំពេញ", "Siem Reap": "សៀមរាប", "Battambang": "បាត់ដំបង", "Sihanoukville": "ក្រុងព្រះសីហនុ", "Kampot": "កំពត", "Kampong Cham": "កំពង់ចាម", "Kratie": "ក្រចេះ",
   "Stung Treng": "ស្ទឹងត្រែង", "Poipet": "ប៉ោយប៉ែត", "Koh Kong": "កោះកុង", "Banlung": "បានលុង", "Takeo": "តាកែវ",
   // ---------- notifications ----------

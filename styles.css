@@ -950,7 +950,33 @@ html[lang="km"] .nav a, html[lang="km"] .btn, html[lang="km"] .tab { letter-spac
 .mpin.dim { opacity: .3; }
 .mpin .live { fill: #fff; stroke: #2fcf74; stroke-width: calc(1.5px / var(--z, 1)); }
 .mpin .cnt { fill: #0b1a12; font-weight: 800; text-anchor: middle; pointer-events: none; }
-.mzoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 4px; }
+.mzoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 4px; z-index: 2; }
+/* v47: satellite photo map */
+.msat { position: absolute; inset: 0; z-index: 0; display: none; background: #07110b; }
+.mapstage.sat { aspect-ratio: 600 / 518; }
+.mapstage.sat > svg { display: none; }
+.mapstage.sat .msat { display: block; }
+.mapstage.sat .mlegend { z-index: 2; bottom: 18px; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+.msat .leaflet-control-attribution { background: rgba(0, 0, 0, .45); color: rgba(255, 255, 255, .7); font-size: 9px; }
+.msat .leaflet-control-attribution a { color: inherit; }
+.mapstage .mback { position: absolute; left: 10px; top: 10px; z-index: 2; border: 1px solid rgba(127, 211, 154, .3); background: rgba(11, 26, 18, .82); color: #e8f5ec; font: 700 13px inherit; font-family: inherit; padding: 7px 12px; border-radius: 999px; cursor: pointer; }
+.mapstage .mback[hidden] { display: none; }
+.msat.leaflet-container { background: #0b1a12; }
+.sbub { position: relative; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; cursor: pointer; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 16px rgba(0, 0, 0, .45); }
+.sbub::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; border: 1.5px solid currentColor; opacity: .55; animation: mring 2.4s ease-out infinite; }
+.sbub.ok { background: #2fcf74; color: #2fcf74; } .sbub.risk { background: #ffb020; color: #ffb020; } .sbub.late { background: #ff5a52; color: #ff5a52; } .sbub.hold, .sbub.done { background: #8fa79a; color: #8fa79a; }
+.sbub span { color: #10180f; } .sbub.on { box-shadow: 0 0 0 3px #fff, 0 0 22px rgba(255, 255, 255, .7); }
+.sbub .live { position: absolute; right: -2px; top: -2px; width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 1.5px solid #2fcf74; }
+.spin { position: relative; width: 14px; height: 14px; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 2.5px #fff, 0 1px 6px rgba(0, 0, 0, .6); }
+.spin.ok { background: #2fcf74; } .spin.risk { background: #ffb020; } .spin.late { background: #ff5a52; } .spin.hold, .spin.done { background: #8fa79a; }
+.spin b { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); white-space: nowrap; font-size: 11px; color: #fff; background: rgba(10, 20, 14, .85); padding: 2px 7px; border-radius: 6px; }
+@media (max-width: 640px) {
+  .mapstage.sat { aspect-ratio: 1 / 1; }
+  .mapstage.sat .mtip { width: auto; right: 10px; bottom: 22px !important; padding: 8px 10px; }
+  .mapstage.sat .mtip .mt-g { display: none; }
+  .mapstage.sat .mtip .mt-n { margin: 1px 0 2px; }
+  .mapstage.sat .mtip .bar { margin: 4px 0 6px; }
+}
 .mzoom button { width: 32px; height: 32px; border-radius: 10px; border: 1px solid rgba(127, 211, 154, .25); background: rgba(11, 26, 18, .75); color: #e8f5ec; font-size: 17px; font-weight: 700; cursor: pointer; }
 .mzoom button:hover { background: rgba(47, 207, 116, .25); }
 .mlegend { position: absolute; left: 10px; bottom: 8px; right: 52px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: rgba(232, 245, 236, .8); pointer-events: none; }
@@ -1897,3 +1923,23 @@ html[data-theme="dark"] .co-ok { color: #81c784; }
 .co-danger { border: 1px solid #e0a39c; background: #fdeceb; color: #5a1e18; border-radius: 12px; padding: 12px; margin: 0 0 12px; }
 html[data-theme="dark"] .co-danger { background: #3a1c19; color: #ffd8d3; border-color: #7a3a33; }
 @media (max-width: 640px) { .co-row { grid-template-columns: 1fr; gap: 6px; } .co-acts { justify-content: flex-start; } .co-list { columns: 1; } }
+
+/* v47: dashboard in 5 even rows; boxes with tabs */
+.dash > .card.eq { height: 400px; overflow: auto; }
+.dash > .card.eq > * { flex-shrink: 0; }
+.tcard .card-head { flex-wrap: wrap; gap: 8px; }
+.ttabs { display: flex; gap: 4px; margin-left: auto; background: rgba(0, 0, 0, .045); padding: 3px; border-radius: 999px; max-width: 100%; overflow-x: auto; }
+html[data-theme="dark"] .ttabs { background: rgba(255, 255, 255, .07); }
+.ttabs button { flex-shrink: 0; border: 0; background: none; padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.ttabs button.on { background: var(--card, #fff); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.tcard .tpane[hidden] { display: none; }
+.tcard.c12 .tpane { min-height: 260px; }
+.tlink { text-align: right; margin-top: 10px; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .dash > .card.eq { height: auto; max-height: 440px; }
+  .ttabs { margin-left: 0; width: 100%; overflow: visible; }
+  .ttabs button { flex: 1 1 0; min-width: 0; padding: 7px 4px; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (min-width: 1001px) and (max-width: 1280px) { .dash > .c4 { grid-column: span 4; } .dash > .c8 { grid-column: span 8; } }
+@media (min-width: 641px) and (max-width: 1000px) { .dash > .card.eq { grid-column: 1 / -1; height: auto; max-height: 440px; } }
+@media (max-width: 640px) { .ttabs button { white-space: normal; line-height: 1.25; overflow: visible; text-overflow: clip; } }

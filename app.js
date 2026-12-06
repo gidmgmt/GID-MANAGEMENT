@@ -3804,9 +3804,14 @@
     const all = db.site_visits, open = all.filter((v) => ["Lead", "Quoted"].includes(v.status)), y = today().slice(0, 4);
     const won = all.filter((v) => v.status === "Won" && String(v.visit_date).startsWith(y)), lost = all.filter((v) => v.status === "Lost" && String(v.visit_date).startsWith(y));
     const recent = all.slice().sort((a, b) => String(b.visit_date).localeCompare(String(a.visit_date))).slice(0, 4);
-    return `<section class="card c4 svrcard"><div class="card-head"><h2>Site visits</h2><a class="link" href="#svr">View all</a></div>
-      <div class="svrstats"><div><b>${open.length}</b><small>Open leads</small></div><div><b>${money(open.reduce((a, v) => a + svrValue(v), 0))}</b><small>Pipeline value</small></div><div><b>${won.length}/${won.length + lost.length}</b><small>Won ${y}</small></div></div>
-      <ul class="hist">${recent.map((v) => `<li data-act="${act(() => openSvr(v))}" class="click"><b>${esc(v.svr_no)}</b> ${esc(v.client)} ${badge(v.status)}<small>${esc(fmtDate(v.visit_date))} · ${esc(v.work_type)}</small></li>`).join("") || "<li>No site visits yet.</li>"}</ul></section>`;
+    return `<section class="card c4 svrcard"><div class="card-head"><h2>Site visits</h2><a class="link" href="#svr">View all</a></div>${svrDashBody()}</section>`;
+  }
+  function svrDashBody() {
+    const all = db.site_visits, open = all.filter((v) => ["Lead", "Quoted"].includes(v.status)), y = today().slice(0, 4);
+    const won = all.filter((v) => v.status === "Won" && String(v.visit_date).startsWith(y)), lost = all.filter((v) => v.status === "Lost" && String(v.visit_date).startsWith(y));
+    const recent = all.slice().sort((a, b) => String(b.visit_date).localeCompare(String(a.visit_date))).slice(0, 4);
+    return `<div class="svrcard"><div class="svrstats"><div><b>${open.length}</b><small>Open leads</small></div><div><b>${money(open.reduce((a, v) => a + svrValue(v), 0))}</b><small>Pipeline value</small></div><div><b>${won.length}/${won.length + lost.length}</b><small>Won ${y}</small></div></div>
+      <ul class="hist">${recent.map((v) => `<li data-act="${act(() => openSvr(v))}" class="click"><b>${esc(v.svr_no)}</b> ${esc(v.client)} ${badge(v.status)}<small>${esc(fmtDate(v.visit_date))} · ${esc(v.work_type)}</small></li>`).join("") || "<li>No site visits yet.</li>"}</ul></div>`;
   }
   // ---------- SVR PDF (Option B: Site Visit & Survey Report) ----------
   const SVT = {
@@ -4860,6 +4865,7 @@
             <g class="mcities">${CITIES.map(([n, la, lo]) => { const [x, y] = mp(lo, la); return `<g class="mcity" transform="translate(${x.toFixed(1)},${y.toFixed(1)})"><circle r="2.2"/><text x="5" y="3.5">${esc(n)}</text></g>`; }).join("")}</g>
             <g class="mlinks"></g><g class="mpins"></g>
           </g></svg>
+        <div class="msat"></div><button class="mback" hidden>← All Cambodia</button>
         <div class="mzoom"><button aria-label="Zoom in" data-z="in">+</button><button aria-label="Zoom out" data-z="out">−</button><button aria-label="Show all Cambodia" data-z="reset">⤢</button></div>
         <div class="mtip" role="status"></div>
         <div class="mlegend"><span><i class="ok"></i>On track</span><span><i class="risk"></i>At risk</span><span><i class="late"></i>Behind schedule</span><span class="msz">Bubble size: ${st.size === "value" ? "contract value" : st.size === "workers" ? "workers on site today" : "open issues"}</span></div>
@@ -4869,13 +4875,16 @@
           <i class="hd ${i.h.key}"></i><span><b>${esc(i.p.code)}</b> ${esc(i.p.name)}<small>${esc(i.p.location || "")} · ${esc(i.h.label)}${i.h.plan != null ? ` · ${esc(i.p.progress)}% vs plan ${Math.round(i.h.plan)}%` : ""}</small>${bar(i.p.progress)}</span>
           <em>${totalValue ? pct(i.p.contract_value, totalValue) : 0}%</em></li>`).join("") || '<li class="muted">No project in this filter.</li>'}</ul></div></div></div>`;
   }
+  const mapTipHtml = (x) => `<div class="mt"><div class="mt-h"><i class="hd ${x.h.key}"></i><b>${esc(x.p.code)}</b><span>${esc(x.h.label)}</span></div><div class="mt-n">${esc(x.p.name)}</div>
+    <div class="mt-g"><span>Progress</span><b>${esc(x.p.progress)}%</b><span>Plan today</span><b>${x.h.plan != null ? Math.round(x.h.plan) + "%" : "–"}</b><span>Contract</span><b>${money(x.p.contract_value)}</b><span>Workers today</span><b>${x.workers || "–"}</b><span>Open issues</span><b class="${x.issues ? "badc" : ""}">${x.issues}</b><span>PM</span><b>${esc(staffName(x.p.pm_id))}</b></div>
+    ${bar(x.p.progress)}<button class="btn small primary" data-pid="${x.p.id}">Open project</button></div>`;
   // Selecting a project highlights it on the map and in the list (cross-filter)
   function selectMapProject(pid) {
     const st = state.mapUI; st.sel = st.sel === pid ? null : pid;
     document.querySelectorAll(".mlist li").forEach((li) => li.classList.toggle("on", li.dataset.pid === st.sel));
     document.querySelectorAll(".mpin").forEach((g) => { g.classList.toggle("on", g.dataset.pid === st.sel); g.classList.toggle("dim", !!st.sel && g.dataset.pid !== st.sel); });
-    const g = st.sel && document.querySelector(`.mpin[data-pid="${st.sel}"]`); if (g && window.__mapFocus) window.__mapFocus(st.sel);
-    if (!st.sel) { const t = $(".mtip"); if (t) t.classList.remove("show"); }
+    if (st.sel && window.__mapFocus) window.__mapFocus(st.sel);
+    if (!st.sel) { const t = $(".mtip"); if (t) t.classList.remove("show"); if (window.__mapReset) window.__mapReset(); }
   }
   function initMap(info, vis, radius, mp) {
     const stage = $("#pmap"); if (!stage) return;
@@ -4904,9 +4913,7 @@
         g.setAttribute("aria-label", c.items.map((x) => x.p.code + " " + x.p.name + ", " + x.h.label).join("; "));
         g.innerHTML = `<circle class="ring" r="${c.r * 1.55}"/><circle class="bub" r="${c.r}"/>${one ? (i0.reported ? `<circle class="live" r="${Math.max(2.4, c.r * 0.22)}" cx="${c.r * 0.72}" cy="${-c.r * 0.72}"/>` : "") : `<text class="cnt" y="${4 / Math.sqrt(z)}" style="font-size:${12 / Math.sqrt(z)}px">${c.items.length}</text>`}`;
         const show = (ev) => {
-          tip.innerHTML = c.items.map((x) => `<div class="mt"><div class="mt-h"><i class="hd ${x.h.key}"></i><b>${esc(x.p.code)}</b><span>${esc(x.h.label)}</span></div><div class="mt-n">${esc(x.p.name)}</div>
-            <div class="mt-g"><span>Progress</span><b>${esc(x.p.progress)}%</b><span>Plan today</span><b>${x.h.plan != null ? Math.round(x.h.plan) + "%" : "–"}</b><span>Contract</span><b>${money(x.p.contract_value)}</b><span>Workers today</span><b>${x.workers || "–"}</b><span>Open issues</span><b class="${x.issues ? "badc" : ""}">${x.issues}</b><span>PM</span><b>${esc(staffName(x.p.pm_id))}</b></div>
-            ${bar(x.p.progress)}<button class="btn small primary" data-pid="${x.p.id}">Open project</button></div>`).join("");
+          tip.innerHTML = c.items.map(mapTipHtml).join("");
           tip.querySelectorAll("button[data-pid]").forEach((b) => b.onclick = () => openProject(byId("projects", b.dataset.pid)));
           const rect = stage.getBoundingClientRect(), pt = g.getBoundingClientRect();
           const cx = pt.left + pt.width / 2 - rect.left, cy = pt.top - rect.top;
@@ -4949,7 +4956,91 @@
     }));
     document.querySelectorAll(".mlist li[data-pid]").forEach((li) => { li.addEventListener("mouseenter", () => document.querySelectorAll(".mpin").forEach((g) => g.classList.toggle("hl", g.dataset.pid === li.dataset.pid))); li.addEventListener("mouseleave", () => document.querySelectorAll(".mpin").forEach((g) => g.classList.remove("hl"))); });
     paint();
+    window.__mapReset = null;
     if (state.mapUI.sel) setTimeout(() => window.__mapFocus(state.mapUI.sel), 50);
+    // v47: real satellite photo map (Esri World Imagery through Leaflet). The drawn map above stays as the fallback when offline.
+    if (navigator.onLine !== false) Promise.all([loadCss(LEAF + "leaflet.min.css"), loadScript(LEAF + "leaflet.min.js")]).then(() => { if (document.body.contains(stage) && window.L) satMap(stage, info, vis, radius); }).catch(() => {});
+  }
+  const LEAF = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/", ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/";
+  function loadCss(href) {
+    return loaded[href] || (loaded[href] = new Promise((res, rej) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; l.onload = res; l.onerror = () => { delete loaded[href]; rej(new Error("css")); }; document.head.appendChild(l); }));
+  }
+  let khRingsCache = null;
+  const khRings = () => khRingsCache || (khRingsCache = (() => {
+    const M = window.GID_MAP, P = M.proj;
+    return M.paths.KH.split("Z").filter((r) => r.trim()).map((r) => r.replace("M", "").split("L").map((pt) => { const [x, y] = pt.trim().split(/\s+/).map(Number); return [P.lat1 - y / P.sx, x / (P.k * P.sx) + P.lon0]; }));
+  })());
+  function satMap(stage, info, vis, radius) {
+    const st = state.mapUI, box = stage.querySelector(".msat"), tip = stage.querySelector(".mtip"), back = stage.querySelector(".mback");
+    if (!box || box._map) return;
+    stage.classList.add("sat");
+    const KHB = L.latLngBounds([10.35, 102.3], [14.75, 107.65]), SITE_Z = 16, ll = (i) => [Number(i.p.lat), Number(i.p.lng)];
+    const map = (box._map = L.map(box, { zoomControl: false, minZoom: 6, maxZoom: 19, zoomSnap: 0.25, maxBounds: KHB.pad(0.6) }));
+    map.attributionControl.setPrefix(false);
+    L.tileLayer(ESRI + "World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, updateWhenZooming: false, keepBuffer: 3, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }).addTo(map);
+    L.tileLayer(ESRI + "Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 12, opacity: 0.9, updateWhenZooming: false }).addTo(map);
+    const KH = khRings();
+    L.polygon([[[-85, -180], [-85, 180], [85, 180], [85, -180]], ...KH], { stroke: false, fillColor: "#06100a", fillOpacity: 0.72, interactive: false }).addTo(map);
+    L.polygon(KH, { color: "#3ddc84", weight: 5, opacity: 0.35, fill: false, interactive: false }).addTo(map);
+    L.polygon(KH, { color: "#bff3d0", weight: 1, opacity: 0.55, fill: false, interactive: false }).addTo(map);
+    map.fitBounds(KHB, { padding: [8, 8], animate: false });
+    const layer = L.layerGroup().addTo(map); let ring = null;
+    const order = ["late", "risk", "ok", "hold", "done"];
+    const icon = (key, r, html, pid) => L.divIcon({ className: "", iconSize: [r * 2, r * 2], html: `<div class="sbub ${key}" ${pid ? `data-pid="${pid}"` : ""} style="width:${r * 2}px;height:${r * 2}px">${html}</div>` });
+    const draw = () => {
+      layer.clearLayers(); const z = map.getZoom(), done = new Set();
+      vis.forEach((i) => {
+        if (done.has(i.p.id)) return;
+        const pt = map.latLngToLayerPoint(ll(i));
+        const near = vis.filter((q) => !done.has(q.p.id) && map.latLngToLayerPoint(ll(q)).distanceTo(pt) < 34);
+        near.forEach((q) => done.add(q.p.id));
+        if (near.length > 1) {
+          const c = [near.reduce((a, q) => a + ll(q)[0], 0) / near.length, near.reduce((a, q) => a + ll(q)[1], 0) / near.length];
+          const worst = near.map((q) => q.h.key).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
+          L.marker(c, { icon: icon(worst, 20, `<span>${near.length}</span>`), title: near.map((q) => q.p.code).join(", ") }).addTo(layer)
+            .on("click", () => map.flyToBounds(L.latLngBounds(near.map(ll)).pad(1.2), { duration: 1.1, maxZoom: 14 }));
+        } else {
+          const on = st.sel === i.p.id;
+          const m = z >= 13
+            ? L.marker(ll(i), { icon: L.divIcon({ className: "", iconSize: [14, 14], html: `<div class="spin ${i.h.key}" data-pid="${i.p.id}">${on ? `<b>${esc(i.p.code)}</b>` : ""}</div>` }), title: i.p.code + " " + i.p.name, zIndexOffset: on ? 500 : 0 })
+            : L.marker(ll(i), { icon: icon(i.h.key + (on ? " on" : ""), z >= 10 ? Math.max(8, radius(i) * 0.7) : radius(i), i.reported ? '<i class="live"></i>' : "", i.p.id), title: i.p.code + " " + i.p.name });
+          m.addTo(layer).on("click", () => selectMapProject(i.p.id));
+        }
+      });
+    };
+    const focus = (pid) => {
+      const i = info.find((x) => x.p.id === pid); if (!i) return;
+      if (ring) ring.remove();
+      ring = L.circle(ll(i), { radius: 200, color: "#3ddc84", weight: 2, dashArray: "6 5", fillColor: "#3ddc84", fillOpacity: 0.12, interactive: false }).addTo(map);
+      tip.innerHTML = mapTipHtml(i);
+      tip.querySelectorAll("button[data-pid]").forEach((b) => b.onclick = () => openProject(byId("projects", b.dataset.pid)));
+      tip.style.left = "10px"; tip.style.top = "auto"; tip.style.bottom = "30px"; tip.classList.add("show");
+      // on a phone the card sits across the bottom of the map, so the site is placed in the space above it
+      const lift = stage.offsetWidth < 500 ? tip.offsetHeight / 2 + 6 : 0;
+      map.flyTo(lift ? map.unproject(map.project(ll(i), SITE_Z).add([0, lift]), SITE_Z) : ll(i), SITE_Z, { duration: 1.3 });
+      back.hidden = false; draw();
+    };
+    const reset = () => {
+      st.sel = null; if (ring) { ring.remove(); ring = null; }
+      tip.classList.remove("show"); back.hidden = true;
+      document.querySelectorAll(".mlist li").forEach((li) => li.classList.remove("on"));
+      map.flyToBounds(KHB, { padding: [8, 8], duration: 1.2 }); draw();
+    };
+    window.__mapFocus = focus; window.__mapReset = () => { if (ring) reset(); };
+    back.onclick = reset;
+    stage.querySelectorAll(".mzoom button").forEach((b) => { const n = b.cloneNode(true); b.replaceWith(n); n.onclick = () => n.dataset.z === "reset" ? reset() : n.dataset.z === "in" ? map.zoomIn() : map.zoomOut(); });
+    map.on("zoomend", draw); draw();
+    if (st.sel) focus(st.sel);
+    // fetch each project's site photos in the background, once, so a tap shows the site at once
+    const pre = (window.__gidMapPre = window.__gidMapPre || new Set());
+    setTimeout(() => {
+      const sz = map.getSize(), nx = Math.ceil(sz.x / 512), ny = Math.ceil(sz.y / 512), n = 2 ** SITE_Z;
+      vis.forEach((i) => {
+        if (pre.has(i.p.id)) return; pre.add(i.p.id);
+        const [lat, lng] = ll(i), r = lat * Math.PI / 180, x = Math.floor((lng + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+        for (let dx = -nx; dx <= nx; dx++) for (let dy = -ny; dy <= ny; dy++) { const im = new Image(); im.src = `${ESRI}World_Imagery/MapServer/tile/${SITE_Z}/${y + dy}/${x + dx}`; }
+      });
+    }, 1500);
   }
 
   // Stock helpers (the level of an item is the sum of its movements)
@@ -5078,26 +5169,27 @@
       <div class="rc-h"><span>Designers</span><b>${dExp.filter((x) => x.done).length}/${dExp.length}</b></div>${bar(pct(dExp.filter((x) => x.done).length, dExp.length))}
         <ul class="rc-l">${dExp.map((x) => `<li class="${x.done ? "ok" : "no"}" ${x.done ? `data-act="${act(() => openDaily(x.done))}"` : ""}>${x.done ? "✓" : "–"} ${esc(x.s.name)} <small>${x.done ? sum(x.done.entries || [], (e) => e.hours) + " h · " + esc((x.done.entries || [])[0] ? x.done.entries[0].label.split(" ").slice(0, 3).join(" ") : "") : "not sent"}</small></li>`).join("")}</ul></div>`;
     const head = (title, route, extra) => `<div class="card-head"><h2>${esc(title)}</h2>${extra || ""}${route ? `<a class="link" href="#${route}">View all</a>` : ""}</div>`;
+    // one box with tabs; switching a tab only shows another part of the box (no redraw, the map keeps its place)
+    const dTab = (key, title, panes, cls) => {
+      const tb = (state.dashTab = state.dashTab || {}), cur = Math.min(tb[key] || 0, panes.length - 1);
+      return `<section class="card ${cls} tcard" data-tabs="${key}"><div class="card-head"><h2>${esc(title)}</h2><div class="ttabs" role="tablist">${panes.map(([l], n) => `<button role="tab" aria-selected="${n === cur}" class="${n === cur ? "on" : ""}" data-act="${act((e, el) => { tb[key] = n; const c = el.closest(".tcard"); c.querySelectorAll(".ttabs button").forEach((b, m) => { b.classList.toggle("on", m === n); b.setAttribute("aria-selected", m === n); }); c.querySelectorAll(".tpane").forEach((p, m) => p.hidden = m !== n); })}">${esc(l)}</button>`).join("")}</div></div>
+        ${panes.map(([, html, route], n) => `<div class="tpane"${n === cur ? "" : " hidden"}>${html}${route ? `<div class="tlink"><a class="link" href="#${route}">View all</a></div>` : ""}</div>`).join("")}</section>`;
+    };
     return `<h1>Dashboard</h1><p class="muted">Welcome back, ${esc(u.name.split(" ").slice(-1)[0])}. Here's what is happening on ${hasTag(u, "MD") || !projectScope(u) ? "GID projects" : "your projects"} today.</p>
       ${annBanners(u)}
       ${kpis}
       <div class="dash">
-        <section class="card c8">${head("Site progress and latest reports", "daily")}${siteProgress}</section>
-        <section class="card c4">${head("Daily reports today", "daily")}${reportCheck}</section>
-        <section class="card c4">${head("Spent vs billed", null, `<div class="seg">${segBtn("dashLine", "run", "Running total")}${segBtn("dashLine", "month", "Monthly")}</div>`)}
+        <section class="card c12 mapcard">${head("Projects map · live", "projects")}${projectMap(projs)}</section>
+        ${dTab("req", "Requests", [["Waiting", approvals, "requests"], ["Recent", recentHtml, "requests"]], "c4 eq")}
+        <section class="card c4 eq">${head("Daily reports today", "daily")}${reportCheck}</section>
+        <section class="card c4 eq">${head("Checks for the MD", null)}${checks}</section>
+        ${dTab("sites", "Sites and projects", [["Progress", siteProgress, "daily"], ["This week", week, "schedule"], ["Projects", pcards, "projects"], ...(svrAccess(u) ? [["Site visits", svrDashBody(), "svr"]] : [])], "c12")}
+        <section class="card c8">${head("Spent vs billed", null, `<div class="seg">${segBtn("dashLine", "run", "Running total")}${segBtn("dashLine", "month", "Monthly")}</div>`)}
           <div class="legend-row"><span><i style="background:var(--s1)"></i>Spent</span><span><i style="background:var(--s2)"></i>Billed to clients</span><span class="seg" style="margin-left:auto">${segBtn("dashSpan", "6", "6 months")}${segBtn("dashSpan", "12", "12 months")}</span></div>
           <div class="fig" id="dline"><svg role="img" aria-label="Spent and billed by month"></svg><div class="tip"></div></div></section>
-        <section class="card c8 mapcard">${head("Projects map · live", "projects")}${projectMap(projs)}</section>
-        <section class="card c3">${head("Recent requests", "requests")}${recentHtml}</section>
-        <section class="card c5">${head("Stock status", "stock")}${stockCategoryTable()}</section>
         <section class="card c4">${head("Spend by category", "cost")}${dn}</section>
-        <section class="card dark c3"><div class="card-head"><h2>Stock overview</h2><a class="link" href="#stock" style="color:var(--accent-2)">Open</a></div>${stockDark}</section>
-        <section class="card c9">${head("This week", "projects")}${week}</section>
-        <section class="card c3">${head("Approvals waiting", "requests")}${approvals}</section>
-        ${todayScheduleCard(u, "c4")}
-        <section class="card c8">${head("Projects", "projects")}${pcards}</section>
-        ${svrAccess(u) ? svrDashCard() : ""}
-        <section class="card c4">${head("Checks for the MD", null)}${checks}</section>
+        <section class="card c8">${head("Stock status", "stock")}${stockCategoryTable()}</section>
+        <section class="card dark c4"><div class="card-head"><h2>Stock overview</h2><a class="link" href="#stock" style="color:var(--accent-2)">Open</a></div>${stockDark}</section>
       </div>`;
   };
 
