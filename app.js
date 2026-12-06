@@ -514,12 +514,20 @@
       <div class="tg-prev"><div class="tg-bubble">${esc(text)}</div>${photos.length ? `<div class="tg-album">${photos.slice(0, 10).map((x, i) => `<img src="${esc(x)}" alt="Photo ${i + 1}">`).join("")}</div>` : ""}</div>
       <div class="form-actions">${btn("Copy text", async () => { try { await navigator.clipboard.writeText(text); toast("Copied"); } catch (e) { toast("Could not copy", true); } })}${btn("Close", modalBack, "primary")}</div>`);
   }
-  async function reportToTelegram(id, quiet) {
+  // v49: one tap = one send. While a report is being sent, more taps are ignored and the button shows "Sending…"
+  const TG_BUSY = new Set();
+  async function reportToTelegram(id, quiet, el) {
     if (Store.mode !== "supabase" || !sessionToken()) { if (!quiet) tgPreview(id); return; }
+    if (TG_BUSY.has(id)) { if (!quiet) toast("Already sending this report to your Telegram…"); return; }
+    TG_BUSY.add(id);
+    const b = el && el.closest ? el.closest("button") : null, label = b ? b.textContent : "";
+    if (b) { b.disabled = true; b.textContent = "Sending…"; }
+    if (!quiet) toast("Sending to your Telegram…");
     try {
       const j = await filesCall("/report-telegram", { headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
-      if (!quiet) toast("Report sent to your Telegram" + (j.photos ? " with " + j.photos + " photo" + (j.photos === 1 ? "" : "s") : "") + ". Forward it to the client group.");
+      if (!quiet) toast(j.already ? "Already sent a moment ago. Check your Telegram." : "Report sent to your Telegram" + (j.photos ? " with " + j.photos + " photo" + (j.photos === 1 ? "" : "s") : "") + ". Forward it to the client group.");
     } catch (e) { toast("Could not send to Telegram: " + e.message, true); }
+    finally { TG_BUSY.delete(id); if (b && b.isConnected) { b.disabled = false; b.textContent = label; } }
   }
   async function storeFile(dataUrl, name) {
     if (!dataUrl || Store.mode !== "supabase" || !String(dataUrl).startsWith("data:")) return dataUrl || "";
@@ -2930,14 +2938,14 @@
     const act_ = canReview ? btn("Mark reviewed", async () => { await patch("daily_reports", d.id, { status: "Reviewed", reviewed_by: u.id }, "Reviewed report of " + staffName(d.author_id)); closeModal(); render(); }, "primary") : "";
     if (design) {
       const en = d.entries || [];
-      const tgB = canTg(u) && !d._pending ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""; // v38
+      const tgB = canTg(u) && !d._pending ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : ""; // v38
       detail("Daily work · " + staffName(d.author_id) + " · " + fmtDate(d.report_date), [["Hours", `<b>${sum(en, (x) => x.hours)}</b>`], ["Notes", esc(d.work_done)], ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "")]], tgB + act_,
         `<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc(x.label)}</td><td>${esc(projLabel(x.project_id) || x.project_name || "")}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
         + (canEditReport(u, d) ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the sender; v37: also QS and the MD (never the location)
-        + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", () => reportToTelegram(d.id)) : ""); // v37: anyone who opens it gets the client-group copy
+        + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : ""); // v37: anyone who opens it gets the client-group copy
       detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],
@@ -5791,7 +5799,14 @@
   }
   async function devCheck() {
     if (document.visibilityState === "hidden" || offlineNow()) return;
-    try { const st = await devBeat(); if (st && st !== "active") devKick(st); } catch (e) { /* no internet or table missing: try again later */ }
+    try {
+      let st = await devBeat();
+      let fresh = false; try { fresh = sessionStorage.getItem("gid-fresh-signin") === "1"; } catch (e) { /* ignore */ }
+      // v49: the person has just signed in again on this phone: an old "signed out" mark on its device id must not sign him out again
+      if (st && st !== "active" && fresh) { try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } st = await devBeat(); }
+      if (st === "active") { try { sessionStorage.removeItem("gid-fresh-signin"); } catch (e) { /* ignore */ } }
+      else if (st) devKick(st);
+    } catch (e) { /* no internet or table missing: try again later */ }
   }
   // The lock button: mark this device as signed out by its own user, then lock
   async function lockThisDevice() {
@@ -6508,6 +6523,7 @@
     if (signOut.busy) return; signOut.busy = true;
     try { if (msg) sessionStorage.setItem("gid-kicked", msg); } catch (e) { /* ignore */ }
     try { await devUpdate(deviceId(), { status: "signed out", ended_at: nowIso(), ended_by: state.user }); } catch (e) { /* ignore */ }
+    try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } // v49: the next sign-in on this phone starts with a new device id
     await endAccountSession();
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
   }

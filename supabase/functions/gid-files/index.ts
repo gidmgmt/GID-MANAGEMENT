@@ -117,11 +117,16 @@ async function gTokenCall(params) {
   if (j.refresh_token) await setSetting("gdrive_refresh", j.refresh_token); // Google sends it on the first sign-in; keep it
   return j;
 }
+let G_PENDING: Promise<string> | null = null;
 async function gAccess() {
   if (G_ACCESS.token && G_ACCESS.exp > Date.now()) return G_ACCESS.token;
-  const rt = await getSetting("gdrive_refresh");
-  if (!rt) throw new Error("Google Drive is not connected. Ask the System Admin to connect it in Settings.");
-  return (await gTokenCall({ grant_type: "refresh_token", refresh_token: rt })).access_token;
+  if (G_PENDING) return await G_PENDING; // v49: many photos at once share one token refresh
+  G_PENDING = (async () => {
+    const rt = await getSetting("gdrive_refresh");
+    if (!rt) throw new Error("Google Drive is not connected. Ask the System Admin to connect it in Settings.");
+    return (await gTokenCall({ grant_type: "refresh_token", refresh_token: rt })).access_token;
+  })();
+  try { return await G_PENDING; } finally { G_PENDING = null; }
 }
 async function gfetch(url, init = {}) { return await fetch(url, { ...init, headers: { ...(init.headers || {}), authorization: "Bearer " + (await gAccess()) } }); }
 const FOLDER = "application/vnd.google-apps.folder";
@@ -231,16 +236,25 @@ async function reportTelegram(req, me) {
   const parts = []; let cur = "";
   for (const line of text.split("\n")) { if ((cur + "\n" + line).length > 4000 && cur) { parts.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; }
   if (cur) parts.push(cur);
-  for (const t of parts) await tgCall(token, "sendMessage", { chat_id: chat, text: t, disable_web_page_preview: true });
-  // the photos, as albums of up to 10 (Telegram's limit), first caption = which report
   const refs = (Array.isArray(r.photos) ? r.photos : []).filter(Boolean);
   const caps = Array.isArray(r.captions) ? r.captions : [];
+  // v49: one tap = one message. The same report, unchanged, sent by the same person in the last 2 minutes is not sent again
+  // (a second tap, or the phone repeating a slow request). An edited report has a new key, so it can be sent at once.
+  const lockKey = r.id + ":" + me.staff + ":" + (await sha(text + "|" + refs.join("|")));
+  await db.from("tg_send_lock").delete().lt("at", new Date(Date.now() - 120000).toISOString());
+  const { error: lockErr } = await db.from("tg_send_lock").insert({ key: lockKey });
+  if (lockErr && (lockErr.code === "23505" || /duplicate/i.test(lockErr.message || ""))) return json({ ok: true, already: true, photos: 0 }); // any other problem: send anyway
+  try {
+  // v49: fetch every photo at the same time BEFORE sending anything, so the text and the photos arrive together
+  const files = await Promise.all(refs.map((ref) => fileBytes(ref).catch(() => null)));
+  for (const t of parts) await tgCall(token, "sendMessage", { chat_id: chat, text: t, disable_web_page_preview: true });
+  // the photos, as albums of up to 10 (Telegram's limit), first caption = which report
   const [y, m, d] = String(r.report_date).slice(0, 10).split("-");
   const head = `Photos · ${r.kind === "Design" ? "Design Daily Report" : "Daily Report (" + (r.session || "End of day") + ")"} · ${d}/${m}/${y}`;
   let sent = 0;
   for (let at = 0; at < refs.length; at += 10) {
     const batch = [];
-    for (let i = at; i < Math.min(at + 10, refs.length); i++) { const f = await fileBytes(refs[i]); if (f) batch.push({ f, cap: photoCaption(caps[i]) }); }
+    for (let i = at; i < Math.min(at + 10, refs.length); i++) { const f = files[i]; if (f) batch.push({ f, cap: photoCaption(caps[i]) }); }
     if (!batch.length) continue;
     const fd = new FormData(); fd.append("chat_id", chat);
     const capOf = (k, x) => ((at === 0 && k === 0 ? head : "") + (x.cap ? (at === 0 && k === 0 ? "\n" : "") + x.cap : "")).slice(0, 1000);
@@ -258,7 +272,9 @@ async function reportTelegram(req, me) {
   await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "Report sent to Telegram", tbl: "daily_reports", record_id: r.id,
     summary: (r.kind === "Design" ? "Design" : r.session || "") + " report " + r.report_date + " · " + sent + " photo" + (sent === 1 ? "" : "s") + " · to the own chat of " + ((who && who.name) || me.staff) });
   return json({ ok: true, photos: sent, missing: refs.length - sent });
+  } catch (e) { await db.from("tg_send_lock").delete().eq("key", lockKey); throw e; } // failed: the person can try again at once
 }
+async function sha(t) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)); return Array.from(new Uint8Array(b).slice(0, 12)).map((x) => x.toString(16).padStart(2, "0")).join(""); }
 
 // ---------- routes ----------
 async function upload(req, me) {
