@@ -1943,3 +1943,12 @@ html[data-theme="dark"] .ttabs { background: rgba(255, 255, 255, .07); }
 @media (min-width: 1001px) and (max-width: 1280px) { .dash > .c4 { grid-column: span 4; } .dash > .c8 { grid-column: span 8; } }
 @media (min-width: 641px) and (max-width: 1000px) { .dash > .card.eq { grid-column: 1 / -1; height: auto; max-height: 440px; } }
 @media (max-width: 640px) { .ttabs button { white-space: normal; line-height: 1.25; overflow: visible; text-overflow: clip; } }
+
+/* v48 mock: project code preview */
+.codeprev { margin: -4px 0 12px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(47, 160, 90, .1), rgba(47, 160, 90, .03)); border: 1px solid rgba(47, 160, 90, .3); display: grid; gap: 3px; }
+.codeprev small { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.codeprev .cp-code { font-size: 22px; font-weight: 800; letter-spacing: .02em; color: var(--accent, #2f8a4f); font-variant-numeric: tabular-nums; word-break: break-all; }
+.codeprev .cp-note { font-size: 12.5px; color: var(--muted); } .codeprev .cp-note s { opacity: .8; }
+.codeprev .cp-err { font-size: 12.5px; font-weight: 700; color: #c0392b; } .codeprev .cp-err:empty { display: none; }
+.codeprev.empty .cp-code { opacity: .35; } .codeprev.same .cp-err { color: var(--muted); font-weight: 600; }
+.codeprev.bad { border-color: rgba(192, 57, 43, .5); background: rgba(192, 57, 43, .06); } .codeprev.bad .cp-code { color: #c0392b; }

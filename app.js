@@ -2337,6 +2337,7 @@
     const u = me(); if (!canEditProject(u, p)) return toast("Only the MD, QS, the System Admin or the project's PM can change the project settings.", true);
     const pmF = canChangePM(u) ? [{ name: "pm_id", label: "Project Manager", type: "select", options: staffOptions(inGroup("PM")), value: p.pm_id, required: true }] : [];
     formModal("Project settings · " + p.code, [
+      Object.assign(codeField(codeName(p.code)), { label: "Project code · short name" }),
       { name: "name", label: "Name", required: true, value: p.name || "" },
       { name: "client", label: "Client", value: p.client || "" },
       { name: "location", label: "City / province", value: p.location || "" }
@@ -2345,6 +2346,11 @@
       { name: "contract_value", label: "Contract value (USD)", type: "number", value: p.contract_value == null ? "" : p.contract_value }
     ]), async (v) => {
       if (!canEditProject(me(), p)) throw new Error("Only the MD, QS, the System Admin or the project's PM can change the project settings.");
+      // v48: correct the project code; only the name part changes, the number stays (a code without a GID number gets the next one)
+      const cn = codeName(v.code_name); delete v.code_name;
+      if (!cn) throw new Error("Type a short name for the project code, for example ORCHID.");
+      v.code = !codeNo(p.code) && cn === codeName(p.code) ? p.code : codeWith(cn, codeNo(p.code));  // an old-style code (e.g. DEMO-101) stays unless the short name is changed
+      if (codeTaken(v.code, p.id)) throw new Error("Another project already has the code " + v.code + ".");
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc;
       if (!canChangePM(me())) delete v.pm_id;
@@ -2354,11 +2360,11 @@
       const moved = hasSitePin(p) ? Math.round(distanceM({ lat: Number(p.lat), lng: Number(p.lng) }, ll)) : null;
       if (!hasSitePin(p) || moved > 0) changes.push("site location");
       if (!changes.length) { toast("Nothing changed"); return; }
-      const label = { name: "name", client: "client", location: "city", pm_id: "PM", start_date: "start", end_date: "finish", contract_value: "contract value" };
+      const label = { code: "code " + p.code + " → " + v.code, name: "name", client: "client", location: "city", pm_id: "PM", start_date: "start", end_date: "finish", contract_value: "contract value" };
       await patch("projects", p.id, Object.assign(v, ll), p.code + " project settings changed: " + changes.map((k) => label[k] || k).join(", "));
-      toast("Project settings saved");
+      toast(v.code !== p.code ? "Project code changed to " + v.code : "Project settings saved");
     }, "Save settings", { extraHtml: (canChangePM(u) ? "" : `<p class="muted small">Project Manager: <b>${esc(staffName(p.pm_id))}</b>. Only the MD or the System Admin can change the PM.</p>`)
-      + `<p class="muted small">Project code: <b>${esc(p.code)}</b>. The code cannot change because documents and requests already use it.</p>` + locationField(p), onReady: (m) => wireLocation(m) });
+      + codePreviewHtml(p) + locationField(p), onReady: (m) => { wireLocation(m); wireCodePreview(m, p); } });
   }
   function editSiteLocation(p) {
     openModal("Site location · " + p.code, `<form id="lform">${locationField(p)}<div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" type="submit">Save location</button></div></form>`, (m) => {
@@ -2376,16 +2382,31 @@
   const codeName = (x) => String(x || "").toUpperCase().replace(/^GID-/, "").replace(/-\d+$/, "").replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
   const nextProjNo = () => 1 + Math.max(0, ...db.projects.map((p) => { const m = /^GID-.+-(\d+)$/.exec(String(p.code || "")); return m ? Number(m[1]) : 0; }));
   const projectCode = (name) => "GID-" + codeName(name) + "-" + String(nextProjNo()).padStart(3, "0");
-  const codeField = (val) => ({ name: "code_name", label: "Short name for the project code", required: true, value: val || "", help: "Letters and numbers, for example ORCHID. The code becomes " + projectCode(val || "NAME") + "." });
+  const codeField = (val) => ({ name: "code_name", label: "Short name for the project code", required: true, value: val || "", help: "Letters and numbers, for example ORCHID. Spaces become a dash." });
+  const codeNo = (code) => { const m = /^GID-.+-(\d+)$/.exec(String(code || "")); return m ? m[1] : null; };
+  // the big preview box under the short name: what the code will look like
+  const codePreviewHtml = (p) => `<div class="codeprev" id="codeprev"><small>${p ? "New project code" : "Project code"}</small><b class="cp-code">GID-NAME-001</b>
+    <span class="cp-note">${p ? `<span>Now:</span> <s>${esc(p.code)}</s> · <span>${codeNo(p.code) ? "The number stays the same." : "A number is given automatically."}</span>` : "The number is given automatically, one after the other."}</span><span class="cp-err"></span></div>`;
   function codeFromForm(v) {
     const n = codeName(v.code_name); delete v.code_name;
     if (!n) throw new Error("Type a short name for the project code, for example ORCHID.");
-    v.code = projectCode(n); return v.code;
+    v.code = projectCode(n);
+    if (codeTaken(v.code)) throw new Error("Another project already has the code " + v.code + ".");
+    return v.code;
   }
-  function wireCodePreview(m) {
-    const inp = m.querySelector('input[name="code_name"]'); if (!inp) return;
-    const help = inp.closest(".field") && inp.closest(".field").querySelector("small");
-    const upd = () => { if (help) help.textContent = "Letters and numbers, for example ORCHID. The code becomes " + projectCode(inp.value || "NAME") + "."; };
+  // keepNo: project settings keep the project's own number; a new project gets the next number
+  const codeWith = (name, keepNo) => "GID-" + (codeName(name) || "NAME") + "-" + (keepNo || String(nextProjNo()).padStart(3, "0"));
+  const codeTaken = (code, selfId) => db.projects.some((x) => x.id !== selfId && String(x.code || "").toUpperCase() === code.toUpperCase());
+  function wireCodePreview(m, p) {
+    const inp = m.querySelector('input[name="code_name"]'), box = m.querySelector("#codeprev"); if (!inp || !box) return;
+    const field = inp.closest(".field"); if (field) field.after(box);
+    const upd = () => {
+      const keepOld = p && !codeNo(p.code) && codeName(inp.value) === codeName(p.code);
+      const empty = !codeName(inp.value), code = keepOld ? p.code : codeWith(inp.value, p && codeNo(p.code)), same = p && code === p.code, taken = !empty && codeTaken(code, p && p.id);
+      box.querySelector(".cp-code").textContent = code;
+      box.classList.toggle("empty", empty); box.classList.toggle("bad", taken); box.classList.toggle("same", !!same);
+      box.querySelector(".cp-err").textContent = taken ? "Another project already has this code." : same ? "No change." : "";
+    };
     inp.addEventListener("input", upd); upd();
   }
   function newProject(u) {
@@ -2401,7 +2422,7 @@
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc; delete v.scope;
       await save("projects", Object.assign(v, ll, { status: "Active", progress: 0, scopes: defaultShares(pick) }), "New project " + v.code);
-    }, "Create project", { extraHtml: scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Update progress.</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
+    }, "Create project", { extraHtml: codePreviewHtml() + scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Update progress.</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
   }
 
   // people who work on a project: its team plus the PM (everyone if the project has no team yet)
