@@ -140,7 +140,8 @@ create table public.daily_reports (
   late boolean,
   late_minutes int,
   edited_at timestamptz,
-  edited_by text
+  edited_by text,
+  design_meta jsonb
 );
 
 create table public.requests (

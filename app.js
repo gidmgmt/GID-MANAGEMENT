@@ -2852,68 +2852,124 @@
     if (!editRec) findPos();
   }
 
-  // Designer daily work: hours and progress against their own drawings and tasks
+  // v53 (asked by Jack): designer daily report in the design team's Telegram form: one block per project
+  // (project, stage, done today = discipline + item + floor + % + rev, next / pending, issue), then tomorrow's plan.
+  // A designer may work on several projects: a block is made for each project with his open drawings or tasks.
+  // Hours stay as a small box on each item (for the Head of Design), never in Telegram. Discipline: list or own text.
+  const DD_DISC = ["ARC", "ID", "FUR", "STR", "MEP", "ELV", "LS"];
+  const DD_STAGE = ["Concept", "SD", "DD", "CD", "Tender", "IFC", "As-built"];
+  const DISC_OF = { architecture: "ARC", architectural: "ARC", interior: "ID", furniture: "FUR", structure: "STR", structural: "STR", mep: "MEP", elv: "ELV", landscape: "LS" };
+  const discOf = (d) => { const t = String(d || "").trim(); if (!t) return ""; const k = t.toLowerCase(); return DISC_OF[k] || (DD_DISC.includes(t.toUpperCase()) ? t.toUpperCase() : t.length <= 5 ? t.toUpperCase() : ""); };
+  // v53: stage, next / pending, issue per project and tomorrow's plan, on the report page
+  function designMetaHtml(d) {
+    const meta = Array.isArray(d.design_meta) ? d.design_meta : [];
+    if (!meta.length && !d.plan) return "";
+    const lines = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
+    return `<div class="ddm">${meta.map((m) => `<div class="ddm-p"><b>🏗️ ${esc((byId("projects", m.project_id) || {}).name || projLabel(m.project_id) || m.project_name || "")}</b>${m.stage ? ` <span class="chip">${esc(m.stage)}</span>` : ""}
+      ${lines(m.next).length ? `<div><small>⏳ <span>Next / Pending</span></small><ul>${lines(m.next).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}
+      <div><small>⚠️ <span>Issue / Need decision</span></small><ul>${(lines(m.issue).length ? lines(m.issue) : ["None"]).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div></div>`).join("")}
+      ${lines(d.plan).length ? `<div class="ddm-p"><b>📌 <span>Tomorrow plan</span></b><ul>${lines(d.plan).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}</div>`;
+  }
   function newDesignDaily(u) {
     if (db.daily_reports.some((d) => d.kind === "Design" && d.author_id === u.id && d.report_date === today())) { toast("You already sent today's report.", true); return; }
     const docs = db.documents.filter((d) => d.owner_id === u.id && ["Draft", "In review", "Approved"].includes(d.status));
     const tasks = db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done");
-    const rows = docs.map((d) => ({ ref_type: "doc", ref_id: d.id, label: d.doc_no + " rev " + d.revision + " " + d.title, project_id: d.project_id, cur: Number(d.progress) || 0 }))
-      .concat(tasks.map((t) => ({ ref_type: "task", ref_id: t.id, label: t.title, project_id: t.project_id, project_name: t.project_name || "", cur: t.status === "In progress" ? 50 : 0 })));
-    const body = `<p class="muted">Enter the hours you worked on each item today and its new progress. Leave hours empty for items you did not touch.</p>
-      <div class="entries">${rows.map((r, i) => `<div class="entry"><div><b>${esc(r.label)}</b><small>${esc(projLabel(r.project_id) || r.project_name || "")} · ${r.ref_type === "doc" ? "Drawing" : "Task"} · now ${r.cur}%</small></div>
-        <label><span>Hours</span><input type="number" min="0" max="16" step="0.5" data-h="${i}"></label><label><span>Progress %</span><input type="number" min="0" max="100" step="5" data-p="${i}" value="${r.cur}"></label></div>`).join("") || empty("No open drawings or tasks assigned to you.")}
-        <div id="dd-own"></div><div class="dd-add"><button type="button" class="btn small" id="dd-addown">+ Add my own task</button><small class="muted">For work no one assigned yet: pick the project, write the task, hours and progress. It is saved as your task.</small></div>
-        <div class="entry"><div><input id="dd-other" placeholder="Other work (meetings, site visit, office)"></div><label><span>Hours</span><input type="number" min="0" max="16" step="0.5" id="dd-oh"></label><span></span></div></div>
-      <label class="field"><span>Notes / problems</span><textarea id="dd-note" rows="2"></textarea></label>
-      <label class="field"><span>Screenshots or photos (optional)</span><input type="file" accept="image/*" multiple id="dd-ph"><div class="gallery" id="dd-prev"></div></label>
-      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="dd-tg" ${tgPref(u) ? "checked" : ""}> Send a copy to my Telegram (to forward to the group)</label>` : ""}<button class="btn primary" id="dd-go">Send report</button></div>`;
-    const ownOpts = taskProjectOptions(u);
-    const ownRow = () => `<div class="entry dd-ownrow"><div><select class="dd-op" aria-label="Project"><option value="">Project…</option>${ownOpts.map((o) => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join("")}<option value="${OTHER_PROJECT}">Other project (type the name)</option></select><input class="dd-pn" placeholder="Project name" aria-label="Project name" hidden><input class="dd-ot" list="task-presets-design" placeholder="Task, e.g. Furniture drawing (4th floor)" aria-label="Task"></div>
-        <label><span>Hours</span><input type="number" min="0" max="16" step="0.5" class="dd-oh2"></label><label><span>Progress %</span><input type="number" min="0" max="100" step="5" class="dd-op2" value="0"></label></div>`;
+    const keyOf = (pid, pname) => (pid ? "id:" + pid : pname ? "name:" + String(pname).trim().toLowerCase() : "");
+    // the last stage this designer gave each project
+    const lastStage = {};
+    db.daily_reports.filter((d) => d.kind === "Design" && d.author_id === u.id && Array.isArray(d.design_meta)).sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)))
+      .forEach((d) => d.design_meta.forEach((m) => { const k = keyOf(m.project_id, m.project_name); if (k && m.stage) lastStage[k] = m.stage; }));
+    const blocks = new Map(); // key -> { pid, pname, rows }
+    const addRow = (pid, pname, r) => { const k = keyOf(pid, pname) || "none"; if (!blocks.has(k)) blocks.set(k, { pid: pid || "", pname: pname || "", rows: [] }); blocks.get(k).rows.push(r); };
+    docs.forEach((d) => addRow(d.project_id, "", { ref_type: "doc", ref_id: d.id, disc: discOf(d.discipline), label: d.title || d.doc_no, area: "", rev: d.revision != null && d.revision !== "" ? "Rev." + d.revision : "", cur: Number(d.progress) || 0 }));
+    tasks.forEach((t) => addRow(t.project_id, t.project_name || "", { ref_type: "task", ref_id: t.id, disc: "", label: t.title, area: "", rev: "", cur: t.status === "In progress" ? 50 : 0 }));
+    const projOpts = taskProjectOptions(u);
+    const projSelect = (pid, pname) => `<select class="ddp-name" aria-label="Project"><option value="">Project…</option>${projOpts.map((o) => `<option value="${esc(o[0])}" ${o[0] === pid ? "selected" : ""}>${esc(o[1])}</option>`).join("")}<option value="${OTHER_PROJECT}" ${!pid && pname ? "selected" : ""}>Other project (type the name)</option></select>
+      <input class="ddp-pn" placeholder="Project name" aria-label="Project name" value="${esc(pname || "")}" ${!pid && pname ? "" : "hidden"}>`;
+    const rowHtml = (r) => `<div class="ddi" data-rt="${r ? r.ref_type : "own"}" data-ri="${r ? esc(r.ref_id) : ""}" data-cur="${r ? r.cur : ""}">
+        <input class="ddi-d" list="dd-disc" value="${esc(r ? r.disc : "")}" placeholder="ARC" aria-label="Discipline" autocomplete="off">
+        <input class="ddi-t" value="${esc(r ? r.label : "")}" placeholder="Item" aria-label="Item" list="task-presets-design" autocomplete="off">
+        <input class="ddi-a" value="${esc(r ? r.area : "")}" placeholder="Floor" aria-label="Floor or area">
+        <label class="ddi-p"><input type="number" class="ddi-pv" min="0" max="100" step="5" value="${r ? r.cur : 0}" aria-label="Progress %"><span>%</span></label>
+        <input class="ddi-r" value="${esc(r ? r.rev : "")}" placeholder="Rev" aria-label="Revision">
+        <label class="ddi-h"><input type="number" class="ddi-hv" min="0" max="16" step="0.5" aria-label="Hours"><span>h</span></label>
+        <button type="button" class="ddi-x" aria-label="Remove item">×</button></div>`;
+    const blockHtml = (b) => `<section class="ddp">
+        <div class="ddp-h"><span class="ddp-ic" aria-hidden="true">🏗️</span><div class="ddp-pick">${projSelect(b.pid, b.pname)}</div>
+          <label class="ddp-st"><span>Stage</span><input class="ddp-stv" list="dd-stage" value="${esc(lastStage[keyOf(b.pid, b.pname)] || "")}" placeholder="CD" autocomplete="off"></label>
+          <button type="button" class="ddi-x ddp-x" aria-label="Remove project">×</button></div>
+        <div class="ddp-sec"><b>✅ Done today</b><div class="ddi ddi-head" aria-hidden="true"><span>Discipline</span><span>Item</span><span>Floor</span><span>%</span><span>Rev</span><span>Hours</span><span></span></div>
+          <div class="ddp-items">${(b.rows.length ? b.rows : [null]).map(rowHtml).join("")}</div><button type="button" class="btn small ddp-add">+ Add item</button></div>
+        <div class="ddp-sec"><b>⏳ Next / Pending</b><textarea class="ddp-next" rows="2" placeholder="One per line"></textarea></div>
+        <div class="ddp-sec"><b>⚠️ Issue / Need decision</b><textarea class="ddp-issue" rows="1" placeholder="None"></textarea></div></section>`;
+    const list = [...blocks.values()];
+    const body = `<div class="ddh"><div>📐 <b>DESIGN DAILY REPORT</b></div><div>📅 <span>Date</span>: ${esc(fmtDate(today()))}</div><div>👤 <span>Name</span>: ${esc(u.name)}</div></div>
+      <p class="muted small">Change the % of what you worked on today. Items you do not touch are left out.</p>
+      <div id="dd-blocks">${(list.length ? list : [{ pid: "", pname: "", rows: [] }]).map(blockHtml).join("")}</div>
+      <button type="button" class="btn small dd-addp" id="dd-addp">+ Add project</button>
+      <div class="ddp-sec dd-tom"><b>📌 Tomorrow plan</b><textarea id="dd-plan" rows="2" placeholder="One per line"></textarea></div>
+      <div class="ddp-sec"><b>🗒️ Other work</b><div class="dd-other"><input id="dd-other" placeholder="Meetings, site visit, office"><label class="ddi-h"><input type="number" min="0" max="16" step="0.5" id="dd-oh" aria-label="Hours"><span>h</span></label></div></div>
+      <label class="field"><span>Screenshots or photos</span><input type="file" accept="image/*" multiple id="dd-ph"><div class="gallery" id="dd-prev"></div></label>
+      <datalist id="dd-disc">${DD_DISC.map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="dd-stage">${DD_STAGE.map((x) => `<option value="${x}">`).join("")}</datalist>
+      <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
+      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="dd-tg" ${tgPref(u) ? "checked" : ""}> Send to my Telegram after Submit</label>` : ""}<button class="btn primary" id="dd-go">Submit</button></div>`;
     openModal("My daily work · " + fmtDate(today()), body, (m) => {
       const shots = [];
-      m.insertAdjacentHTML("beforeend", `<datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>`);
-      m.addEventListener("change", (ev) => { const sel = ev.target.closest(".dd-op"); if (sel) { const pn = sel.parentElement.querySelector(".dd-pn"); pn.hidden = sel.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); } });
-      $("#dd-addown", m).onclick = (ev) => { ev.preventDefault(); $("#dd-own", m).insertAdjacentHTML("beforeend", ownRow()); if (typeof translateNow === "function") translateNow($("#dd-own", m).lastElementChild); $("#dd-own", m).lastElementChild.querySelector(".dd-op").focus(); };
+      const tr = (el) => { if (typeof translateNow === "function") translateNow(el); };
+      m.addEventListener("change", (ev) => { const sel = ev.target.closest(".ddp-name"); if (sel) { const pn = sel.parentElement.querySelector(".ddp-pn"); pn.hidden = sel.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); } });
+      m.addEventListener("click", (ev) => {
+        const add = ev.target.closest(".ddp-add"), x = ev.target.closest(".ddi-x");
+        if (add) { ev.preventDefault(); const box = add.parentElement.querySelector(".ddp-items"); box.insertAdjacentHTML("beforeend", rowHtml(null)); tr(box.lastElementChild); box.lastElementChild.querySelector(".ddi-d").focus(); }
+        else if (x && x.classList.contains("ddp-x")) { ev.preventDefault(); x.closest(".ddp").remove(); }
+        else if (x) { ev.preventDefault(); const it = x.closest(".ddi"), box = it.parentElement; it.remove(); if (!box.children.length) { box.insertAdjacentHTML("beforeend", rowHtml(null)); tr(box.lastElementChild); } }
+      });
+      $("#dd-addp", m).onclick = (ev) => { ev.preventDefault(); const bx = $("#dd-blocks", m); bx.insertAdjacentHTML("beforeend", blockHtml({ pid: "", pname: "", rows: [] })); tr(bx.lastElementChild); bx.lastElementChild.querySelector(".ddp-name").focus(); };
       if ($("#dd-tg", m)) $("#dd-tg", m).onchange = (ev) => { try { localStorage.setItem(tgPrefKey(u), ev.target.checked ? "1" : "0"); } catch (x) { /* ignore */ } };
       $("#dd-ph", m).addEventListener("change", async (e) => { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } $("#dd-prev", m).innerHTML = shots.map((s) => `<span class="ph"><img src="${s}" alt=""></span>`).join(""); });
       $("#dd-go", m).onclick = async (e) => {
-        const entries = [];
-        let bad = "";
-        rows.forEach((r, i) => {
-          const hv = $(`[data-h="${i}"]`, m).value, pv = $(`[data-p="${i}"]`, m).value;
-          const h = Number(hv) || 0, p = pv === "" ? r.cur : Number(pv);
-          if (h < 0 || h > 16) bad = "Hours must be between 0 and 16 for “" + r.label + "”.";
-          else if (!(p >= 0 && p <= 100)) bad = "Progress must be between 0 and 100% for “" + r.label + "”.";
-          if (h > 0 || p !== r.cur) entries.push({ ref_type: r.ref_type, ref_id: r.ref_id, label: r.label, project_id: r.project_id, project_name: r.project_name || "", hours: h, progress: p, note: "" }); });
-        // v38: the designer's own tasks (no one assigned them yet)
-        const own = [...m.querySelectorAll(".dd-ownrow")].map((r) => ({ pid: r.querySelector(".dd-op").value, pname: r.querySelector(".dd-pn").value.trim(), title: r.querySelector(".dd-ot").value.trim(), h: Number(r.querySelector(".dd-oh2").value) || 0, p: r.querySelector(".dd-op2").value === "" ? 0 : Number(r.querySelector(".dd-op2").value) }))
-          .filter((x) => x.title || x.pid || x.h);
-        for (const x of own) {
-          if (!x.title) bad = "Write the task for each of your own tasks.";
-          else if (!x.pid || (x.pid === OTHER_PROJECT && !x.pname)) bad = "Choose the project for “" + x.title + "”.";
-          else if (x.h < 0 || x.h > 16) bad = "Hours must be between 0 and 16 for “" + x.title + "”.";
-          else if (!(x.p >= 0 && x.p <= 100)) bad = "Progress must be between 0 and 100% for “" + x.title + "”.";
+        const entries = [], meta = []; let bad = "";
+        for (const blk of m.querySelectorAll(".ddp")) {
+          const sv = blk.querySelector(".ddp-name").value, pname = blk.querySelector(".ddp-pn").value.trim();
+          const pid = sv && sv !== OTHER_PROJECT ? sv : "", pn = sv === OTHER_PROJECT ? pname : "";
+          const items = [];
+          for (const row of blk.querySelectorAll(".ddp-items .ddi")) {
+            const rt = row.dataset.rt, cur = row.dataset.cur === "" ? null : Number(row.dataset.cur);
+            const label = row.querySelector(".ddi-t").value.trim(), pv = row.querySelector(".ddi-pv").value, hv = row.querySelector(".ddi-hv").value;
+            const p = pv === "" ? (cur || 0) : Number(pv), h = Number(hv) || 0;
+            const touched = rt === "own" ? !!label : p !== cur || h > 0;
+            if (!touched) continue;
+            if (!label) { bad = "Write the item for each line you filled in."; continue; }
+            if (!(p >= 0 && p <= 100)) bad = "Progress must be between 0 and 100% for “" + label + "”.";
+            if (h < 0 || h > 16) bad = "Hours must be between 0 and 16 for “" + label + "”.";
+            items.push({ ref_type: rt, ref_id: row.dataset.ri || "", disc: row.querySelector(".ddi-d").value.trim(), label, area: row.querySelector(".ddi-a").value.trim(), rev: row.querySelector(".ddi-r").value.trim(),
+              project_id: pid, project_name: pn, hours: h, progress: p, note: "" });
+          }
+          const next = blk.querySelector(".ddp-next").value.trim(), issue = blk.querySelector(".ddp-issue").value.trim(), stage = blk.querySelector(".ddp-stv").value.trim();
+          if (!items.length && !next && !issue) continue;
+          if (!pid && !pn) { bad = sv === OTHER_PROJECT ? "Type the project name." : "Choose the project for each block you filled in."; continue; }
+          entries.push(...items); meta.push({ project_id: pid, project_name: pn, stage, next, issue });
         }
         if (bad) return toast(bad, true);
-        own.forEach((x) => entries.push({ ref_type: "own", ref_id: "", label: x.title, project_id: x.pid === OTHER_PROJECT ? "" : x.pid, project_name: x.pid === OTHER_PROJECT ? x.pname : "", hours: x.h, progress: x.p, note: "" }));
         const oh = Number($("#dd-oh", m).value) || 0, ot = $("#dd-other", m).value.trim();
         if (oh < 0 || oh > 16) return toast("Hours must be between 0 and 16.", true);
-        if (sum(entries, (x) => x.hours) + oh > 16) return toast("Total hours for one day cannot be more than 16.", true);
         if (ot || oh) entries.push({ ref_type: "other", ref_id: "", label: ot || "Other work", project_id: "", hours: oh, progress: 0, note: "" });
-        if (!entries.length) return toast("Enter hours or progress for at least one item.", true);
+        if (sum(entries, (x) => x.hours) > 16) return toast("Total hours for one day cannot be more than 16.", true);
+        if (!entries.some((x) => x.ref_type !== "other")) return toast("Enter what you did today for at least one project.", true);
         e.target.disabled = true;
         try {
           for (const x of entries) {
             if (x.ref_type === "doc") await patch("documents", x.ref_id, { progress: x.progress }, "Drawing progress " + x.progress + "%: " + x.label);
-            if (x.ref_type === "own") { const t = await save("tasks", { project_id: x.project_id, project_name: x.project_name || "", title: x.label, assignee_id: u.id, due_date: today(), priority: "Normal", created_by: u.id, status: x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : "To do" }, "Own task: " + x.label);
-              Object.assign(x, { ref_type: "task", ref_id: t.id }); continue; }
-            if (x.ref_type === "task") { const t = byId("tasks", x.ref_id); const st = x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : t.status; if (st !== t.status) await patch("tasks", t.id, { status: st }, "Task " + st.toLowerCase() + ": " + t.title); }
+            if (x.ref_type === "own") {
+              const t = await save("tasks", { project_id: x.project_id, project_name: x.project_name || "", title: (x.disc ? x.disc + " " : "") + x.label + (x.area ? " – " + x.area : ""), assignee_id: u.id, due_date: today(), priority: "Normal", created_by: u.id,
+                status: x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : "To do" }, "Own task: " + x.label);
+              Object.assign(x, { ref_type: "task", ref_id: t.id }); continue;
+            }
+            if (x.ref_type === "task") { const t = byId("tasks", x.ref_id); if (t) { const st = x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : t.status; if (st !== t.status) await patch("tasks", t.id, { status: st }, "Task " + st.toLowerCase() + ": " + t.title); } }
           }
           const photos = await storeFiles(shots, "design");
           const tgOn = !!($("#dd-tg", m) && $("#dd-tg", m).checked);
-          const rec = await save("daily_reports", { kind: "Design", project_id: "", report_date: today(), author_id: u.id, weather: "", manpower: 0, work_done: $("#dd-note", m).value, issues: "", photo: "", photos, entries, status: "Submitted", reviewed_by: "" }, "Design daily report " + u.name);
-          closeModal(); render(); toast("Daily work sent: " + sum(entries, (x) => x.hours) + " hours");
+          const rec = await save("daily_reports", { kind: "Design", project_id: "", report_date: today(), author_id: u.id, weather: "", manpower: 0, work_done: "", plan: $("#dd-plan", m).value.trim(), issues: "", photo: "", photos, entries, design_meta: meta, status: "Submitted", reviewed_by: "" }, "Design daily report " + u.name);
+          closeModal(); render(); toast("Daily report sent" + (sum(entries, (x) => x.hours) ? ": " + sum(entries, (x) => x.hours) + " hours" : ""));
           if (tgOn && canTg(u)) reportToTelegram(rec.id);
         } catch (err) { toast(err.message, true); e.target.disabled = false; }
       };
@@ -2943,7 +2999,7 @@
       const en = d.entries || [];
       const tgB = canTg(u) && !d._pending ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : ""; // v38
       detail("Daily work · " + staffName(d.author_id) + " · " + fmtDate(d.report_date), [["Hours", `<b>${sum(en, (x) => x.hours)}</b>`], ["Notes", esc(d.work_done)], ["Status", badge(d.status) + (d.reviewed_by ? " by " + esc(staffName(d.reviewed_by)) : "")]], tgB + act_,
-        `<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc(x.label)}</td><td>${esc(projLabel(x.project_id) || x.project_name || "")}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
+        `${designMetaHtml(d)}<h4>Work done</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th>Project</th><th class="n">Hours</th><th class="n">Progress</th></tr></thead><tbody>${en.map((x) => `<tr><td>${esc([x.disc, x.label].filter(Boolean).join(" ") + (x.area ? " – " + x.area : "") + (x.rev ? " (" + x.rev + ")" : ""))}</td><td>${esc(projLabel(x.project_id) || x.project_name || "")}</td><td class="n">${esc(x.hours)}</td><td class="n">${x.ref_type === "other" ? "" : esc(x.progress) + "%"}</td></tr>`).join("")}</tbody></table></div>${gallery(reportPhotos(d))}`);
     } else {
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))

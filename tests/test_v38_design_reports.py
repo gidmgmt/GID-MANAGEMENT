@@ -33,11 +33,13 @@ async def main():
         await login(pg, des, "daily"); await pg.wait_for_timeout(400)
         await pg.locator(".main button", has_text="My daily work").first.click(); await pg.wait_for_timeout(500)
         check(await pg.locator("#dd-tg").count() == 1, "My daily work has the Send to my Telegram box")
-        await pg.click("#dd-addown"); await pg.wait_for_timeout(200)
-        opt = await pg.evaluate("() => { const s = document.querySelector('.dd-ownrow .dd-op'); return s.options[1] ? s.options[1].value : ''; }")
-        await pg.select_option(".dd-ownrow .dd-op", opt)
-        await pg.fill(".dd-ownrow .dd-ot", "FURNITURE DRAWING (4th FLOOR)")
-        await pg.fill(".dd-ownrow .dd-oh2", "3"); await pg.fill(".dd-ownrow .dd-op2", "100")
+        # v53 form: a new project block with an item typed by the designer
+        await pg.click("#dd-addp"); await pg.wait_for_timeout(200)
+        nb = pg.locator("#modal .ddp").last
+        opt = await nb.locator(".ddp-name option").nth(1).get_attribute("value")
+        await nb.locator(".ddp-name").select_option(opt)
+        r = nb.locator(".ddp-items .ddi").first
+        await r.locator(".ddi-t").fill("FURNITURE DRAWING (4th FLOOR)"); await r.locator(".ddi-hv").fill("3"); await r.locator(".ddi-pv").fill("100")
         await pg.click("#dd-go"); await pg.wait_for_timeout(2500)
         st = await pg.evaluate("""(sid) => { const d = JSON.parse(localStorage.getItem('gid-demo-v6'));
           const r = d.daily_reports.find(x => x.kind === 'Design' && x.author_id === sid);
@@ -46,7 +48,7 @@ async def main():
         check(st["r"] and st["task"] and st["task"]["status"] == "Done" and st["task"]["project_id"] == opt, "own task saved as the designer's task on the chosen project (Done at 100%)")
         check(st["entry"] and st["entry"]["ref_type"] == "task" and st["entry"]["ref_id"] == st["task"]["id"], "report entry points to the new task")
         prev = await pg.evaluate("Array.from(document.querySelectorAll('.tg-bubble')).map(t => t.innerText).join(' | ')")
-        check(prev.startswith("Design Daily Report") and "Project Name:" in prev and "- FURNITURE DRAWING (4th FLOOR) = 100%" in prev, "demo preview in the design-group layout: " + prev[:80].replace("\n", " / "))
+        check(prev.startswith("📐 DESIGN DAILY REPORT") and "🏗️ PROJECT:" in prev and "- FURNITURE DRAWING (4th FLOOR) = 100%" in prev, "demo preview in the design-group layout: " + prev[:80].replace("\n", " / "))
         if os.environ.get("GID_SHOTS"): await pg.screenshot(path=os.path.join(os.environ["GID_SHOTS"], "design_tg.png"))
         # 3. review: QS and MD can mark a design report reviewed; designer cannot; Send to my Telegram on it
         rid = await pg.evaluate("(sid) => JSON.parse(localStorage.getItem('gid-demo-v6')).daily_reports.find(x => x.kind === 'Design' && x.author_id === sid).id", des)

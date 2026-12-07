@@ -17,7 +17,7 @@
     daily_reports: { project_id: "text", report_date: "date", author_id: "text", weather: "text", manpower: "int",
       work_done: "text", issues: "text", photo: "text", status: "text", reviewed_by: "text", kind: "text", photos: "jsonb", entries: "jsonb",
       session: "text", plan: "text", trades: "jsonb", captions: "jsonb", ot_start: "text", ot_end: "text", safety_note: "text", submitted_at: "timestamptz",
-      lat: "numeric", lng: "numeric", loc_acc: "numeric", distance_m: "numeric", loc_status: "text", loc_note: "text", late: "boolean", late_minutes: "int", edited_at: "timestamptz", edited_by: "text" },
+      lat: "numeric", lng: "numeric", loc_acc: "numeric", distance_m: "numeric", loc_status: "text", loc_note: "text", late: "boolean", late_minutes: "int", edited_at: "timestamptz", edited_by: "text", design_meta: "jsonb" },
     requests: { ref_no: "text", type: "text", project_id: "text", requester_id: "text", title: "text", details: "text",
       amount: "numeric", leave_days: "numeric", needed_by: "date", status: "text", step_index: "int", steps: "jsonb", history: "jsonb", items: "jsonb",
       cost_category: "text", pay_to: "text" },

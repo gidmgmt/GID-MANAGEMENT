@@ -58,7 +58,40 @@ export const _forTests = { ddmmyyyy, hasHeading, PP };
 // v38: a designer's daily work in the layout the design team posts in Telegram:
 //   Design Daily Report / Date / Project Name: X / - item = 100% ... / Other work / Notes / Reported by
 // projects: { id: { code, name } }
+// v53 (asked by Jack): the design team's Telegram form, one block per project:
+//   📐 DESIGN DAILY REPORT / 📅 Date / 👤 Name / ─ / 🏗️ PROJECT: name / Stage / ✅ Done today: - ID Interior layout – GF = 100% (Rev.1)
+//   / ⏳ Next / Pending / ⚠️ Issue / Need decision (None when empty) / ─ / 📌 Tomorrow plan. Hours are never shown.
+// Reports sent before v53 (no design_meta) keep the older layout below.
+const DLINE = "________________";
+const bullets = (t) => clean(t).split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean).map((l) => "- " + l);
+export function designItemText(x) {
+  const p = Math.max(0, Math.min(100, Number(x.progress) || 0));
+  return [String(x.disc || "").trim(), String(x.label || "").trim()].filter(Boolean).join(" ") + (String(x.area || "").trim() ? " – " + String(x.area).trim() : "") + " = " + p + "%" + (String(x.rev || "").trim() ? " (" + String(x.rev).trim() + ")" : "");
+}
 export function designText(r, projects, author) {
+  if (Array.isArray(r.design_meta) && r.design_meta.length) return designTextV53(r, projects, author);
+  return designTextOld(r, projects, author);
+}
+function designTextV53(r, projects, author) {
+  const out = ["📐 DESIGN DAILY REPORT", `📅 Date: ${ddmmyyyy(r.report_date)}`, `👤 Name: ${(author && author.name) || ""}`];
+  const en = (r.entries || []).filter((x) => x && String(x.label || "").trim());
+  const keyOf = (x) => (x.project_id ? "id:" + x.project_id : x.project_name ? "name:" + String(x.project_name).trim().toLowerCase() : "");
+  for (const m of r.design_meta) {
+    const k = keyOf(m), items = en.filter((x) => x.ref_type !== "other" && keyOf(x) === k);
+    if (!items.length && !clean(m.next) && !clean(m.issue)) continue;
+    const p = (m.project_id && projects && projects[m.project_id]) || {};
+    out.push("", DLINE, `🏗️ PROJECT: ${p.name || p.code || m.project_name || ""}`);
+    if (String(m.stage || "").trim()) out.push(`Stage: ${String(m.stage).trim()}`);
+    if (items.length) { out.push("", "✅ Done today:"); for (const x of items) out.push("- " + designItemText(x)); }
+    const nx = bullets(m.next); if (nx.length) out.push("", "⏳ Next / Pending:", ...nx);
+    const is = bullets(m.issue); out.push("", "⚠️ Issue / Need decision:", ...(is.length ? is : ["- None"]));
+  }
+  const other = en.filter((x) => x.ref_type === "other");
+  if (other.length) { out.push("", DLINE, "🗒️ Other work:"); for (const x of other) out.push("- " + String(x.label).trim()); }
+  const tm = bullets(r.plan); if (tm.length) out.push("", DLINE, "📌 Tomorrow plan:", ...tm);
+  return out.join("\n");
+}
+function designTextOld(r, projects, author) {
   const out = ["Design Daily Report", `Date: ${ddmmyyyy(r.report_date)}`];
   const en = (r.entries || []).filter((x) => x && String(x.label || "").trim());
   const groups = new Map();
