@@ -266,6 +266,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 52
+- **Map list shows work progress (asked by Jack):** the number beside each project in the dashboard map list is now its work progress ("54% done"), coloured by On track / At risk / Behind. Before, with Value selected, it was the project's share of the total contract value.
+- **Staff names in Khmer (asked by Jack):** each staff member has a Name in Khmer (from HR's staff list, 42 people); when the app is in Khmer every staff name shows in Khmer, also inside sentences and in Khmer PDFs. HR, the MD and the System Admin edit it in the staff Edit form. 14 English spellings were corrected to HR's list (for example Prak Vuthy, Eng Sophea, Chomroeun Vatanak). Database: supabase/update-v52.sql (staff.name_km).
+
 ## Version 51
 - **Procurement for QS, MD and System Admin (asked by Jack):** they can do the Procurement step of any request themselves (Release stock and order / Issue PO, Reject, Unit rates) and QS can also Confirm delivery of a PO. Procurement staff still get the alert; the history shows who did the step. PMs, site engineers and Finance are unchanged.
 

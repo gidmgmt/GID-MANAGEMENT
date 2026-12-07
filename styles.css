@@ -1955,3 +1955,8 @@ html[data-theme="dark"] .ttabs { background: rgba(255, 255, 255, .07); }
 /* v50: on phones nothing may push the page wider than the screen (some phone browsers grew the boxes with long text) */
 .st-tile { width: 100%; }
 @media (max-width: 640px) { html { overflow-x: clip; } .main { min-width: 0; } }
+
+/* v52: the number beside each project in the map list is its work progress */
+.mlist em.mprog { display: grid; justify-items: end; line-height: 1.1; font-style: normal; font-weight: 800; }
+.mlist em.mprog small { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.mlist em.mprog.late { color: #d64541; } .mlist em.mprog.risk { color: #c98a00; } .mlist em.mprog.ok { color: var(--accent, #2f8a4f); }

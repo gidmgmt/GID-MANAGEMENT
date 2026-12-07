@@ -60,13 +60,32 @@
     for (const a of ATTRS) { const v = el.getAttribute && el.getAttribute(a); if (v) { const tr = I18N.t(v); if (tr != null && tr !== v) el.setAttribute(a, tr); } }
     if (el.tagName === "INPUT" && (el.type === "button" || el.type === "submit") && el.value) { const tr = I18N.t(el.value); if (tr != null) el.value = tr; }
   }
+  // v52: staff names. I18N.names = { "English name": "Khmer name" } is kept up to date by the app; in Khmer every
+  // staff name on the screen shows in Khmer, also inside longer text and inside data (they are names, not words).
+  const NAMEPART = ["TEXTAREA", "SCRIPT", "STYLE"];
+  let nameRe = null, nameKey = "";
+  function nameRegex() {
+    const n = I18N.names || {}, keys = Object.keys(n).filter((k) => k && n[k]).sort((a, b) => b.length - a.length);
+    const key = keys.join("|"); if (key !== nameKey) { nameKey = key; nameRe = keys.length ? new RegExp("\\b(" + keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")\\b", "g") : null; }
+    return nameRe;
+  }
+  I18N.names = I18N.names || {};
+  I18N.kmNames = function (text) { const re = nameRegex(); return re && text ? String(text).replace(re, (m) => I18N.names[m] || m) : text; };
+  function doNames(node) {
+    const p = node.parentElement; if (!p) return;
+    for (let e = p; e && e !== document.body; e = e.parentElement) { if (NAMEPART.includes(e.tagName) || e.isContentEditable || (e.classList && e.classList.contains("nonames"))) return; }
+    const raw = node.nodeValue, re = nameRegex(); if (!raw || !re || !/[A-Za-z]/.test(raw)) return;
+    re.lastIndex = 0; if (!re.test(raw)) return; re.lastIndex = 0;
+    if (p.tagName === "OPTION" && !p.hasAttribute("value")) p.setAttribute("value", p.textContent); // the saved value stays in English
+    node.nodeValue = raw.replace(re, (m) => I18N.names[m] || m); done.set(node, node.nodeValue);
+  }
   function walk(root) {
     if (!root) return;
-    if (root.nodeType === 3) { doText(root); return; }
+    if (root.nodeType === 3) { doText(root); doNames(root); return; }
     if (root.nodeType !== 1) return;
     doEl(root);
     const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-    let n; while ((n = tw.nextNode())) { if (n.nodeType === 3) doText(n); else doEl(n); }
+    let n; while ((n = tw.nextNode())) { if (n.nodeType === 3) { doText(n); doNames(n); } else doEl(n); }
   }
   let busy = false;
   window.translateNow = function (root) {
@@ -77,7 +96,7 @@
   const mo = new MutationObserver((list) => {
     if (I18N.lang !== "km" || busy) return;
     busy = true;
-    try { for (const m of list) { if (m.type === "characterData") doText(m.target); else m.addedNodes.forEach(walk); } } finally { busy = false; }
+    try { for (const m of list) { if (m.type === "characterData") { doText(m.target); doNames(m.target); } else m.addedNodes.forEach(walk); } } finally { busy = false; }
   });
   const start = () => mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);

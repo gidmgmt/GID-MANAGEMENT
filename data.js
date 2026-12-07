@@ -7,7 +7,7 @@
   // ---------- Tables (column: type). Every table also has id (text) and created_at. ----------
   const TABLES = {
     staff: { name: "text", title: "text", groups: "text", tags: "text", phone: "text", email: "text", telegram_chat_id: "text",
-      short_name: "text", telegram_user: "text", start_date: "date", desk: "text", photo: "text", left_on: "date", staff_no: "text" },
+      short_name: "text", telegram_user: "text", start_date: "date", desk: "text", photo: "text", left_on: "date", staff_no: "text", name_km: "text" },
     projects: { code: "text", name: "text", client: "text", location: "text", pm_id: "text", status: "text",
       start_date: "date", end_date: "date", contract_value: "numeric", budget: "numeric", progress: "numeric", lat: "numeric", lng: "numeric", scopes: "jsonb",
       handover_date: "date", dlp_months: "int", archived_on: "date", archived_by: "text",
@@ -157,26 +157,29 @@
   const ahead = (n) => iso(Date.now() + n * day);
   const ts = (n) => new Date(Date.now() - n * day).toISOString();
 
+  const STAFF_NAME_KM = {"s01": "ផាន វិបុល", "s31": "សុវ៉ាត សុផារិទ្ធិ", "s03": "គុំ សុភា", "s10": "ឃន ប៊ុនថាន់", "s35": "តាំង ស៊ីវហ្គេក", "s36": "ស៊ូ សោភា", "s18": "ស៊ាន ពិសាល", "s43": "លឹម ផល្លា", "s05": "ឈុន ឆៃពិសិដ្ឋ", "s33": "ហង្ស សុខបញ្ញា", "s19": "បញ្ញា សក្តិវីតា", "s39": "ប្រាក់ វុទ្ធី", "s21": "អ៊ុង រុស្សី", "s20": "សេង អៈមៈតៈ", "s40": "បូ ប៊ុនហេង", "s11": "ចំរើន វឌ្ឍនៈ", "s12": "គឹម កែវពេជមនិត", "s09": "ចេវ ថុណា", "s14": "មាស ឧត្ដម", "s30": "គ្រី ម៉េងឡុង", "s23": "ឈឿន សុភាព", "s07": "សែ សុទ្ធសុថាវណ្ណ", "s08": "គំ សុវណ្ណ", "s32": "រឿន រ៉ាដា", "s06": "អេង សុភា", "s16": "វ៉ាយ ថុនា", "s38": "ផន ហ្គេកសៀង", "s28": "ចាន់ណា គឹមទី", "s17": "បឿន សម្រស់", "s24": "ម៉ុន បុប្ផាវត្តី", "s13": "យឹម ចំរើន", "s15": "យិន សុធារៈ", "s34": "ចាន់ ស្រីពៅ", "s04": "ឃី សុខឃីម", "s29": "គន្ធោ សុជីវោរ", "s02": "សួស ពិសិដ្ឋ", "s44": "ឈន់ ឈួរ", "s45": "ណា បញ្ញាពេជ្រ", "s26": "ហេង ឆាយរ៉ុង", "s27": "គង់ ស្រីឡែន", "s42": "ផាន ជិន", "s41": "ប៉ុស ដានិត"};
   function seed() {
     // demo phone numbers only (012 555 xxx); HR replaces them with the real numbers
     const DESK = { EXEC: "the Managing Director's office", PM: "the Project Management area at the head office", SITE: "the site office", DESIGN: "the Design studio at the head office", ENG: "the Engineering area at the head office", QS: "the QS area at the head office", FIN: "the Finance room at the head office", ADMIN: "the Admin desk at the head office" };
+    // v52: Khmer names from HR's staff list (Dec 2026); shown when the app is in Khmer
+    const NAME_KM = STAFF_NAME_KM;
     const S = (id, name, title, groups, tags) => ({ id, name, title, groups, tags: tags || "", phone: "012 555 " + String(100 + Number(id.slice(1))).padStart(3, "0"), email: "",
-      desk: DESK[String(groups).split(",")[0]] || "", start_date: "2024-0" + (1 + Number(id.slice(1)) % 9) + "-01", staff_no: "GID-" + id.slice(1).padStart(3, "0") });
+      desk: DESK[String(groups).split(",")[0]] || "", start_date: "2024-0" + (1 + Number(id.slice(1)) % 9) + "-01", staff_no: "GID-" + id.slice(1).padStart(3, "0"), name_km: NAME_KM[id] || "" });
     const staff = [
       S("s01", "Phan Vibol", "Managing Director", "EXEC", "MD,SYSADMIN"),
       S("s02", "Suos Piseth", "Senior Project Manager", "PM"),
       S("s03", "Kum Sophea", "Project Manager", "PM"),
       S("s04", "Khy Sokhim", "Project Manager", "PM"),
-      S("s05", "Chhun Chhay Piseth", "Project Manager", "PM"),
-      S("s06", "Eng Phea", "Senior Site Engineer", "SITE", ""),
-      S("s07", "Se Sothavan", "Senior Site Engineer", "SITE"),
+      S("s05", "Chhun Chhaypiseth", "Project Manager", "PM"),
+      S("s06", "Eng Sophea", "Senior Site Engineer", "SITE", ""),
+      S("s07", "Se Sothsothavan", "Senior Site Engineer", "SITE"),
       S("s08", "Kum Sovann", "Senior Site Engineer", "SITE"),
-      S("s09", "Chev Thuna", "Senior Site Engineer", "SITE"),
+      S("s09", "Chev Thona", "Senior Site Engineer", "SITE"),
       S("s10", "Khaun Bunthann", "Senior Site Engineer", "SITE"),
-      S("s11", "Chom Vathanak", "Site Engineer", "SITE"),
-      S("s12", "Kim Keopichmonith", "Site Engineer", "SITE"),
+      S("s11", "Chomroeun Vatanak", "Site Engineer", "SITE"),
+      S("s12", "Kim Keo Pich Monith", "Site Engineer", "SITE"),
       S("s13", "Yim Chamroen", "Site Engineer", "SITE"),
-      S("s14", "Meas Oudom", "Site Engineer", "SITE"),
+      S("s14", "Meas Oukdom", "Site Engineer", "SITE"),
       S("s15", "Yin Sothearak", "Site Engineer", "SITE"),
       S("s16", "Vay Thona", "Site Engineer", "SITE"),
       S("s17", "Boeurn Samros", "Site Engineer", "SITE"),
@@ -189,11 +192,11 @@
       S("s24", "Mon Bophavatey", "Designer", "DESIGN"),
       Object.assign(S("s25", "Tep Remy", "Designer", "DESIGN"), { left_on: "2026-12-01" }),
       S("s26", "Heng Chhairong", "Designer", "DESIGN"),
-      S("s27", "Kong Sreylen", "Designer", "DESIGN"),
-      S("s28", "Channa Koemty", "Structural Engineer", "ENG"),
-      S("s29", "Kontho Sochivo", "MEP Inspector", "ENG", "QAQC"),
+      S("s27", "Kong Srey Len", "Designer", "DESIGN"),
+      S("s28", "Koemty Channa", "Structural Engineer", "ENG"),
+      S("s29", "Konthosochivo", "MEP Inspector", "ENG", "QAQC"),
       S("s30", "Kry Meng Long", "Document Engineer", "ENG", "DOC,BACKUPADMIN"),
-      S("s31", "Sovath Sopharith", "Senior Quantity Surveyor", "QS", "HEAD"),
+      S("s31", "Savath Sopharith", "Senior Quantity Surveyor", "QS", "HEAD"),
       S("s32", "Roeurn Rada", "IPC Claim", "QS", "QAQC"),
       S("s33", "Hang Sokpanha", "Quantity Surveyor", "QS", "SYSADMIN"),
       S("s34", "Chan Sreypeov", "Finance Manager", "FIN", "HEAD,FINMGR"),
@@ -201,13 +204,13 @@
       S("s36", "Sou Sorphea", "Accountant", "FIN"),
       Object.assign(S("s37", "Moeng Sopheakneath", "Ass. Accountant", "FIN"), { left_on: "2026-12-01" }),
       S("s38", "Phorn Gekseang", "Book Keeping Officer", "FIN"),
-      S("s39", "Park Vuthy", "Procurement", "ADMIN", "PROC"),
-      S("s40", "Bo Bun Heng", "Ass. Admin | Delivery", "ADMIN"),
+      S("s39", "Prak Vuthy", "Procurement", "ADMIN", "PROC"),
+      S("s40", "Bo Bunheng", "Ass. Admin | Delivery", "ADMIN"),
       // joined in the 2026 company profile
       S("s41", "Pos Danith", "Ass. Accountant", "FIN"),
       S("s42", "Phan Chin", "Ass. Procurement", "ADMIN"),
       S("s43", "Lim Phala", "Cleaner", ""),
-      S("s44", "Chhon Chhour", "Structural Design", "ENG"),
+      S("s44", "Chhon Chhor", "Structural Design", "ENG"),
       S("s45", "Na Panhapich", "Internship Site Engineer", "SITE")
     ];
 
@@ -502,7 +505,7 @@
         risks: "Slab crack may need strengthening; single-phase power may not be enough for café kitchen and AC.", opportunities: "Owner plans 2 more shophouses on the same street.",
         photos: [SP("Front of the shophouse", 0), SP("Ground floor, existing", 1), SP("Main DB, old wiring", 2), SP("Rear yard and drain", 3), SP("Level 2 slab, crack", 1), SP("Water meter", 2)],
         captions: ["Front of the shophouse", "Ground floor, existing", "Main DB, old wiring", "Rear yard and blocked drain", "Level 2 slab, hair-line crack", "Water meter and incoming pipe"],
-        decision: "Go", est_value: 135000, proposed_team: "PM Kum Sophea · QS Hang Sokpanha · Design Seng Amatak · Site Se Sothavan",
+        decision: "Go", est_value: 135000, proposed_team: "PM Kum Sophea · QS Hang Sokpanha · Design Seng Amatak · Site Se Sothsothavan",
         actions: [{ action: "Structural check of L2 slab crack", who: "s28", by: ahead(3), done: false }, { action: "Ask EDC about 3-phase supply", who: "s03", by: ahead(4), done: false },
           { action: "Concept layout café + office", who: "s20", by: ahead(5), done: false }, { action: "Quotation to client", who: "s33", by: ahead(7), done: false }],
         quote_due: ahead(7), author_id: "s03" },
@@ -513,7 +516,7 @@
         conditions: [{ scope: "Architecture", cond: "Good", note: "New bare shell" }, { scope: "Electrical", cond: "Fair", note: "3-phase supply ready, no distribution" }, { scope: "Plumbing", cond: "Fair", note: "Risers ready" }],
         constraints: ["truck", "power", "water"], plot_size: "10 m x 20 m", floors: "2", floor_height: "3.8 m", floor_area: "about 400 m2", risks: "X-ray room needs a licensed shielding design.",
         opportunities: "Group plans a second clinic in Siem Reap.", photos: [SP("Clinic bare shell", 1), SP("Rear access", 3)], captions: ["Bare shell, level 1", "Rear access for deliveries"],
-        decision: "Go", est_value: 92000, proposed_team: "PM Khy Sokhim · QS Sovath Sopharith", actions: [{ action: "Quotation to client", who: "s31", by: ago(4), done: true }],
+        decision: "Go", est_value: 92000, proposed_team: "PM Khy Sokhim · QS Savath Sopharith", actions: [{ action: "Quotation to client", who: "s31", by: ago(4), done: true }],
         quote_due: ago(4), quote_value: 94500, author_id: "s04" },
       { id: "v3", svr_no: "SVR-2026-0003", status: "Won", client: "Demo Client E", contact_name: "Mr. Heng", contact_phone: "012 400 900", address: "National Road 4, Kambol", city: "Phnom Penh",
         lat: 11.5182, lng: 104.7731, loc_acc: 20, visit_date: ago(70), time_from: "10:00", time_to: "11:00", visited_by: "s04,s29", lead_source: "Past client", work_type: "MEP upgrade",
@@ -635,5 +638,5 @@
     return all;
   }
 
-  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed };
+  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed, STAFF_NAME_KM };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -55,7 +55,8 @@ create table public.staff (
   desk text,
   photo text,
   left_on date,
-  staff_no text
+  staff_no text,
+  name_km text
 );
 
 create table public.projects (

@@ -703,7 +703,7 @@
     if (!k || !/[A-Za-z]/.test(k)) return arabicDigits(x);
     const d = window.I18N && I18N.km ? I18N.km(k) : null, out = d != null ? d : Object.prototype.hasOwnProperty.call(PDF_KM, k) ? PDF_KM[k] : null;
     KM_ASKED[k] = d != null ? "dictionary" : out != null ? "temporary Khmer in app.js PDF_KM" : "MISSING";
-    return arabicDigits(out != null ? out : k);
+    return arabicDigits(window.I18N && I18N.kmNames ? I18N.kmNames(out != null ? out : k) : out != null ? out : k);
   }
   // Translator for one PDF: Khmer PDFs translate, English PDFs keep the word
   const pdfTr = (lang) => (x) => (lang === "km" ? kmText(x) : String(x == null ? "" : x));
@@ -4458,6 +4458,7 @@
     const g = groupsOf(s), dept = g[0] || "SITE", also = g.slice(1), admin = isSysAdmin(u) || hasTag(u, "MD");
     const fields = [
       { name: "name", label: "Full name", required: true, value: s.name || "", help: "Family name first, as on the ID card. Example: Sok Dara" },
+      { name: "name_km", label: "Name in Khmer", value: s.name_km || "", help: "Shown when the app is in Khmer. Example: សុខ ដារា" },
       { name: "short_name", label: "Called (short name)", value: s.short_name || "", help: "How the team calls this person. Empty = the last part of the name." },
       { name: "title", label: "Job title", required: true, value: s.title || "", help: "Example: Site Engineer" },
       { name: "staff_no", label: "Staff ID number", value: isNew ? nextStaffNo() : (s.staff_no || ""), help: "Example: GID-041. Shown on the staff badge." },
@@ -4478,7 +4479,7 @@
       const extra = [...f.querySelectorAll('input[name="also"]:checked')].map((x) => x.value).filter((k) => k !== v.dept);
       const ph = (v.photo || []).filter((x) => x.type !== "pdf");
       const photo = ph.length ? (await storeEvidence(ph.slice(0, 1), "staff-photo"))[0].url : (s.photo || "");
-      const row = { name: v.name.trim(), short_name: v.short_name || "", title: v.title.trim(), groups: [v.dept].concat(extra).join(","), phone: v.phone, telegram_user: v.telegram_user || "", email: v.email || "",
+      const row = { name: v.name.trim(), name_km: String(v.name_km || "").trim(), short_name: v.short_name || "", title: v.title.trim(), groups: [v.dept].concat(extra).join(","), phone: v.phone, telegram_user: v.telegram_user || "", email: v.email || "",
         start_date: v.start_date || null, desk: v.desk || "", photo, staff_no: checkStaffNo(v.staff_no, s.id) };
       if (admin) row.tags = v.tags || ""; else if (isNew) row.tags = "";
       if (!isNew) { await patch("staff", s.id, row, "Staff details updated: " + row.name + " · " + row.title); return; }
@@ -4905,7 +4906,7 @@
       <div class="mside"><div class="mkpi"><div><small>Projects</small><b>${vis.length}</b></div><div><small>Contract value</small><b>${moneyShort(sum(vis, (i) => i.p.contract_value))}</b></div><div><small>Workers today</small><b>${sum(vis, (i) => i.workers)}</b></div></div>
         <ul class="mlist">${vis.sort((a, b) => (Number(b.p.contract_value) || 0) - (Number(a.p.contract_value) || 0)).map((i) => `<li data-pid="${i.p.id}" class="${st.sel === i.p.id ? "on" : ""}" data-act="${act(() => selectMapProject(i.p.id))}">
           <i class="hd ${i.h.key}"></i><span><b>${esc(i.p.code)}</b> ${esc(i.p.name)}<small>${esc(i.p.location || "")} · ${esc(i.h.label)}${i.h.plan != null ? ` · ${esc(i.p.progress)}% vs plan ${Math.round(i.h.plan)}%` : ""}</small>${bar(i.p.progress)}</span>
-          <em>${totalValue ? pct(i.p.contract_value, totalValue) : 0}%</em></li>`).join("") || '<li class="muted">No project in this filter.</li>'}</ul></div></div></div>`;
+          <em class="mprog ${i.h.key}" title="Work progress">${Math.round(Number(i.p.progress) || 0)}%<small>done</small></em></li>`).join("") || '<li class="muted">No project in this filter.</li>'}</ul></div></div></div>`;
   }
   const mapTipHtml = (x) => `<div class="mt"><div class="mt-h"><i class="hd ${x.h.key}"></i><b>${esc(x.p.code)}</b><span>${esc(x.h.label)}</span></div><div class="mt-n">${esc(x.p.name)}</div>
     <div class="mt-g"><span>Progress</span><b>${esc(x.p.progress)}%</b><span>Plan today</span><b>${x.h.plan != null ? Math.round(x.h.plan) + "%" : "–"}</b><span>Contract</span><b>${money(x.p.contract_value)}</b><span>Workers today</span><b>${x.workers || "–"}</b><span>Open issues</span><b class="${x.issues ? "badc" : ""}">${x.issues}</b><span>PM</span><b>${esc(staffName(x.p.pm_id))}</b></div>
@@ -6868,6 +6869,7 @@
     const keepActs = new Map(); document.querySelectorAll("#modal [data-act], #drawer [data-act], #badges [data-act]").forEach((el) => { const f = ACTS.get(el.dataset.act); if (f) keepActs.set(el.dataset.act, f); });
     MSTACK.forEach((x) => x.acts.forEach((f, k) => keepActs.set(k, f)));
     ACTS = keepActs; AFTER.length = 0;
+    if (window.I18N) { const nm = {}; db.staff.forEach((x) => { const k = x.name_km || (Store.mode !== "supabase" && GID.STAFF_NAME_KM ? GID.STAFF_NAME_KM[x.id] : ""); if (x.name && k) nm[x.name] = k; }); I18N.names = nm; } // v52: Khmer names
     applyUI(uiPref(me()));
     const u = me(), acc = accountMode();
     let route = routeFromHash();
