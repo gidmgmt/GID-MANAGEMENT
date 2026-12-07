@@ -232,7 +232,7 @@
     for (const g of groupsOf(u)) { const l = (P[mod] || {})[g] || "none"; if (LEVEL[l] > LEVEL[best]) best = l; }
     if (mod === "qaqc" && hasTag(u, "QAQC") && LEVEL[best] < LEVEL.edit) best = "edit";
     if (mod === "people" && hasTag(u, "HR")) best = "admin";
-    if (mod === "procurement" && hasTag(u, "PROC")) best = "admin";
+    if (mod === "procurement" && (hasTag(u, "PROC") || groupsOf(u).includes("QS"))) best = "admin"; // v51: QS full procurement access
     if (mod === "docs" && hasTag(u, "DOC")) best = "admin";
     if (mod === "schedule" && (hasTag(u, "HR") || hasTag(u, "BACKUPADMIN") || hasTag(u, "MD"))) best = "admin";
     if (mod === "schedule" && LEVEL[best] < LEVEL.own) best = "own"; // everyone keeps their own diary, even if a group is set lower
@@ -272,7 +272,10 @@
   // mark Paid, approve any step of a request, PM-check any variation or claim, approve his own drawing, check twice in a row.
   const boss = (u) => !!u && hasTag(u, "MD");
   const canPayU = (u) => isFinance(u) || boss(u);
-  const canDecideReq = (u, r) => !!u && r.status === "Pending" && (approversFor(r).includes(u.id) || boss(u));
+  // v51 (asked by Jack): QS, the MD and the System Admin watch procurement and may do the Procurement step themselves
+  const procMon = (u) => !!u && (boss(u) || isSysAdmin(u) || isQS(u));
+  const canDecideReq = (u, r) => !!u && r.status === "Pending" && (approversFor(r).includes(u.id) || boss(u)
+    || (["PROC", "STORE"].includes(((r.steps || [])[r.step_index] || {}).role) && procMon(u)));
   const RULE_MSG = { notPM: "Only the Project Manager of this project (or the MD) can do this.", voPM: "Only the Project Manager of this project can do the PM check.",
     twice: "You did the previous check on this variation, so another person must do this step.", finance: "Only Finance staff can mark this as paid.",
     ownDoc: "You created this drawing, so another approver must approve it.", qaClose: "Only the QA/QC inspector, the Project Manager of this project or the MD can pass, fail or close this.",
@@ -3206,7 +3209,7 @@
   // ---------- PROCUREMENT ----------
   function openPO(p) {
     const u = me(); const acts = [];
-    const deliveryOk = (x) => groupsOf(x).includes("SITE") && inScope(x, p.project_id) || isPMof(x, p.project_id) || hasTag(x, "MD") || isSysAdmin(x) || hasTag(x, "PROC");
+    const deliveryOk = (x) => groupsOf(x).includes("SITE") && inScope(x, p.project_id) || isPMof(x, p.project_id) || hasTag(x, "MD") || isSysAdmin(x) || hasTag(x, "PROC") || isQS(x); // v51: QS too
     const onSite = deliveryOk(u);
     const stockLines = (p.items || []).filter((x) => x.item_id);
     const defStore = (projectStores(p.project_id)[0] || mainStores()[0] || {}).id;

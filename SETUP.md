@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 51
+- **Procurement for QS, MD and System Admin (asked by Jack):** they can do the Procurement step of any request themselves (Release stock and order / Issue PO, Reject, Unit rates) and QS can also Confirm delivery of a PO. Procurement staff still get the alert; the history shows who did the step. PMs, site engineers and Finance are unchanged.
+
 ## Version 50
 - **Settings boxes on phones (asked by Jack):** long text in the 4 boxes at the top of Settings wraps inside the box instead of running off it, and the boxes can no longer push the page wider than the screen (the page was off-centre on some phones). The Devices box now says "14 people signed in · 49 devices": each person counted once.
 
