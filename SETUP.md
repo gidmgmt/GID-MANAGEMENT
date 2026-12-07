@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 56
+- **Role badge on the phone (asked by Jack):** on phones the name is not shown at the top right, so the GID badge (gold or green) now sits on the bottom-left corner of the profile photo there.
+
 ## Version 55
 - **Report medals (approved by Jack):** staff who send their daily report on time every working day win a medal. Site team: Morning report before 09:00 and End of day report the same day. Design team: My daily work (with at least one project update) by 18:00, on Saturday by 12:00. Sundays, public holidays and approved leave do not break the streak; a missed working day starts the count again (medals already won are kept). **Bronze** = 6 working days (1 week), **Gold** = 26 (1 month), **Crown** = 78 (3 months). Counting starts on 8 December 2026.
 - The medal shows on the person's photo: top right, bottom of the menu (on phones on the Menu tab), in the org chart and on the staff badge. The badge has a third card, **Report streak** (days in a row, this week, next medal, medals won, best streak).

@@ -2127,3 +2127,10 @@ html[data-theme="dark"] .rb { background: linear-gradient(145deg, #f4f7f4, #dfe9
 b.nmb { display: flex; align-items: center; min-width: 0; max-width: 100%; padding: 4px 0; margin: -4px 0; }
 b.nmb .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 b.nmb .rb { flex: none; vertical-align: 0; margin-right: 4px; font-size: .92em; }
+/* phone: the name is hidden at the top right, so the role badge sits on the photo's bottom-left corner */
+.who-av { position: relative; display: inline-grid; flex: none; line-height: 0; }
+.who-av .rb-on { display: none; }
+@media (max-width: 640px) {
+  .who-av .rb-on { display: block; position: absolute; left: -5px; bottom: -4px; z-index: 2; line-height: 0; pointer-events: none; }
+  .who-av .rb-on .rb { margin: 0; font-size: 13px; }
+}

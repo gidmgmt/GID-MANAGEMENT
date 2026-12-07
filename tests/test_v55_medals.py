@@ -142,6 +142,14 @@ async def main():
         check(await pg.locator("#badges .bdg-who .rbl .rb-gold").count() == 1 and "QUANTITY SURVEYOR" in await pg.locator("#badges .bdg-who .rbl").inner_text(), "gold role strip on the staff card")
         await ctx.close()
 
+        # 10. Phone: the role badge sits on the corner of the photo at the top right (the name is hidden there)
+        ctx = await new_context(b, phone=True); pg = await ctx.new_page()
+        await login(pg, "s33", "dashboard"); await pg.wait_for_timeout(600)
+        check(await pg.locator("#who .rb-on .rb-gold").is_visible(), "phone: gold badge on the photo at the top right")
+        await login(pg, "s23", "dashboard"); await pg.wait_for_timeout(600)
+        check(await pg.locator("#who .rb-on").count() == 0, "phone: no role badge for a designer")
+        await ctx.close()
+
         # 8. Regular tests never see medals (start day far away)
         ctx = await new_context(b); pg = await ctx.new_page()
         await login(pg, "s13", "home"); await pg.wait_for_timeout(1800)
