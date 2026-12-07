@@ -67,7 +67,7 @@ async def main():
         await pg.locator(".main button", has_text="My daily work").first.click(); await pg.wait_for_timeout(500)
         # the assigned SHOP BAG task appears with its typed project
         blk = pg.locator("#modal .ddp").filter(has=pg.locator(".ddp-pn[value='SHOP BAG']"))
-        row = blk.locator(".ddi").filter(has=pg.locator(".ddi-t[value='3D 2Floor']"))
+        row = blk.locator(".ddi").filter(has_text="3D 2Floor") if False else blk.locator(".ddi").nth(await blk.locator(".ddi-t").evaluate_all("els => els.findIndex(e => e.value === '3D 2Floor')"))
         check(await blk.count() == 1 and await row.count() == 1, "My daily work lists the task with its typed project")
         await row.locator(".ddi-hv").fill("2"); await row.locator(".ddi-pv").fill("100")
         await pg.click("#dd-addp"); await pg.wait_for_timeout(200)

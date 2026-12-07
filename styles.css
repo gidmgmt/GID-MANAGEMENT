@@ -1961,26 +1961,51 @@ html[data-theme="dark"] .ttabs { background: rgba(255, 255, 255, .07); }
 .mlist em.mprog small { font-size: 10.5px; font-weight: 600; color: var(--muted); }
 .mlist em.mprog.late { color: #d64541; } .mlist em.mprog.risk { color: #c98a00; } .mlist em.mprog.ok { color: var(--accent, #2f8a4f); }
 
-/* v53: design daily report in the Telegram form */
-.ddh { display: grid; gap: 2px; font-size: 14px; margin-bottom: 8px; }
-.ddp { border: 1px solid var(--line); border-radius: 16px; padding: 12px; margin-bottom: 12px; background: var(--bg); }
-.ddp-h { display: grid; grid-template-columns: auto minmax(0, 1fr) 120px auto; gap: 8px; align-items: end; }
-.ddp-ic { font-size: 20px; padding-bottom: 8px; }
-.ddp-pick { display: grid; gap: 6px; } .ddp-name { font-weight: 700; min-height: 40px; width: 100%; } .ddp-pn { min-height: 38px; }
-.ddp-st { display: grid; gap: 2px; font-size: 11.5px; color: var(--muted); font-weight: 600; } .ddp-st input { min-height: 40px; width: 100%; }
-.ddp-sec { display: grid; gap: 6px; margin-top: 10px; } .ddp-sec > b { font-size: 13.5px; } .ddp-sec textarea { width: 100%; } .ddp-sec .btn { justify-self: start; }
-.ddi { display: grid; grid-template-columns: 70px minmax(0, 1fr) 54px 74px 60px 62px 22px; gap: 6px; align-items: center; }
-.ddi input { min-height: 38px; width: 100%; padding-left: 8px; padding-right: 6px; }
-.ddi-head { min-height: 0; font-size: 11px; color: var(--muted); font-weight: 600; } .ddi-head span { padding-left: 2px; }
-.ddi-p, .ddi-h { display: flex; align-items: center; gap: 3px; } .ddi-p input, .ddi-h input { text-align: right; } .ddi-p span, .ddi-h span { color: var(--muted); font-size: 12px; }
-.ddi-x { border: 0; background: none; font-size: 20px; color: var(--muted); cursor: pointer; padding: 0; }
+/* v53/v54: design daily report in the Telegram form; v54 layout works the same on iPhone, Android and computer */
+.modal.modal-wide { max-width: 860px; }
+.ddh { display: grid; gap: 2px; font-size: 14px; margin-bottom: 6px; }
+.dd-hint { margin: 0 0 10px; }
+.ddp { border: 1px solid var(--line); border-radius: 18px; padding: 14px; margin-bottom: 14px; background: var(--bg); display: grid; gap: 12px; }
+.ddp-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.ddp-ic { font-size: 22px; }
+.ddp-pick { display: grid; gap: 6px; min-width: 0; }
+.ddp-name { font-weight: 700; min-height: 46px; width: 100%; font-size: 16px; }
+.ddp-pn { min-height: 44px; width: 100%; font-size: 16px; }
+.ddp-st { display: grid; gap: 6px; }
+.ddp-st > span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.ddp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-b { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 600; min-height: 38px; cursor: pointer; }
+.chip-b.on { background: var(--accent, #2f8a4f); border-color: var(--accent, #2f8a4f); color: #fff; }
+.ddp-stc { min-height: 42px; width: 100%; font-size: 16px; }
+.ddp-sec { display: grid; gap: 8px; }
+.ddp-sec > b { font-size: 14px; }
+.ddp-sec textarea { width: 100%; font-size: 16px; }
+.ddp-sec .btn { justify-self: start; }
+.ddp-items { display: grid; gap: 10px; }
+.ddi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: grid; gap: 8px; }
+.ddi-top { display: grid; grid-template-columns: minmax(0, 1fr) 36px; gap: 6px; align-items: start; }
+.ddi-t { min-height: 44px; width: 100%; font-size: 16px; font-weight: 600; resize: none; overflow: hidden; line-height: 1.35; padding-top: 10px; padding-bottom: 10px; }
+.ddi-x { border: 0; background: none; font-size: 22px; color: var(--muted); cursor: pointer; padding: 0; min-height: 40px; }
+.ddi-grid { display: grid; grid-template-columns: 1.1fr 0.8fr 0.8fr 2fr 0.8fr; gap: 8px; align-items: end; }
+.ddi-f { display: grid; gap: 3px; min-width: 0; }
+.ddi-f > span:first-child { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.ddi-f input, .ddi-f select { min-height: 42px; width: 100%; font-size: 16px; min-width: 0; }
+.ddi-dw { display: grid; gap: 6px; }
+.ddi-pw { display: grid; grid-template-columns: minmax(0, 1fr) 66px auto; gap: 6px; align-items: center; }
+.ddi-pr { accent-color: var(--accent, #2f8a4f); min-height: 32px !important; padding: 0 !important; border: 0 !important; background: none !important; }
+.ddi-pv { text-align: right; padding-right: 6px; }
+.ddi-pw b { font-size: 13px; color: var(--muted); }
+.ddp-x { justify-self: start; border: 0; background: none; color: #c0392b; font: inherit; font-size: 13px; font-weight: 600; padding: 4px 0; cursor: pointer; }
 .dd-addp { margin-bottom: 12px; } .dd-tom { margin-bottom: 8px; }
-.dd-other { display: grid; grid-template-columns: minmax(0, 1fr) 72px; gap: 6px; } .dd-other input { min-height: 38px; width: 100%; }
+.dd-other { display: grid; grid-template-columns: minmax(0, 1fr) 90px; gap: 8px; }
+.dd-other input { min-height: 42px; width: 100%; font-size: 16px; }
 .ddm { display: grid; gap: 8px; margin: 6px 0 10px; } .ddm-p { background: var(--bg); border-radius: 12px; padding: 8px 10px; } .ddm-p ul { margin: 2px 0 4px 18px; padding: 0; } .ddm-p small { color: var(--muted); }
-@media (max-width: 640px) {
-  .ddp-h { grid-template-columns: auto minmax(0, 1fr) auto; } .ddp-st { grid-column: 2 / 3; }
-  .ddi { grid-template-columns: 64px minmax(0, 1fr) 70px 22px; } .ddi-head { display: none; }
-  .ddi .ddi-p { grid-row: 1; grid-column: 3; } .ddi .ddi-x { grid-row: 1; grid-column: 4; }
-  .ddi .ddi-a { grid-column: 1 / 2; } .ddi .ddi-r { grid-column: 2 / 3; } .ddi .ddi-h { grid-column: 3 / 5; }
-  .ddp-items .ddi { padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+@media (max-width: 760px) {
+  /* phone: item name on top, then Discipline · Floor · Rev, then Progress (full width) and Hours */
+  .ddp { padding: 12px; }
+  .ddi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ddi-grid > .ddi-f:nth-child(1), .ddi-grid > .ddi-f:nth-child(2), .ddi-grid > .ddi-f:nth-child(3) { grid-column: span 2; }
+  .ddi-grid > .ddi-pf { grid-column: span 4; }
+  .ddi-grid > .ddi-hf { grid-column: span 2; }
+  .ddi-pw { grid-template-columns: minmax(0, 1fr) 58px auto; }
 }

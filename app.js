@@ -2886,29 +2886,38 @@
     const projOpts = taskProjectOptions(u);
     const projSelect = (pid, pname) => `<select class="ddp-name" aria-label="Project"><option value="">Project…</option>${projOpts.map((o) => `<option value="${esc(o[0])}" ${o[0] === pid ? "selected" : ""}>${esc(o[1])}</option>`).join("")}<option value="${OTHER_PROJECT}" ${!pid && pname ? "selected" : ""}>Other project (type the name)</option></select>
       <input class="ddp-pn" placeholder="Project name" aria-label="Project name" value="${esc(pname || "")}" ${!pid && pname ? "" : "hidden"}>`;
-    const rowHtml = (r) => `<div class="ddi" data-rt="${r ? r.ref_type : "own"}" data-ri="${r ? esc(r.ref_id) : ""}" data-cur="${r ? r.cur : ""}">
-        <input class="ddi-d" list="dd-disc" value="${esc(r ? r.disc : "")}" placeholder="ARC" aria-label="Discipline" autocomplete="off">
-        <input class="ddi-t" value="${esc(r ? r.label : "")}" placeholder="Item" aria-label="Item" list="task-presets-design" autocomplete="off">
-        <input class="ddi-a" value="${esc(r ? r.area : "")}" placeholder="Floor" aria-label="Floor or area">
-        <label class="ddi-p"><input type="number" class="ddi-pv" min="0" max="100" step="5" value="${r ? r.cur : 0}" aria-label="Progress %"><span>%</span></label>
-        <input class="ddi-r" value="${esc(r ? r.rev : "")}" placeholder="Rev" aria-label="Revision">
-        <label class="ddi-h"><input type="number" class="ddi-hv" min="0" max="16" step="0.5" aria-label="Hours"><span>h</span></label>
-        <button type="button" class="ddi-x" aria-label="Remove item">×</button></div>`;
+    // v54: phone-friendly item card (iPhone and Android): real lists instead of typing suggestions, labels on every box
+    const discSel = (v) => { const own = v && !DD_DISC.includes(v);
+      return `<select class="ddi-d" aria-label="Discipline">${DD_DISC.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}<option value="" ${!v ? "selected" : ""}>–</option><option value="__own" ${own ? "selected" : ""}>Other…</option></select>
+        <input class="ddi-dc" value="${own ? esc(v) : ""}" placeholder="Type" aria-label="Other discipline" ${own ? "" : "hidden"}>`; };
+    const rowHtml = (r) => { const p = r ? r.cur : 0;
+      return `<div class="ddi" data-rt="${r ? r.ref_type : "own"}" data-ri="${r ? esc(r.ref_id) : ""}" data-cur="${r ? r.cur : ""}">
+        <div class="ddi-top"><textarea class="ddi-t" rows="1" placeholder="What did you work on?" aria-label="Item">${esc(r ? r.label : "")}</textarea>
+          <button type="button" class="ddi-x" aria-label="Remove item">×</button></div>
+        <div class="ddi-grid">
+          <label class="ddi-f"><span>Discipline</span><span class="ddi-dw">${discSel(r ? r.disc : "")}</span></label>
+          <label class="ddi-f"><span>Floor</span><input class="ddi-a" value="${esc(r ? r.area : "")}" placeholder="GF" aria-label="Floor or area"></label>
+          <label class="ddi-f"><span>Rev</span><input class="ddi-r" value="${esc(r ? r.rev : "")}" placeholder="Rev.1" aria-label="Revision"></label>
+          <label class="ddi-f ddi-pf"><span>Progress</span><span class="ddi-pw"><input type="range" class="ddi-pr" min="0" max="100" step="5" value="${p}" aria-label="Progress"><input type="number" inputmode="numeric" class="ddi-pv" min="0" max="100" step="5" value="${p}" aria-label="Progress %"><b>%</b></span></label>
+          <label class="ddi-f ddi-hf"><span>Hours</span><input type="number" inputmode="decimal" class="ddi-hv" min="0" max="16" step="0.5" aria-label="Hours"></label>
+        </div></div>`; };
+    const stageHtml = (v) => { const own = v && !DD_STAGE.includes(v);
+      return `<div class="ddp-st"><span>Stage</span><div class="ddp-chips">${DD_STAGE.map((x) => `<button type="button" class="chip-b ${x === v ? "on" : ""}" data-stage="${x}">${x}</button>`).join("")}<button type="button" class="chip-b ${own ? "on" : ""}" data-stage="__own">Other…</button></div>
+        <input class="ddp-stc" value="${own ? esc(v) : ""}" placeholder="Type the stage" aria-label="Other stage" ${own ? "" : "hidden"}><input type="hidden" class="ddp-stv" value="${esc(v || "")}"></div>`; };
     const blockHtml = (b) => `<section class="ddp">
-        <div class="ddp-h"><span class="ddp-ic" aria-hidden="true">🏗️</span><div class="ddp-pick">${projSelect(b.pid, b.pname)}</div>
-          <label class="ddp-st"><span>Stage</span><input class="ddp-stv" list="dd-stage" value="${esc(lastStage[keyOf(b.pid, b.pname)] || "")}" placeholder="CD" autocomplete="off"></label>
-          <button type="button" class="ddi-x ddp-x" aria-label="Remove project">×</button></div>
-        <div class="ddp-sec"><b>✅ Done today</b><div class="ddi ddi-head" aria-hidden="true"><span>Discipline</span><span>Item</span><span>Floor</span><span>%</span><span>Rev</span><span>Hours</span><span></span></div>
-          <div class="ddp-items">${(b.rows.length ? b.rows : [null]).map(rowHtml).join("")}</div><button type="button" class="btn small ddp-add">+ Add item</button></div>
+        <div class="ddp-h"><span class="ddp-ic" aria-hidden="true">🏗️</span><div class="ddp-pick">${projSelect(b.pid, b.pname)}</div></div>
+        ${stageHtml(lastStage[keyOf(b.pid, b.pname)] || "")}
+        <div class="ddp-sec"><b>✅ Done today</b><div class="ddp-items">${(b.rows.length ? b.rows : [null]).map(rowHtml).join("")}</div><button type="button" class="btn small ddp-add">+ Add item</button></div>
         <div class="ddp-sec"><b>⏳ Next / Pending</b><textarea class="ddp-next" rows="2" placeholder="One per line"></textarea></div>
-        <div class="ddp-sec"><b>⚠️ Issue / Need decision</b><textarea class="ddp-issue" rows="1" placeholder="None"></textarea></div></section>`;
+        <div class="ddp-sec"><b>⚠️ Issue / Need decision</b><textarea class="ddp-issue" rows="2" placeholder="None"></textarea></div>
+        <button type="button" class="ddp-x">Remove this project</button></section>`;
     const list = [...blocks.values()];
     const body = `<div class="ddh"><div>📐 <b>DESIGN DAILY REPORT</b></div><div>📅 <span>Date</span>: ${esc(fmtDate(today()))}</div><div>👤 <span>Name</span>: ${esc(u.name)}</div></div>
-      <p class="muted small">Change the % of what you worked on today. Items you do not touch are left out.</p>
+      <p class="muted small dd-hint">Change the % of what you worked on today. Items you do not touch are left out.</p>
       <div id="dd-blocks">${(list.length ? list : [{ pid: "", pname: "", rows: [] }]).map(blockHtml).join("")}</div>
       <button type="button" class="btn small dd-addp" id="dd-addp">+ Add project</button>
       <div class="ddp-sec dd-tom"><b>📌 Tomorrow plan</b><textarea id="dd-plan" rows="2" placeholder="One per line"></textarea></div>
-      <div class="ddp-sec"><b>🗒️ Other work</b><div class="dd-other"><input id="dd-other" placeholder="Meetings, site visit, office"><label class="ddi-h"><input type="number" min="0" max="16" step="0.5" id="dd-oh" aria-label="Hours"><span>h</span></label></div></div>
+      <div class="ddp-sec"><b>🗒️ Other work</b><div class="dd-other"><label class="ddi-f"><span>What</span><input id="dd-other" placeholder="Meetings, site visit, office"></label><label class="ddi-f"><span>Hours</span><input type="number" inputmode="decimal" min="0" max="16" step="0.5" id="dd-oh" aria-label="Hours"></label></div></div>
       <label class="field"><span>Screenshots or photos</span><input type="file" accept="image/*" multiple id="dd-ph"><div class="gallery" id="dd-prev"></div></label>
       <datalist id="dd-disc">${DD_DISC.map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="dd-stage">${DD_STAGE.map((x) => `<option value="${x}">`).join("")}</datalist>
       <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
@@ -2916,13 +2925,31 @@
     openModal("My daily work · " + fmtDate(today()), body, (m) => {
       const shots = [];
       const tr = (el) => { if (typeof translateNow === "function") translateNow(el); };
-      m.addEventListener("change", (ev) => { const sel = ev.target.closest(".ddp-name"); if (sel) { const pn = sel.parentElement.querySelector(".ddp-pn"); pn.hidden = sel.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); } });
+      const mw = m.querySelector(".modal") || m.closest(".modal"); if (mw) mw.classList.add("modal-wide"); // v54: wide window on a computer
+      m.addEventListener("change", (ev) => {
+        const sel = ev.target.closest(".ddp-name"); if (sel) { const pn = sel.parentElement.querySelector(".ddp-pn"); pn.hidden = sel.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); }
+        const ds = ev.target.closest(".ddi-d"); if (ds) { const dc = ds.parentElement.querySelector(".ddi-dc"); dc.hidden = ds.value !== "__own"; if (!dc.hidden) dc.focus(); }
+      });
+      const fit = (t) => { t.style.height = "auto"; t.style.height = Math.max(44, t.scrollHeight + 2) + "px"; };
+      m.querySelectorAll(".ddi-t").forEach(fit); setTimeout(() => m.querySelectorAll(".ddi-t").forEach(fit), 60);
+      new MutationObserver(() => m.querySelectorAll(".ddi-t").forEach((t) => { if (!t.style.height) fit(t); })).observe(m, { childList: true, subtree: true });
+      m.addEventListener("input", (ev) => {
+        const t = ev.target; if (t.classList.contains("ddi-t")) { fit(t); return; }
+        const w = t.closest(".ddi-pw"); if (!w) return;
+        if (t.classList.contains("ddi-pr")) w.querySelector(".ddi-pv").value = t.value;
+        if (t.classList.contains("ddi-pv")) w.querySelector(".ddi-pr").value = Math.max(0, Math.min(100, Number(t.value) || 0));
+      });
       m.addEventListener("click", (ev) => {
-        const add = ev.target.closest(".ddp-add"), x = ev.target.closest(".ddi-x");
-        if (add) { ev.preventDefault(); const box = add.parentElement.querySelector(".ddp-items"); box.insertAdjacentHTML("beforeend", rowHtml(null)); tr(box.lastElementChild); box.lastElementChild.querySelector(".ddi-d").focus(); }
+        const chip = ev.target.closest("[data-stage]");
+        if (chip) { ev.preventDefault(); const st = chip.closest(".ddp-st"), own = chip.dataset.stage === "__own", c = st.querySelector(".ddp-stc");
+          const was = chip.classList.contains("on"); st.querySelectorAll("[data-stage]").forEach((b) => b.classList.remove("on"));
+          if (!was) chip.classList.add("on"); c.hidden = !(own && !was); st.querySelector(".ddp-stv").value = was ? "" : own ? c.value.trim() : chip.dataset.stage; if (!c.hidden) c.focus(); return; }
+        const add = ev.target.closest(".ddp-add"), x = ev.target.closest(".ddi-x, .ddp-x");
+        if (add) { ev.preventDefault(); const box = add.parentElement.querySelector(".ddp-items"); box.insertAdjacentHTML("beforeend", rowHtml(null)); tr(box.lastElementChild); box.lastElementChild.querySelector(".ddi-t").focus(); }
         else if (x && x.classList.contains("ddp-x")) { ev.preventDefault(); x.closest(".ddp").remove(); }
         else if (x) { ev.preventDefault(); const it = x.closest(".ddi"), box = it.parentElement; it.remove(); if (!box.children.length) { box.insertAdjacentHTML("beforeend", rowHtml(null)); tr(box.lastElementChild); } }
       });
+      m.addEventListener("input", (ev) => { const c = ev.target.closest(".ddp-stc"); if (c) c.closest(".ddp-st").querySelector(".ddp-stv").value = c.value.trim(); });
       $("#dd-addp", m).onclick = (ev) => { ev.preventDefault(); const bx = $("#dd-blocks", m); bx.insertAdjacentHTML("beforeend", blockHtml({ pid: "", pname: "", rows: [] })); tr(bx.lastElementChild); bx.lastElementChild.querySelector(".ddp-name").focus(); };
       if ($("#dd-tg", m)) $("#dd-tg", m).onchange = (ev) => { try { localStorage.setItem(tgPrefKey(u), ev.target.checked ? "1" : "0"); } catch (x) { /* ignore */ } };
       $("#dd-ph", m).addEventListener("change", async (e) => { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } $("#dd-prev", m).innerHTML = shots.map((s) => `<span class="ph"><img src="${s}" alt=""></span>`).join(""); });
@@ -2941,7 +2968,8 @@
             if (!label) { bad = "Write the item for each line you filled in."; continue; }
             if (!(p >= 0 && p <= 100)) bad = "Progress must be between 0 and 100% for “" + label + "”.";
             if (h < 0 || h > 16) bad = "Hours must be between 0 and 16 for “" + label + "”.";
-            items.push({ ref_type: rt, ref_id: row.dataset.ri || "", disc: row.querySelector(".ddi-d").value.trim(), label, area: row.querySelector(".ddi-a").value.trim(), rev: row.querySelector(".ddi-r").value.trim(),
+            const dsv = row.querySelector(".ddi-d").value, disc = dsv === "__own" ? row.querySelector(".ddi-dc").value.trim() : dsv;
+            items.push({ ref_type: rt, ref_id: row.dataset.ri || "", disc, label, area: row.querySelector(".ddi-a").value.trim(), rev: row.querySelector(".ddi-r").value.trim(),
               project_id: pid, project_name: pn, hours: h, progress: p, note: "" });
           }
           const next = blk.querySelector(".ddp-next").value.trim(), issue = blk.querySelector(".ddp-issue").value.trim(), stage = blk.querySelector(".ddp-stv").value.trim();
