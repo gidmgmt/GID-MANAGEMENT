@@ -75,6 +75,9 @@
     events: { no: "text", title: "text", type: "text", date: "date", start_time: "text", end_time: "text", all_day: "boolean", project_id: "text", location: "text",
       organiser_id: "text", attendees: "jsonb", notes: "text", minutes: "text", status: "text", link_module: "text", link_id: "text", created_by: "text", updated_at: "timestamptz" },
     holidays: { date: "date", name: "text", name_km: "text", year: "int" },
+    // v55 report medals: one row per medal won (id = md-<staff>-<tier>-<first day of the streak>, so a medal is never given twice for one streak);
+    // seen_at = when the winner saw the pop-up
+    medal_awards: { staff_id: "text", tier: "text", streak_start: "date", days: "int", awarded_on: "date", seen_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
     announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text" }
@@ -196,11 +199,11 @@
       S("s28", "Koemty Channa", "Structural Engineer", "ENG"),
       S("s29", "Konthosochivo", "MEP Inspector", "ENG", "QAQC"),
       S("s30", "Kry Meng Long", "Document Engineer", "ENG", "DOC,BACKUPADMIN"),
-      S("s31", "Savath Sopharith", "Senior Quantity Surveyor", "QS", "HEAD"),
+      S("s31", "Savath Sopharith", "Senior Quantity Surveyor", "QS", "HEAD,GOLD"),
       S("s32", "Roeurn Rada", "IPC Claim", "QS", "QAQC"),
-      S("s33", "Hang Sokpanha", "Quantity Surveyor", "QS", "SYSADMIN"),
+      S("s33", "Hang Sokpanha", "Quantity Surveyor", "QS", "SYSADMIN,GOLD"),
       S("s34", "Chan Sreypeov", "Finance Manager", "FIN", "HEAD,FINMGR"),
-      S("s35", "Taing Sivgech", "Administration", "FIN,ADMIN", "HR"),
+      S("s35", "Taing Sivgech", "Administration", "FIN,ADMIN", "HR,GOLD"),
       S("s36", "Sou Sorphea", "Accountant", "FIN"),
       Object.assign(S("s37", "Moeng Sopheakneath", "Ass. Accountant", "FIN"), { left_on: "2026-12-01" }),
       S("s38", "Phorn Gekseang", "Book Keeping Officer", "FIN"),
@@ -618,7 +621,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [] };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [] };
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });
@@ -638,5 +641,8 @@
     return all;
   }
 
-  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed, STAFF_NAME_KM };
+  // v55 report medals start counting on this day (no medal for days before it); medals: working days on time in a row
+  const MEDAL_START = "2026-12-08";
+  const MEDAL_TIERS = [["crown", 78], ["gold", 26], ["bronze", 6]];
+  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed, STAFF_NAME_KM, MEDAL_START, MEDAL_TIERS };
 })(typeof window !== "undefined" ? window : globalThis);

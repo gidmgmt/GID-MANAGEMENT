@@ -82,7 +82,8 @@ async def main():
                         if await pg.locator(".main .ocn").count() == 0:
                             await pg.evaluate("location.hash = '#people'"); await pg.wait_for_timeout(300)
                         name = await pg.evaluate(f"JSON.parse(localStorage.getItem('gid-demo-v6')).staff.find((x) => x.id === '{staff_id}').name")
-                        node = pg.locator(".main .ocn", has_text=name).first
+                        # v52: in Khmer the names are shown in Khmer, so find the person by photo
+                        node = pg.locator(f".main .ocn:has(img[src*='staff/{staff_id}.jpg'])").first
                         await node.scroll_into_view_if_needed()
                         await (node.tap() if phone else node.click())
                         if user == "s01" and mode == "en" and staff_id == "s36":
@@ -94,7 +95,10 @@ async def main():
                     for target in targets:
                         tt = f"{t} -> {target}"
                         name = await open_badge(target)
-                        check(await pg.locator("body > #badges .bdg-card").count() == 2, f"{tt} two badges open")
+                        nb = await pg.locator("body > #badges .bdg-card").count()
+                        st0 = await pg.evaluate(f"JSON.parse(localStorage.getItem('gid-demo-v6')).staff.find((x) => x.id === '{target}')")
+                        rep = any(g in (st0.get("groups") or "") for g in ("SITE", "DESIGN"))  # v55: site and design staff also get the Report streak card
+                        check(nb == (3 if rep else 2), f"{tt} {'three' if rep else 'two'} badges open")
                         locked = await pg.evaluate("document.documentElement.classList.contains('lock-scroll')")
                         check(locked, f"{tt} page behind is held still")
                         # inside the screen
@@ -117,7 +121,8 @@ async def main():
                         text = await pg.evaluate("document.querySelector('#badges').innerText")
                         st = await pg.evaluate(f"JSON.parse(localStorage.getItem('gid-demo-v6')).staff.find((x) => x.id === '{target}')")
                         need = [st["phone"], (st.get("staff_no") or target).upper()]  # v23: the Staff ID number (GID-007), or the record id when empty
-                        need.append(name.upper())
+                        need.append((st.get("name_km") or name).upper() if km and st.get("name_km") else name.upper() if not km else "")  # v52: Khmer names in Khmer
+                        need = [x for x in need if x]
                         if not km: need += [st["title"].upper(), "POSITION", "STAFF ID", "DEPARTMENT", "Phone", "Projects", "GREEN IN DESIGN", "STRUCTURE · ARCHITECTURE · MEP · ELV"]
                         else: need += ["មុខតំណែង", "លេខសម្គាល់បុគ្គលិក", "ទូរស័ព្ទ", "គម្រោង"]
                         if target == "s07": need += [LONG_MAIL, "@sothavan_site", "“Van”", "Site office, Project 1"]

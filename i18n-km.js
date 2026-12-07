@@ -1165,3 +1165,23 @@ window.GID_KM_PATTERNS.unshift(
   [/^Ready (\d.+)$/, (m) => "រួចរាល់ " + m[1]], [/^Year (\d{4})$/, (m) => "ឆ្នាំ " + m[1]], [/^Kept until January (\d{4})$/, (m) => "រក្សាទុករហូតដល់ខែមករា " + m[1]],
   [/^(Close out|Export) (.+)$/, (m) => (m[1] === "Export" ? "នាំចេញ " : "បិទបញ្ចប់ ") + m[2]], [/^Closed out (.+)$/, (m) => "បានបិទបញ្ចប់ " + m[1]]
 );
+// v55 report medals
+Object.assign(window.GID_KM, {
+  "REPORT STREAK": "របាយការណ៍ទាន់ពេលជាប់ៗគ្នា", "Design · by 18:00": "រចនា · មុនម៉ោង 18:00", "Site · before 09:00": "ការដ្ឋាន · មុនម៉ោង 09:00",
+  "DAYS IN A ROW": "ថ្ងៃជាប់ៗគ្នា", "Best streak": "ជាប់ៗគ្នាយូរបំផុត", "1 week": "១ សប្តាហ៍", "1 month": "១ ខែ", "3 months": "៣ ខែ",
+  "Crown: the highest medal. Keep it going!": "មកុដ៖ មេដាយខ្ពស់បំផុត។ បន្តរក្សាទុក!", "Report streak": "របាយការណ៍ទាន់ពេលជាប់ៗគ្នា",
+  "Swipe to see the back and the report streak": "អូសដើម្បីមើលខាងក្រោយ និងរបាយការណ៍ទាន់ពេលជាប់ៗគ្នា",
+  "BRONZE": "សំរិទ្ធ", "GOLD": "មាស", "CROWN": "មកុដ", "1 WEEK ON TIME": "ទាន់ពេល ១ សប្តាហ៍", "1 MONTH ON TIME": "ទាន់ពេល ១ ខែ", "3 MONTHS ON TIME": "ទាន់ពេល ៣ ខែ",
+  "working days on time in a row": "ថ្ងៃធ្វើការទាន់ពេលជាប់ៗគ្នា", "The highest medal. Keep the streak alive.": "មេដាយខ្ពស់បំផុត។ សូមបន្តរក្សាទុក។", "CONTINUE": "បន្ត"
+});
+(function () {
+  const MK = { Bronze: "មេដាយសំរិទ្ធ", Gold: "មេដាយមាស", Crown: "មកុដ" }, PK = { "1 week": "១ សប្តាហ៍", "1 month": "១ ខែ", "3 months": "៣ ខែ" };
+  window.GID_KM_PATTERNS.unshift(
+    [/^Next: (Bronze|Gold|Crown) in (\d+) working days$/, (m) => "បន្ទាប់៖ " + MK[m[1]] + " នៅសល់ " + m[2] + " ថ្ងៃធ្វើការ"],
+    [/^Next: (Bronze|Gold|Crown) at (1 week|1 month|3 months) · (\d+) working days to go$/, (m) => "បន្ទាប់៖ " + MK[m[1]] + " នៅ " + PK[m[2]] + " · នៅសល់ " + m[3] + " ថ្ងៃធ្វើការ"],
+    [/^(Bronze|Gold|Crown) ×(\d+)$/, (m) => MK[m[1]] + " ×" + m[2]],
+    [/^(.+) · NEW MEDAL$/, (m) => m[1] + " · មេដាយថ្មី"],
+    [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"]
+  );
+})();
+Object.assign(window.GID_KM, { "MANAGING DIRECTOR": "នាយកគ្រប់គ្រង", "PROJECT MANAGER": "អ្នកគ្រប់គ្រងគម្រោង", "QUANTITY SURVEYOR": "អ្នកវាស់វែងបរិមាណ", "ADMINISTRATION": "រដ្ឋបាល" });

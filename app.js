@@ -104,7 +104,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -1498,6 +1498,7 @@
       inspections: openInspection, projects: openProject, staff: openPerson, stock_items: openItem, site_visits: openSvr,
       variations: openVO, subcontractors: openSub, sub_payments: openPayment, tests: openTest, sub_contracts: (k) => openSub(byId("subcontractors", k.sub_id)), events: openEvent, announcements: openAnnouncement };
     if (tbl === "welcome") { const st = byId("staff", id); if (st) return openPerson(st); }
+    if (tbl === "medal_awards") { const st = byId("staff", r ? r.staff_id : String(id).replace(/^md-(s\d+|[^-]+)-.*$/, "$1")); if (st) return openPerson(st); }
     if (tbl === "accounts") { state.tab.people = "accounts"; ACC.loaded = false; if (state.route === "people" && (location.hash || "").replace(/^#\/?/, "") === "people") render(); else go("people"); return; }
     if (tbl === "stock_moves" && r) return openItem(byId("stock_items", r.item_id));
     if (tbl === "project_members" && r) return openProject(byId("projects", r.project_id));
@@ -2637,6 +2638,156 @@
   // ---------- DAILY REPORTS (site engineers and designers) ----------
   const isDesigner = (u) => groupsOf(u).includes("DESIGN");
   const isSiteEng = (u) => groupsOf(u).includes("SITE") && !hasTag(u, "SITEMGR");
+
+  // ================= v55 report medals (approved by Jack) =================
+  // A working day counts when the person reported on time:
+  //   site team: a Morning report sent before 09:00 and an End of day report sent the same day;
+  //   design team: My daily work (with at least one project update) sent by 18:00, on Saturday by 12:00.
+  // Sundays, public holidays and approved leave are skipped (they never break a streak). A missed working day starts the count again.
+  // Medal = level of the current streak: Bronze 6 working days (1 week), Gold 26 (1 month), Crown 78 (3 months). Medals won are kept in medal_awards.
+  const MEDAL_TIERS = (GID.MEDAL_TIERS || [["crown", 78], ["gold", 26], ["bronze", 6]]);
+  const MEDAL_NAME = { bronze: "Bronze", gold: "Gold", crown: "Crown" };
+  const MEDAL_PERIOD = { bronze: "1 week", gold: "1 month", crown: "3 months" };
+  const medalTeam = (s) => !s || s.left_on ? "" : isDesigner(s) ? "design" : groupsOf(s).includes("SITE") ? "site" : "";
+  const medalTier = (n) => { const t = MEDAL_TIERS.find(([, d]) => n >= d); return t ? t[0] : ""; };
+  const dowOf = (iso) => dOf(iso).getDay();
+  const medalStart = () => (Store.mode === "local" && window.GID_MEDAL_START) || GID.MEDAL_START; // tests and the demo can start earlier
+  let MEDAL_MEMO = { key: "", map: new Map() };
+  function medalLeaveDays(sid) {
+    const out = new Set(), hol = new Set((db.holidays || []).map((h) => String(h.date).slice(0, 10)));
+    db.requests.filter((r) => r.requester_id === sid && r.type === "Leave" && r.status === "Approved" && r.needed_by).forEach((r) => {
+      let d = String(r.needed_by).slice(0, 10), left = Math.max(1, Math.ceil(Number(r.leave_days) || 1)), guard = 0;
+      while (left > 0 && guard++ < 120) { if (dowOf(d) !== 0 && !hol.has(d)) { out.add(d); left--; } d = isoAdd(d, 1); }
+    });
+    return out;
+  }
+  // per day: "y" on time, "x" missed, "o" day off (Sunday, holiday, leave), "t" today not yet done, "-" before the start
+  function medalDayOk(team, reps, day) {
+    const sameDay = (d) => !d.submitted_at || dateInPP(d.submitted_at) === day;
+    if (team === "design") {
+      const end = dowOf(day) === 6 ? "12:00" : "18:00";
+      return reps.some((d) => d.kind === "Design" && d.report_date === day && sameDay(d) && (!d.submitted_at || timeOf(d.submitted_at) <= end)
+        && (d.entries || []).some((e) => e.ref_type !== "other"));
+    }
+    const mine = reps.filter((d) => d.kind !== "Design" && d.report_date === day && sameDay(d));
+    return mine.some((d) => d.session === "Morning" && !d.late && (!d.submitted_at || timeOf(d.submitted_at) < "09:00")) && mine.some((d) => d.session === "End of day");
+  }
+  function medalInfo(s) {
+    const team = medalTeam(s); if (!team) return null;
+    const t = today(), mStart = medalStart(), key = t + "|" + mStart + "|" + db.daily_reports.length + "|" + db.requests.length + "|" + (db.holidays || []).length + "|" + (db.medal_awards || []).length + "|" + db.daily_reports.reduce((a, d) => a + (d.edited_at ? 1 : 0), 0);
+    if (MEDAL_MEMO.key !== key) MEDAL_MEMO = { key, map: new Map() };
+    if (MEDAL_MEMO.map.has(s.id)) return MEDAL_MEMO.map.get(s.id);
+    const start = String(mStart || t).slice(0, 10), hol = new Set((db.holidays || []).map((h) => String(h.date).slice(0, 10))), leave = medalLeaveDays(s.id);
+    const reps = db.daily_reports.filter((d) => d.author_id === s.id && !d._pending && d.report_date >= start);
+    const days = {}; let cur = 0, curStart = "", best = 0;
+    for (let d = start, g = 0; d <= t && g < 1200; d = isoAdd(d, 1), g++) {
+      if (dowOf(d) === 0 || hol.has(d) || leave.has(d)) { days[d] = "o"; continue; }
+      const ok = medalDayOk(team, reps, d);
+      if (ok) { if (!cur) curStart = d; cur++; best = Math.max(best, cur); days[d] = "y"; }
+      else if (d === t) days[d] = "t";
+      else { cur = 0; curStart = ""; days[d] = "x"; }
+    }
+    const tier = medalTier(cur), nx = MEDAL_TIERS.slice().reverse().find(([, n]) => n > cur);
+    const won = { bronze: 0, gold: 0, crown: 0 }; (db.medal_awards || []).filter((a) => a.staff_id === s.id).forEach((a) => { if (won[a.tier] != null) won[a.tier]++; });
+    const info = { team, cur, best, start: curStart, tier, days, won, next: nx ? { tier: nx[0], at: nx[1], left: nx[1] - cur } : null };
+    MEDAL_MEMO.map.set(s.id, info); return info;
+  }
+  const MEDAL_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+ <linearGradient id="gidm-bz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3b58a"/><stop offset=".5" stop-color="#c47a45"/><stop offset="1" stop-color="#8d4f25"/></linearGradient>
+ <linearGradient id="gidm-gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1a8"/><stop offset=".45" stop-color="#f5c542"/><stop offset="1" stop-color="#b8860b"/></linearGradient>
+ <symbol id="gidm-bronze" viewBox="0 0 64 64"><path d="M20 2h10l6 18-10 4z" fill="#2f8a4f"/><path d="M44 2H34l-6 18 10 4z" fill="#246b3d"/><circle cx="32" cy="40" r="20" fill="url(#gidm-bz)" stroke="#7a4320" stroke-width="2"/><circle cx="32" cy="40" r="14.5" fill="none" stroke="#fde0c8" stroke-opacity=".7" stroke-width="1.5"/><path d="M32 31l2.6 5.4 5.9.8-4.3 4.1 1 5.8L32 44.4l-5.2 2.7 1-5.8-4.3-4.1 5.9-.8z" fill="#fde0c8"/></symbol>
+ <symbol id="gidm-gold" viewBox="0 0 64 64"><path d="M20 2h10l6 18-10 4z" fill="#d64541"/><path d="M44 2H34l-6 18 10 4z" fill="#8a2523"/><circle cx="32" cy="40" r="21" fill="url(#gidm-gd)" stroke="#9a7208" stroke-width="2"/><path d="M19 42c0-7 4-12 9-14M45 42c0-7-4-12-9-14" fill="none" stroke="#fff6c9" stroke-width="2" stroke-linecap="round"/><path d="M32 30l3 6.2 6.8 1-4.9 4.8 1.2 6.8L32 45.6l-6.1 3.2 1.2-6.8-4.9-4.8 6.8-1z" fill="#fff"/></symbol>
+ <symbol id="gidm-crown" viewBox="0 0 64 64"><path d="M6 22l13 11 13-21 13 21 13-11-6 30H12z" fill="url(#gidm-gd)" stroke="#9a7208" stroke-width="2" stroke-linejoin="round"/><rect x="12" y="48" width="40" height="8" rx="3" fill="url(#gidm-gd)" stroke="#9a7208" stroke-width="2"/><circle cx="32" cy="38" r="4.5" fill="#d64541" stroke="#fff" stroke-width="1.5"/><circle cx="19" cy="42" r="3" fill="#2f8a4f" stroke="#fff" stroke-width="1.2"/><circle cx="45" cy="42" r="3" fill="#3b6fd6" stroke="#fff" stroke-width="1.2"/><circle cx="6" cy="22" r="3.2" fill="#fff1a8" stroke="#9a7208" stroke-width="1.5"/><circle cx="32" cy="11" r="3.2" fill="#fff1a8" stroke="#9a7208" stroke-width="1.5"/><circle cx="58" cy="22" r="3.2" fill="#fff1a8" stroke="#9a7208" stroke-width="1.5"/></symbol>
+</defs></svg>`;
+  const medalSvg = (tier, cls) => `<svg class="${cls || ""}" aria-hidden="true" focusable="false"><use href="#gidm-${tier}"/></svg>`;
+  // v55 role badge (approved by Jack): the GID logo after the name of the MD, Project Managers and QS, with a light that passes over it.
+  // Gold for the MD and anyone with the GOLD tag (set by the System Admin in Edit staff → Special roles); green for the others.
+  const ROLE_LABEL = { md: "Managing Director", pm: "Project Manager", qs: "Quantity Surveyor" };
+  function roleBadgeOf(s) {
+    if (!s || s.left_on) return null;
+    const role = hasTag(s, "MD") ? "md" : groupsOf(s).includes("PM") || hasTag(s, "PM") ? "pm" : groupsOf(s).includes("QS") ? "qs" : "";
+    const gold = hasTag(s, "MD") || hasTag(s, "GOLD");
+    if (!role && !gold) return null;
+    return { tone: gold ? "gold" : "green", label: role ? ROLE_LABEL[role] : s.title || "GID" };
+  }
+  const roleBadge = (s) => { const r = roleBadgeOf(s); return r ? `<span class="rb rb-${r.tone}" title="${esc(r.label)} · GID" aria-hidden="true"><img src="img/logo-mark.png" alt=""></span>` : ""; };
+  const roleBadgePill = (s) => { const r = roleBadgeOf(s); return r ? `<span class="rbl">${roleBadge(s)}<span>${esc(r.label.toUpperCase())}</span></span>` : ""; };
+  // the person's photo with the medal of their current streak (nothing for people without a streak)
+  function avatarM(s, cls) {
+    const i = s && medalInfo(s), t = i && i.tier;
+    if (!t) return avatar(s, cls);
+    return `<span class="mw mw-${t}" title="${esc(MEDAL_NAME[t] + " medal · " + i.cur + " days on time")}">${avatar(s, cls)}${t === "crown" ? medalSvg("crown", "mw-cr") : medalSvg(t, "mw-md")}</span>`;
+  }
+  // third card next to the staff badge: the report streak
+  function streakCard(s) {
+    const i = medalInfo(s); if (!i) return "";
+    const R = 80, L = 2 * Math.PI * R, goal = i.next ? i.next.at : 78, pct = Math.min(1, i.cur / goal);
+    const mon = isoAdd(today(), -((dowOf(today()) + 6) % 7)), wk = [0, 1, 2, 3, 4, 5, 6].map((k) => isoAdd(mon, k));
+    const DN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const cell = (d) => { const v = d > today() ? "f" : i.days[d] || "-"; return `<i class="${v}">${v === "y" ? "✓" : v === "t" ? "•" : v === "x" ? "✕" : "–"}</i>`; };
+    const rule = i.team === "design" ? "Design · by 18:00" : "Site · before 09:00";
+    return `<div class="sk-h"><span>REPORT STREAK</span><small>${esc(rule)}</small></div>
+      <div class="sk-ring"><svg class="r" viewBox="0 0 176 176" aria-hidden="true"><defs><linearGradient id="skg-${esc(s.id)}" x1="0" x2="1"><stop offset="0" stop-color="#fff1a8"/><stop offset="1" stop-color="#d99a12"/></linearGradient></defs>
+        <circle cx="88" cy="88" r="${R}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="9"/>
+        ${i.cur ? `<circle cx="88" cy="88" r="${R}" fill="none" stroke="url(#skg-${esc(s.id)})" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(L * pct).toFixed(1)} ${L.toFixed(1)}"/>` : ""}</svg>
+        <div class="c"><div>${i.tier ? medalSvg(i.tier) : '<span class="sk-fire">🔥</span>'}<b>${i.cur}</b><small>DAYS IN A ROW</small></div></div></div>
+      <div class="sk-next">${esc(i.next ? `Next: ${MEDAL_NAME[i.next.tier]} in ${i.next.left} working days` : "Crown: the highest medal. Keep it going!")}</div>
+      <div class="sk-wk">${wk.map((d, k) => `<div><span>${DN[k]}</span>${cell(d)}</div>`).join("")}</div>
+      <div class="sk-tiers">${MEDAL_TIERS.slice().reverse().map(([t]) => `<div class="${i.won[t] || i.tier === t ? "on" : "off"}">${medalSvg(t)}<span>${esc(MEDAL_NAME[t])} ×${i.won[t]}</span><em>${esc(MEDAL_PERIOD[t])}</em></div>`).join("")}</div>
+      <div class="sk-best"><span>Best streak</span><b>${i.best} days</b></div>`;
+  }
+  // The winner's own app gives the medal once (the id stops a second one) and tells everyone; then the pop-up shows on the winner's screen.
+  let MEDAL_BUSY = false;
+  async function medalCheck() {
+    const u = me(); if (MEDAL_BUSY || !u) return;
+    const i = medalInfo(u); if (!i) return;
+    MEDAL_BUSY = true;
+    try {
+      if (i.tier && i.start) {
+        const id = "md-" + u.id + "-" + i.tier + "-" + i.start;
+        if (!byId("medal_awards", id)) {
+          let row = null;
+          try { row = await Store.insert("medal_awards", { id, staff_id: u.id, tier: i.tier, streak_start: i.start, days: i.cur, awarded_on: today() }); }
+          catch (e) { row = null; } // already given by another device: no second message
+          if (row) {
+            MEDAL_MEMO.key = "";
+            const nm = u.name, km = I18N_KM_NAME(u), at = nowIso(), T = MEDAL_NAME[i.tier], TK = { bronze: "មេដាយសំរិទ្ធ", gold: "មេដាយមាស", crown: "មកុដ" }[i.tier];
+            const PK = { bronze: "១ សប្តាហ៍", gold: "១ ខែ", crown: "៣ ខែ" }[i.tier], kmNum = (n) => String(n).replace(/\d/g, (c) => "០១២៣៤៥៦៧៨៩"[c]);
+            const m = { kind: "info", title: (i.tier === "crown" ? "👑 " : "🏅 ") + T + " medal: " + nm, title_km: (i.tier === "crown" ? "👑 " : "🏅 ") + TK + ": " + km,
+              body: "Congratulations " + nm + " (" + u.title + "): daily report on time for " + MEDAL_PERIOD[i.tier] + " in a row (" + i.cur + " working days)." + (i.next ? " Next: " + MEDAL_NAME[i.next.tier] + "." : " The top medal!"),
+              body_km: "សូមអបអរសាទរ " + km + " ដែលបានផ្ញើរបាយការណ៍ប្រចាំថ្ងៃទាន់ពេល " + PK + " ជាប់ៗគ្នា (" + kmNum(i.cur) + " ថ្ងៃធ្វើការ)។" };
+            await insertNotes(staffNow().map((s) => Object.assign(noteRow(s.id, u.id, "medal_awards", id, m, at), { module: "people" })));
+            Store.insert("audit_log", { at: nowIso(), actor_id: u.id, action: "Created", tbl: "medal_awards", record_id: id, summary: T + " medal: " + i.cur + " working days on time" }).catch(() => {});
+          }
+        }
+      }
+      const show = (db.medal_awards || []).filter((a) => a.staff_id === u.id && !a.seen_at).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+      if (show && !document.querySelector(".lx")) medalPopup(u, show);
+    } finally { MEDAL_BUSY = false; }
+  }
+  const I18N_KM_NAME = (s) => s.name_km || (GID.STAFF_NAME_KM && GID.STAFF_NAME_KM[s.id]) || s.name;
+  function medalPopup(u, a) {
+    const i = medalInfo(u) || { cur: a.days, next: null }, tier = a.tier, days = Math.max(Number(a.days) || 0, a.tier === i.tier ? i.cur : 0);
+    const nx = MEDAL_TIERS.slice().reverse().find(([, n]) => n > days), pct = nx ? Math.round(days * 100 / nx[1]) : 100;
+    const o = document.createElement("div"); o.className = "lx k-" + tier; o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-label", MEDAL_NAME[tier] + " medal");
+    let sp = ""; for (let k = 0; k < 44; k++) sp += `<i class="lx-sp" style="--a:${(k * 360 / 44 + Math.random() * 6).toFixed(1)}deg;--h:${(30 + Math.random() * 60).toFixed(0)}px;--t:${(140 + Math.random() * 170).toFixed(0)}px;--d:${(0.6 + Math.random() * 0.12).toFixed(2)}s"></i>`;
+    let du = ""; for (let k = 0; k < 26; k++) du += `<i class="lx-du" style="left:${(Math.random() * 100).toFixed(1)}%;--s:${(2 + Math.random() * 3).toFixed(1)}px;--u:${(4 + Math.random() * 4).toFixed(1)}s;--d:${(1 + Math.random() * 3).toFixed(1)}s;--x:${(Math.random() * 60 - 30).toFixed(0)}px"></i>`;
+    o.innerHTML = `<div class="lx-beams"></div><div class="lx-halo"></div>${du}<div class="lx-flash"></div><div class="lx-wave"></div><div class="lx-wave w2"></div>${sp}
+      <div class="lx-top">${esc(u.name)} · NEW MEDAL</div>
+      <div class="lx-med"><div class="tilt">${medalSvg(tier)}</div></div>
+      <div class="lx-word">${esc(MEDAL_NAME[tier].toUpperCase())}</div><div class="lx-sub">${esc(MEDAL_PERIOD[tier].toUpperCase())} ON TIME</div>
+      <div class="lx-cnt"><b style="--to:${days}"></b><span>working days on time in a row</span></div>
+      <div class="lx-bot"><div class="lx-next">${nx ? `Next: ${esc(MEDAL_NAME[nx[0]])} at ${esc(MEDAL_PERIOD[nx[0]])} · ${nx[1] - days} working days to go` : "The highest medal. Keep the streak alive."}<div class="bar"><i style="--p:${pct}%"></i></div></div>
+      <button type="button" class="lx-btn">CONTINUE</button></div>`;
+    o.classList.add("shake"); document.body.appendChild(o);
+    if (typeof translateNow === "function") translateNow(o);
+    const btnEl = o.querySelector(".lx-btn"); setTimeout(() => { try { btnEl.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 1800);
+    btnEl.addEventListener("click", async () => {
+      o.classList.add("lx-out"); setTimeout(() => o.remove(), 380);
+      try { await Store.update("medal_awards", a.id, { seen_at: nowIso() }); } catch (e) { a.seen_at = nowIso(); }
+      render();
+    });
+  }
   // Who is expected to report today: each site engineer for each project they are on, and each designer (not the senior architects)
   function siteExpected(u) {
     return db.project_members.filter((m) => { const s = byId("staff", m.staff_id); return s && isSiteEng(s) && inScope(u, m.project_id); })
@@ -4554,7 +4705,7 @@
       { name: "desk", label: "Desk / work location", value: s.desk || DEPT_DESK[dept], help: "Where the team can find this person" },
       { name: "photo", label: "Profile photo", type: "evidence", value: s.photo ? JSON.stringify([{ type: "image", name: "photo.jpg", url: s.photo }]) : "", help: "Optional. Take a photo or choose one." }
     ];
-    if (admin) fields.push({ name: "tags", label: "Special roles (system admin)", value: s.tags || "", help: "MD, HEAD, SITEMGR, QAQC, DOC, HR, PROC, FINMGR, SYSADMIN, BACKUPADMIN" });
+    if (admin) fields.push({ name: "tags", label: "Special roles (system admin)", value: s.tags || "", help: "MD, HEAD, SITEMGR, QAQC, DOC, HR, PROC, FINMGR, SYSADMIN, BACKUPADMIN, GOLD (gold GID badge)" });
     const alsoHtml = `<fieldset class="pickset"><legend>Also works in (optional)</legend><div class="pickgrid alsogrid">${Object.keys(DEPT_NAME).map((k) => `<label class="pick"><input type="checkbox" name="also" value="${k}" ${also.includes(k) ? "checked" : ""}><span><b>${DEPT_NAME[k]}</b></span></label>`).join("")}</div></fieldset>`;
     const welcomeHtml = isNew ? `<label class="check wl-on"><input type="checkbox" id="wl-send" checked> <span>Send the welcome message to the whole team (in the app and on Telegram)</span></label><div class="wl-prev" id="wl-prev" aria-live="polite"></div>` : "";
     formModal(isNew ? "Add staff" : "Edit · " + s.name, fields, async (v) => {
@@ -4650,8 +4801,8 @@
     const row = (k, v) => v === null ? "" : `<div class="bdg-row"><dt>${esc(k)}</dt><dd>${v === "" || v == null ? "—" : v}</dd></div>`;
     const front = `<div class="bdg-mark" aria-hidden="true"><img src="img/logo-mark.png" alt=""></div>
       <div class="bdg-top"><span class="bdg-co">GREEN IN DESIGN</span>${s.left_on ? `<span class="bdg-left">Left on ${esc(fmtDate(s.left_on))}</span>` : `<span class="bdg-kind">Staff</span>`}</div>
-      <div class="bdg-photo">${avatar(s, "bdg-ph")}</div>
-      <div class="bdg-who"><h2 class="bdg-name">${esc(s.name)}</h2>${s.short_name && s.short_name !== s.name ? `<p class="bdg-short">“${esc(s.short_name)}”</p>` : ""}</div>
+      <div class="bdg-photo">${avatarM(s, "bdg-ph")}</div>
+      <div class="bdg-who"><h2 class="bdg-name">${esc(s.name)}</h2>${s.short_name && s.short_name !== s.name ? `<p class="bdg-short">“${esc(s.short_name)}”</p>` : ""}${roleBadgePill(s)}</div>
       <hr><div class="bdg-pos"><small>Position</small><b>${esc(s.title)}</b></div><hr>
       <div class="bdg-foot"><span class="bdg-id"><small>Staff ID</small><b>${esc(staffNo(s))}</b>${canManageStaff(u) && !s.left_on ? `<button type="button" class="bdg-noedit" data-act="${act(off(() => editStaffNo(s)))}" aria-label="Change Staff ID number" title="Change Staff ID number">✎</button>` : ""}</span><span class="bdg-dept"><small>Department</small><b>${depts.map((d) => `<span>${esc(d)}</span>`).join("")}</b></span></div>`;
     const back = `<div class="bdg-brand"><img src="img/logo-mark.png" alt="GID"><span><b>Green In Design</b><small>Structure · Architecture · MEP · ELV</small></span></div>
@@ -4666,13 +4817,14 @@
         full ? row("Leave taken (approved days)", esc(leaveTaken(s.id))) : "", full ? row("System tags", esc(s.tags)) : "",
         full ? row("Telegram alerts", String(s.telegram_chat_id || "").trim() ? "Linked" : "Not linked") : ""].join("")}</dl>
       <div class="bdg-foot bdg-foot-b"><span>Structure</span><span>Architecture</span><span>MEP</span><span>ELV</span></div>`;
+    const skc = s.left_on ? "" : streakCard(s);
     const old = document.querySelector("body > #badges, body > #badges-out"); if (old) old.remove();
     badgeFocus = document.activeElement;
     const w = document.createElement("div"); w.id = "badges"; w.className = "bdg-wrap prep";
     w.setAttribute("role", "dialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-label", "Staff badge · " + s.name);
     w.innerHTML = `<button type="button" class="bdg-back" data-act="${act(() => closeBadges())}" aria-label="Back">${svgI("back")}<span>Back</span></button>
-      <div class="bdg-stage">${badgeSide("front", front, "Front of the badge")}${badgeSide("back", back, "Back of the badge")}</div>
-      <div class="bdg-dots" aria-hidden="true"><i class="on"></i><i></i></div><p class="bdg-hint">Swipe to see the back of the badge</p>
+      <div class="bdg-stage${skc ? " three" : ""}">${badgeSide("front", front, "Front of the badge")}${badgeSide("back", back, "Back of the badge")}${skc ? badgeSide("streak", skc, "Report streak") : ""}</div>
+      <div class="bdg-dots" aria-hidden="true"><i class="on"></i><i></i>${skc ? "<i></i>" : ""}</div><p class="bdg-hint">${skc ? "Swipe to see the back and the report streak" : "Swipe to see the back of the badge"}</p>
       ${actions ? `<div class="bdg-actions">${actions}</div>` : ""}`;
     w.addEventListener("click", (e) => { if (e.target === w || e.target.classList.contains("bdg-stage")) closeBadges(); });
     document.body.appendChild(w);
@@ -4680,7 +4832,7 @@
     // the strap reaches from the top edge of the screen down to the clip; the swing turns around that top point
     const stage = w.querySelector(".bdg-stage"), dots = w.querySelectorAll(".bdg-dots i");
     w.querySelectorAll(".bdg-hang").forEach((h) => { h.style.setProperty("--sl", String(Math.max(40, Math.round(h.getBoundingClientRect().top)))); });
-    stage.addEventListener("scroll", () => { const i = stage.scrollLeft > stage.clientWidth / 2 ? 1 : 0; dots.forEach((d, k) => d.classList.toggle("on", k === i)); }, { passive: true });
+    stage.addEventListener("scroll", () => { const i = Math.min(dots.length - 1, Math.round(stage.scrollLeft / Math.max(1, stage.clientWidth))); dots.forEach((d, k) => d.classList.toggle("on", k === i)); }, { passive: true });
     w.classList.remove("prep"); w.classList.add("in");
     try { w.querySelector(".bdg-back").focus({ preventScroll: true }); } catch (e) { /* ignore */ }
   }
@@ -4719,7 +4871,7 @@
     const rows = {}; list.slice().sort(orgSort).forEach((s) => { const t = Math.max(1, orgTier(s)); (rows[t] = rows[t] || []).push(s); });
     return Object.keys(rows).sort().map((k) => rows[k]);
   }
-  const ocNode = (s, cls) => `<button type="button" class="ocn${cls ? " " + cls : ""}" data-act="${act(() => openPerson(s))}">${avatar(s, "ocp")}<b>${esc(s.name)}</b><i>${esc(s.title)}</i></button>`;
+  const ocNode = (s, cls) => `<button type="button" class="ocn${cls ? " " + cls : ""}" data-act="${act(() => openPerson(s))}">${avatarM(s, "ocp")}<b>${esc(s.name)}${roleBadge(s)}</b><i>${esc(s.title)}</i></button>`;
   // o = { levels: [[staff], [staff]] (top of the chart), branches: [{ label, rows: [[staff]], empty }] }
   function orgChartHtml(o) {
     const lv = (o.levels || []).filter((l) => l && l.length), land = o.grid === "land";
@@ -6975,13 +7127,13 @@
     const tabs = [has("dashboard") ? ["dashboard", "Dashboard"] : ["home", "My work"], has("requests") ? ["requests", "Requests"] : ["projects", "Projects"], has("daily") ? ["daily", "Reports"] : has("docs") ? ["docs", "Drawings"] : has("schedule") ? ["schedule", "Schedule"] : ["home", "My work"]];
     const tabbar = `<nav class="tabbar" aria-label="Quick menu">${tabs.slice(0, 3).map(([r, l]) => `<a href="#${r}" class="${r === route ? "on" : ""}" data-badge="${r}">${svgI(r)}<span>${l}</span>${nb(r, mods[r])}</a>`).join("")}
       <button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>
-      <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${svgI("menu")}<span>Menu</span></button></nav>`;
+      <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${(medalInfo(u) || {}).tier ? `<span class="tb-me">${avatarM(u, "av")}</span>` : svgI("menu")}<span>Menu</span></button></nav>`;
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
         <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${AUTH().admin ? '<span class="admin-chip">ADMINISTRATOR</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
         <div class="rail-label">Menu</div>
         <nav class="nav">${nav}</nav>
-        <button class="me-card" data-act="${act(() => openPerson(u))}" aria-label="My profile">${avatar(u, "av lg")}<span><b>${esc(u.name)}</b><small>${esc(u.title)}</small></span></button>
+        <button class="me-card" data-act="${act(() => openPerson(u))}" aria-label="My profile">${avatarM(u, "av lg")}<span><b class="nmb"><span class="nm">${esc(u.name)}</span>${roleBadge(u)}</b><small>${esc(u.title)}</small></span></button>
         ${untilTxt() ? `<p class="rail-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}</aside>
       <div class="scrim" data-act="${act(() => document.body.classList.remove("nav-open"))}"></div>
       <main class="main">
@@ -6993,7 +7145,7 @@
             <button class="icon uibtn" id="uibtn" aria-label="Display: theme and language" title="Theme and language" data-act="${act(openDisplay)}">${svgI(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")}</button>
             <button class="icon bell-ring" id="bell" data-badge="all" aria-label="${unread} unread notifications" data-act="${act(() => openDrawer("mine"))}">${svgI("bell")}${nb("all", unread)}</button>
             ${acc ? "" : '<span class="modechip" title="Signed in with the demo passkey: you can switch between sample people">Demo mode</span>'}
-            <button type="button" class="who${acc ? " acct" : ""}" id="who" ${acc ? `title="My account" aria-label="${esc(u.name)}. My account"` : `title="Demo: switch person to test each role" aria-label="Acting as ${esc(u.name)}. Switch person"`} data-act="${act(acc ? openAccountMenu : openUserPicker)}">${avatar(u)}<span class="who-t"><b>${esc(u.name)}</b><small>${esc(u.title)}</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button type="button" class="who${acc ? " acct" : ""}" id="who" ${acc ? `title="My account" aria-label="${esc(u.name)}. My account"` : `title="Demo: switch person to test each role" aria-label="Acting as ${esc(u.name)}. Switch person"`} data-act="${act(acc ? openAccountMenu : openUserPicker)}">${avatarM(u)}<span class="who-t"><b class="nmb"><span class="nm">${esc(u.name)}</span>${roleBadge(u)}</b><small>${esc(u.title)}</small></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           </div></header>
         ${acc ? "" : '<div class="banner"><b>Demo:</b> tap your name at the top to switch person and test each role</div>'}
         ${body}
@@ -7017,6 +7169,8 @@
     setTabBadge(unread);
     AFTER.forEach((f) => f());
     translateNow();
+    if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
+    clearTimeout(render.mt); render.mt = setTimeout(() => medalCheck().catch(() => {}), 900);
   }
   document.documentElement.dataset.skin = "glass";
 

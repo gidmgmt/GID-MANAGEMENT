@@ -86,6 +86,8 @@ async def new_context(browser, phone=False, remembered_device=True, **kw):
     await ctx.route("**/*", route)
     if remembered_device and _pass_hash():
         await ctx.add_init_script(remember_script())
+    # v55: report medals never start in the regular tests (no medal pop-up covering the screens); test_v55_medals.py sets its own start day
+    await ctx.add_init_script("window.GID_MEDAL_START = '2999-01-01'")
     return ctx
 
 
