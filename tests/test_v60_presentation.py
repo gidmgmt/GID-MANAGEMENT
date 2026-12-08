@@ -21,7 +21,7 @@ async def main():
         await pg.locator(".wk-due .btn", has_text="DEMO-101").first.click(); await pg.wait_for_timeout(800)
         await pg.click("#wk-ready"); await pg.wait_for_timeout(1200)
         await pg.locator("#modal .btn", has_text="Presentation").click(); await pg.wait_for_timeout(900)
-        check(await pg.locator("#modal .pr-list li").count() == 10, "10 slides listed")
+        check(await pg.locator("#modal .pr-list li").count() == 11, "11 slides listed (v62: with the S-curve)")
         check(await pg.locator("#modal .pr-scale .gs.green").count() == 1, "preview shows the cover (green, no photo)")
         check(await pg.locator("#modal .pr-scale .gs.green [style*='p6'], #modal .pr-scale .gs.green img[src*='staff']").count() == 0, "cover has no photo")
         # reorder: move slide 3 up, untick safety, add an own slide
@@ -41,7 +41,7 @@ async def main():
         d = await dl.value; path = "/tmp/v60.pptx"; await d.save_as(path)
         z = zipfile.ZipFile(path); slides = [n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)]
         txt = " ".join(z.read(n).decode("utf8", "ignore") for n in slides)
-        check(len(slides) == 10, f"PowerPoint has 10 slides (9 chosen + own) ({len(slides)})")
+        check(len(slides) == 11, f"PowerPoint has 11 slides (10 chosen + own) ({len(slides)})")
         check("Request to the client" in txt and "Riverside Office Fit-out" in txt and "Thank you" in txt, "PowerPoint has the project, the own slide and Thank you")
         check("Toolbox talks held" not in txt, "unticked slide left out of the PowerPoint")
         check(any(n.startswith("ppt/charts/") for n in z.namelist()), "PowerPoint charts are real (editable) charts")
@@ -55,7 +55,7 @@ async def main():
         async with pg.expect_download(timeout=60000) as dl: await pg.click("#pr-pdf")
         d = await dl.value; await d.save_as("/tmp/v60.pdf")
         n = open("/tmp/v60.pdf", "rb").read().count(b"/Type /Page\n") or len(re.findall(rb"/Type\s*/Page[^s]", open("/tmp/v60.pdf", "rb").read()))
-        check(n == 10, f"PDF slides: 10 pages ({n})")
+        check(n == 11, f"PDF slides: 11 pages ({n})")
         # Khmer PowerPoint
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
         await login(pg, "s03", "daily"); await pg.locator(".main .tabs .tab", has_text="Weekly (client)").click(); await pg.wait_for_timeout(400)

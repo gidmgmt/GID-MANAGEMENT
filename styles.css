@@ -2175,3 +2175,52 @@ b.nmb .rb { flex: none; vertical-align: 0; margin-right: 4px; font-size: .92em; 
 .pr-scale { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; }
 .pr-lang { margin: 0 auto 0 0; min-width: 130px; }
 @media (max-width: 760px) { .pr-wrap { grid-template-columns: 1fr; } .pr-prev { order: -1; } }
+
+/* v62 dashboard "This week": calendar events in their calendar colours */
+.week .ev.evt { background: var(--cl, var(--info-l)); color: var(--c, var(--info)); }
+
+/* v62 designers: open tasks / Available */
+.kdot.avl { background: #1f5fae; }
+.who-list .pill.tap { cursor: pointer; }
+.who-list .pill.tap:hover { filter: brightness(.97); }
+.dchip { display: inline-block; width: max-content; margin-top: 4px; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 8px; }
+.dchip.avl { background: #1f5fae; color: #fff; } .dchip.tk { background: rgba(26, 127, 66, .13); color: var(--good); }
+.dchip.od { background: var(--bad); color: #fff; } .dchip.lv { background: #6b7a70; color: #fff; }
+.dnote { display: block; font-size: 11px; color: #1f4f8a; max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.availbox { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; background: #eef4fc; border: 1px solid #cfe0f5; border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; }
+.availbox b { color: #1f4f8a; display: block; } .availbox small { color: var(--muted); }
+.availbox .avbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.av-dot { width: 10px; height: 10px; border-radius: 50%; background: #1f5fae; box-shadow: 0 0 0 4px rgba(31, 95, 174, .18); flex: none; }
+.mystat { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-left: 4px solid #1f5fae; }
+.mystat b { display: block; } .mystat small { color: var(--muted); }
+.mystat-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.dtask { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.dtask li { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; cursor: pointer; display: grid; gap: 2px; }
+.dtask li small { color: var(--muted); }
+html[data-theme="dark"] .availbox { background: rgba(80, 140, 220, .12); border-color: rgba(120, 170, 240, .3); }
+html[data-theme="dark"] .availbox b, html[data-theme="dark"] .dnote { color: #9cc3ff; }
+.who-list .pill { align-content: start; }
+.who-list .pill .dchip { justify-self: start; }
+
+/* v62 receivable and payable */
+.arap .apks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.apk { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; background: var(--card-2, rgba(255,255,255,.5)); min-width: 0; }
+.apk small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.apk b { display: block; font-size: 22px; margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.apk span { font-size: 12px; color: var(--muted); } .apk .dn { color: var(--bad); font-weight: 700; } .apk .wn { color: #9a6a00; font-weight: 700; }
+.apk.ar b { color: var(--s2); } .apk.ap b { color: #b97f00; } .apk.ok b { color: var(--good); } .apk.bad b { color: var(--bad); }
+.arap .aptools { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+.arap .aptools .btn.small { padding: 4px 10px; }
+@media (max-width: 640px) { .arap .apks { grid-template-columns: 1fr 1fr; } .arap .apk:last-child { grid-column: span 2; } .apk b { font-size: 19px; } .arap .aptools { margin-left: 0; } }
+/* v62 S-curve */
+.scurve .apks.sc4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.scurve .sc-p { max-width: 320px; min-width: 0; }
+.scurve .fig { min-height: 300px; }
+@media (max-width: 640px) { .scurve .apks.sc4 { grid-template-columns: 1fr 1fr; } .scurve .card-head { flex-wrap: wrap; } .scurve .sc-p { max-width: 100%; width: 100%; } }
+
+/* v62 big file upload progress */
+#upbar { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 9999; width: min(440px, calc(100vw - 28px));
+  background: #17301f; color: #fff; border-radius: 14px; padding: 10px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); display: grid; gap: 7px; font-size: 13px; }
+#upbar b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#upbar span { height: 6px; border-radius: 6px; background: rgba(255,255,255,.18); overflow: hidden; }
+#upbar i { display: block; height: 100%; background: #6fd28c; border-radius: 6px; transition: width .3s; }

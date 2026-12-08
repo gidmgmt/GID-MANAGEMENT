@@ -104,7 +104,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "work_status"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -535,7 +535,55 @@
     } catch (e) { toast("Could not send to Telegram: " + e.message, true); }
     finally { TG_BUSY.delete(id); if (b && b.isConnected) { b.disabled = false; b.textContent = label; } }
   }
+  // ================= v62 big files (asked by Jack): documents up to 500 MB =================
+  // With Google Drive on, a document file goes straight from this phone or computer to Google Drive in 8 MB pieces
+  // (a resumable upload session opened by the gid-files helper). The file is never read into memory as a whole.
+  const BIG_MAX = 500 * 1024 * 1024, BIG_CHUNK = 8 * 1024 * 1024; // pieces: a multiple of 256 KB, as Google asks
+  const bigUploadOn = () => Store.mode === "supabase" && !!sessionToken() && (settingVal("files_store") || {}).mode === "gdrive";
+  const PICKED = new Map();
+  function pickBig(file) {
+    if (file.type && file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) throw new Error("Please choose a PDF file.");
+    if (file.size > BIG_MAX) throw new Error("This PDF is " + (file.size / 1048576).toFixed(0) + " MB. The limit is 500 MB.");
+    if (!file.size) throw new Error("The file is empty.");
+    const k = "pick:" + uid(); PICKED.set(k, file); return k;
+  }
+  const uploadFolderFor = (name) => { const nm = String(name || "file").replace(/[^\w.-]+/g, "_"), kind = nm.replace(/[-.].*$/, "").toLowerCase();
+    return [projLabel(UPLOAD_PROJECT) || "General", UPLOAD_FOLDER[kind] || ROUTE_FOLDER[state.route] || "Files", today().slice(0, 7)].join("/"); };
+  function upBar(text, pct) {
+    let el = document.getElementById("upbar");
+    if (text == null) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.id = "upbar"; el.setAttribute("role", "status"); el.innerHTML = "<b></b><span><i></i></span>"; document.body.appendChild(el); }
+    el.querySelector("b").textContent = text; el.querySelector("i").style.width = Math.max(2, Math.min(100, pct || 0)) + "%";
+    if (typeof translateNow === "function") translateNow(el);
+  }
+  async function uploadBig(file, name, folder, call) {
+    if (!file) throw new Error("The file was not found. Choose it again.");
+    const C = call || filesCall, size = file.size, mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0);
+    const nm = today() + "-" + uid().slice(0, 6) + "-" + String(name || file.name || "file").replace(/[^\w.-]+/g, "_");
+    const s = await C("/upload-start", { headers: { "content-type": "application/json" }, body: JSON.stringify({ name: nm, folder, size, type: file.type || "application/pdf" }) });
+    let at = 0, done = null, tries = 0;
+    upBar("Uploading " + (name || file.name) + " · 0%", 0);
+    try {
+      while (!done) {
+        const end = Math.min(at + BIG_CHUNK, size), part = file.slice(at, end);
+        let r;
+        try { r = await fetch(s.url, { method: "PUT", headers: { "content-range": `bytes ${at}-${end - 1}/${size}` }, body: part }); }
+        catch (e) { if (++tries > 5) throw new Error("The upload stopped (no internet). Try again."); await new Promise((ok) => setTimeout(ok, 1500 * tries)); continue; }
+        if (r.status === 200 || r.status === 201) { done = await r.json().catch(() => ({})); break; }
+        if (r.status === 308) { const rg = r.headers.get("range"); at = rg ? Number(rg.split("-")[1]) + 1 : end; tries = 0; }
+        else if (r.status >= 500 && ++tries <= 5) { await new Promise((ok) => setTimeout(ok, 1500 * tries)); continue; }
+        else throw new Error("Google Drive did not take the file (" + r.status + "). Try again.");
+        upBar("Uploading " + (name || file.name) + " · " + Math.floor(at * 100 / size) + "% (" + mb(at) + " of " + mb(size) + " MB)", at * 100 / size);
+      }
+      if (!done || !done.id) throw new Error("The upload did not finish. Try again.");
+      upBar("Uploading " + (name || file.name) + " · 100%", 100);
+      const j = await C("/upload-done", { headers: { "content-type": "application/json" }, body: JSON.stringify({ id: done.id, folder, name: nm }) });
+      return j.ref || "gd:" + done.id;
+    } finally { setTimeout(() => upBar(null), 600); }
+  }
+  window.GID_TEST_UPLOAD = (file, name, folder, call) => Store.mode === "local" ? uploadBig(file, name, folder, call) : Promise.reject(new Error("tests only")); // the browser demo has no Google Drive
   async function storeFile(dataUrl, name) {
+    if (String(dataUrl || "").startsWith("pick:")) return await uploadBig(PICKED.get(String(dataUrl)), name, uploadFolderFor(name));
     if (!dataUrl || Store.mode !== "supabase" || !String(dataUrl).startsWith("data:")) return dataUrl || "";
     const blob = await (await fetch(dataUrl)).blob();
     if (oneDriveOn()) {
@@ -1114,6 +1162,14 @@
       page: (a, b) => "ទំព័រ " + a + "/" + b, cont: "បន្ត", foot: "Green In Design Co., Ltd · Structure · Architecture · MEP · ELV" },
   };
   const WKM = { "Open": "បើក", "In progress": "កំពុងដំណើរការ", "Closed": "បានបិទ", "Client": "ម្ចាស់គម្រោង", "GID": "GID", "Consultant": "អ្នកប្រឹក្សា" };
+  // v62: the S-curve in the weekly report PDF and slides (as on the dashboard, up to the report's week)
+  const SC_COL = { line: "#e3eae4", muted: "#6a7d70", good: "#1f6b3a", bad: "#c0362c" };
+  function weeklyScurve(p, weekEnd, actual, lang, W, H) {
+    const S = p && p.id ? scurveData(p, weekEnd, actual) : null; if (!S) return "";
+    const km = lang === "km", w = W || 700, h = H || 220;
+    return `<div class="wr-sc"><div class="wr-sc-h"><b>${km ? "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង" : "S-curve: planned vs actual"}</b><span><i class="pl"></i>${km ? "ផែនការ" : "Planned"}</span><span><i class="ac"></i>${km ? "ជាក់ស្តែង" : "Actual"}</span></div>
+      <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(S, w, h, km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL)}</svg></div>`;
+  }
   function weeklyBlocks(w, lang) {
     const L = WL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), km = lang === "km", T = (x) => (km && WKM[x]) || x;
     const pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {}, md = w.md_reviewed_by ? byId("staff", w.md_reviewed_by) : null;
@@ -1131,7 +1187,7 @@
     blocks.push(h(2, L.s2) + `<div class="wr-kp">${kp(L.planned, planned == null ? "—" : planned + "%")}${kp(L.actual, actual + "%")}${kp(L.variance, planned == null ? "—" : (actual - planned > 0 ? "+" : actual - planned < 0 ? "−" : "") + Math.abs(actual - planned) + "%", planned != null && actual < planned ? "wr-warn" : "")}${kp(L.thisWeek, (actual - lastAct >= 0 ? "+" : "−") + Math.abs(actual - lastAct) + "%")}</div>
       <div class="wr-bar"><i style="width:${Math.min(100, planned || 0)}%" class="pl"></i><i style="width:${Math.min(100, actual)}%" class="ac"></i></div><div class="wr-leg"><span>■ ${L.actual} ${actual}%</span><span>${planned == null ? L.noPlan : "□ " + L.planned + " " + planned + "%"}</span></div>
       ${pkgs.length ? `<table class="wr-t"><thead><tr><th>${L.pkg}</th><th>${L.weight}</th><th>${L.lastW}</th><th>${L.thisW}</th><th>${L.planned}</th><th>${L.status}</th></tr></thead><tbody>${pkgs.map((x) => { const s = stOf(x);
-        return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><b>${x.progress}%</b></td><td>${x.planned == null ? "—" : x.planned + "%"}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}`);
+        return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><b>${x.progress}%</b></td><td>${x.planned == null ? "—" : x.planned + "%"}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}${weeklyScurve(p, F.weekEnd, actual, lang)}`);
     blocks.push(h(3, L.s3) + `<div class="wr-two"><table class="wr-t"><thead><tr><th>${L.dayH}</th><th>${L.workers}</th><th>${L.weather}</th></tr></thead><tbody>${F.days.map((d) => `<tr><td>${esc(lang === "km" ? wDate(d.date, lang) : wDate(d.date, lang).replace(/ \d{4}$/, ""))}</td><td>${d.workers || "—"}</td><td>${esc(km ? kmText(d.weather) : d.weather) || "—"}</td></tr>`).join("")}</tbody></table>
       <div class="wr-kp two">${kp(L.avg, F.avg + " " + L.perDay)}${kp(L.manDays, F.manDays)}${kp(L.ot, L.evenings(F.overtime))}</div></div>`);
     // a long list goes on in a second column on the right instead of running onto the next page
@@ -1147,7 +1203,7 @@
     blocks.push(h(9, L.s9) + `<div class="wr-sign rp-sign"><div><small>${L.prepGID}</small><span>${esc(pm.name || "")}${pm.title ? " · " + esc(pm.title) : ""}</span></div>${md ? `<div><small>${L.appGID}</small><span>${esc(md.name)}${md.title ? " · " + esc(md.title) : ""}</span></div>` : ""}<div><small>${L.recv}</small><span>${L.sig}</span></div></div>`);
     return blocks;
   }
-  const WR_CSS = `<style>.wr-info{display:grid;grid-template-columns:1fr 1fr;border:1px solid #d6e0d8;border-radius:6px;overflow:hidden;margin-bottom:4px}.wr-info>div{display:flex;border-bottom:1px solid #e3eae4}.wr-info>div:nth-child(odd){border-right:1px solid #e3eae4}
+  const WR_CSS = `<style>.wr-sc{margin-top:10px;border:1px solid #e3eae4;border-radius:6px;padding:8px 10px}.wr-sc svg{display:block;width:100%;height:auto}.wr-sc-h{display:flex;gap:14px;align-items:center;font-size:11px;color:#4d6253;margin-bottom:2px}.wr-sc-h b{color:#17301f;font-size:11.5px;margin-right:auto}.wr-sc-h i{display:inline-block;width:16px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}.wr-sc-h i.pl{background:#9fb3a5}.wr-sc-h i.ac{background:#1f6b3a}.wr-info{display:grid;grid-template-columns:1fr 1fr;border:1px solid #d6e0d8;border-radius:6px;overflow:hidden;margin-bottom:4px}.wr-info>div{display:flex;border-bottom:1px solid #e3eae4}.wr-info>div:nth-child(odd){border-right:1px solid #e3eae4}
     .wr-info dt{width:30%;flex:none;background:#f2f6f2;color:#4d5f53;font-weight:700;padding:5px 8px;font-size:9px;text-transform:uppercase}.wr-info dd{margin:0;padding:5px 8px;font-weight:600;font-size:10px}
     .wr-h{font-size:11.5px;line-height:20px;color:#1f5133;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em}.wr-h i{font-style:normal;display:inline-block;vertical-align:top;width:20px;height:20px;line-height:20px;text-align:center;border-radius:5px;background:#1f6b3a;color:#fff;font-size:10.5px;margin-right:8px;letter-spacing:0}
     .wr-p{margin:0 0 4px;font-size:10px;line-height:1.5}.wr-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wr-cols .wr-ul{margin:0}.wr-ul{margin:0;padding-left:16px;font-size:10px;line-height:1.5}
@@ -1292,9 +1348,9 @@
   // The same weekly report as 16:9 slides: PDF slides (ready to show) and a PowerPoint file the PM can still edit.
   // The PM chooses which slides go in, their order, and can add own slides (title + points); kept on the report (slides).
   const PPTX_LIB = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
-  const SLIDE_KEYS = ["cover", "glance", "packages", "summary", "manpower", "safety", "issues", "lookahead", "photos", "thanks"];
+  const SLIDE_KEYS = ["cover", "glance", "packages", "scurve", "summary", "manpower", "safety", "issues", "lookahead", "photos", "thanks"];
   const SL = {
-    en: { cover: "Cover", glance: "Week summary", packages: "Progress by work package", summary: "Summary and works completed", manpower: "Workers per day", safety: "Health, safety and quality",
+    en: { cover: "Cover", glance: "Week summary", packages: "Progress by work package", scurve: "S-curve: planned vs actual", summary: "Summary and works completed", manpower: "Workers per day", safety: "Health, safety and quality",
       issues: "Issues and actions", lookahead: "Plan for next week", photos: "Site photos", thanks: "Thank you",
       kGlance: "PROJECT AT A GLANCE", tGlance: (n) => "Week " + n + " summary", kPk: "PROGRESS OVERVIEW", kSum: "THIS WEEK", kMan: "MANPOWER AND WEATHER", kSafe: "HEALTH, SAFETY AND QUALITY", tSafe: "Safe and to standard",
       kIss: "ISSUES AND ACTIONS", tIss: "What we need", kLook: "LOOK-AHEAD", kPh: "PROGRESS PHOTOGRAPHS", tPh: "Site photos this week", kCustom: "WEEKLY PROGRESS REPORT",
@@ -1302,7 +1358,7 @@
       days: (a, b) => "Day " + a + " of " + b, variance: (v) => v + " variance", barHelp: "ACTUAL (bar) vs PLANNED (line)", actPlan: "ACTUAL / PLAN", decision: "Client decision needed:",
       thanksSub: (n) => "Questions and decisions: " + n, prepared: (n, no) => "Prepared by " + n + " · Report No. " + no, avg: "Average", perDay: "workers per day", manDays: "Total man-days",
       thisWeekL: "this week", ot: "Overtime", evenings: (n) => n + (n === 1 ? " evening" : " evenings"), held: "held this week", passed: "passed", raised: "Defects raised", closed: "Defects closed" },
-    km: { cover: "ទំព័រមុខ", glance: "សង្ខេបសប្តាហ៍", packages: "វឌ្ឍនភាពតាមផ្នែកការងារ", summary: "សង្ខេប និងការងារបានបញ្ចប់", manpower: "កម្មករប្រចាំថ្ងៃ", safety: "សុខភាព សុវត្ថិភាព និងគុណភាព",
+    km: { cover: "ទំព័រមុខ", glance: "សង្ខេបសប្តាហ៍", packages: "វឌ្ឍនភាពតាមផ្នែកការងារ", scurve: "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង", summary: "សង្ខេប និងការងារបានបញ្ចប់", manpower: "កម្មករប្រចាំថ្ងៃ", safety: "សុខភាព សុវត្ថិភាព និងគុណភាព",
       issues: "បញ្ហា និងសកម្មភាព", lookahead: "ផែនការសប្តាហ៍ក្រោយ", photos: "រូបថតការដ្ឋាន", thanks: "សូមអរគុណ",
       kGlance: "ទិដ្ឋភាពគម្រោង", tGlance: (n) => "សង្ខេបសប្តាហ៍ទី " + n, kPk: "ទិដ្ឋភាពវឌ្ឍនភាព", kSum: "សប្តាហ៍នេះ", kMan: "កម្លាំងពលកម្ម និងអាកាសធាតុ", kSafe: "សុខភាព សុវត្ថិភាព និងគុណភាព", tSafe: "សុវត្ថិភាព និងស្តង់ដារ",
       kIss: "បញ្ហា និងសកម្មភាព", tIss: "អ្វីដែលយើងត្រូវការ", kLook: "ផែនការ", kPh: "រូបថតវឌ្ឍនភាព", tPh: "រូបថតការដ្ឋានសប្តាហ៍នេះ", kCustom: "របាយការណ៍វឌ្ឍនភាពប្រចាំសប្តាហ៍",
@@ -1312,7 +1368,7 @@
       thisWeekL: "សប្តាហ៍នេះ", ot: "ថែមម៉ោង", evenings: (n) => n + " ល្ងាច", held: "ធ្វើសប្តាហ៍នេះ", passed: "ឆ្លងកាត់", raised: "កំហុសបានរកឃើញ", closed: "កំហុសបានបិទ" },
   };
   const slidesOf = (w) => { const saved = Array.isArray(w.slides) ? w.slides.filter((x) => x && (SLIDE_KEYS.includes(x.k) || x.k === "custom")) : [];
-    const out = saved.map((x) => Object.assign({}, x)); SLIDE_KEYS.forEach((k) => { if (!out.some((x) => x.k === k)) out.push({ k, on: true }); }); return out; };
+    const out = saved.map((x) => Object.assign({}, x)); SLIDE_KEYS.forEach((k, i) => { if (out.some((x) => x.k === k)) return; const prev = i ? out.findIndex((x) => x.k === SLIDE_KEYS[i - 1]) : -1; out.splice(prev + 1, 0, { k, on: true }); }); return out; };
   function deckData(w, lang) {
     const L = WL[lang], S = SL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {};
     const pkgs = w.packages || [], lastAct = overallProgress(pkgs.map((x) => ({ weight: x.weight, progress: x.last })));
@@ -1358,6 +1414,9 @@
         return `<div style="display:grid;grid-template-columns:200px 80px 1fr 150px 150px;gap:14px;align-items:center;padding:${D.pkgs.length > 7 ? 9 : 14}px 0;border-bottom:1px solid #eef3ee"><b style="font-size:19px">${e(D.T(x.scope))}</b><span style="color:#5d6e63">${x.weight}%</span>
         <div style="position:relative;height:22px;background:#eef3ee;border-radius:6px;overflow:hidden">${pl != null ? `<i style="position:absolute;left:0;top:0;bottom:0;width:${pl}%;background:#cfe0d3"></i>` : ""}<i style="position:absolute;left:0;top:5px;bottom:5px;width:${x.progress}%;background:#1f6b3a;border-radius:4px"></i>${pl != null ? `<i style="position:absolute;left:${pl}%;top:0;bottom:0;width:2px;background:#5d6e63"></i>` : ""}</div>
         <span style="font-size:18px"><b>${x.progress}%</b> <span style="color:#7b8b80;font-size:14px">/ ${pct(pl)}</span></span><span class="tag ${x.progress >= 100 ? "ok" : ok ? "ok" : "wr"}">${e(x.progress >= 100 ? L.st.done : !x.progress ? L.st.start : ok ? L.st.ok : L.st.behind)}</span></div>`; }).join("")}</div>${ft}</div>`;
+    if (s.k === "scurve") { const SC = scurveData(p, F.weekEnd, D.actual);
+      return `<div class="gs">${top(S.kPk, S.scurve)}<div class="body">${SC ? `<div class="kp" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"><div style="padding:10px 18px"><small>${e(L.planned)}</small><b style="font-size:32px">${pct(SC.planNow)}</b></div><div style="padding:10px 18px"><small>${e(L.actual)}</small><b style="font-size:32px">${pct(SC.nowAct)}</b></div><div style="padding:10px 18px"><small>${e(L.variance || "Variance")}</small><b style="font-size:32px;color:${SC.planNow != null && SC.nowAct < SC.planNow ? "#a3302b" : "#1f5133"}">${SC.planNow == null ? "—" : (SC.nowAct - SC.planNow >= 0 ? "+" : "−") + Math.abs(SC.nowAct - SC.planNow) + "%"}</b></div></div>
+        <svg viewBox="0 0 1168 380" width="1168" height="380" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(SC, 1168, 380, D.km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL)}</svg>` : `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`; }
     if (s.k === "summary") { const half = Math.ceil(D.works.length / 2), list = (a) => `<ul>${a.map((x) => `<li>${e(x)}</li>`).join("")}</ul>`, two = D.works.length > 7;
       return `<div class="gs">${top(S.kSum, S.summary)}<div class="body" style="display:grid;grid-template-columns:1fr 1.25fr;gap:40px"><div style="background:#f3f8f3;border-radius:18px;padding:24px 26px;overflow:hidden"><div class="k" style="margin-bottom:10px">${e(L.s1.toUpperCase())}</div><p style="font-size:${String(D.w.summary || "").length > 420 ? 15 : 18}px;line-height:1.5;margin:0">${e(D.w.summary || "")}</p></div>
         <div><div class="k">${e(L.s4.toUpperCase())}</div>${two ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">${list(D.works.slice(0, half))}${list(D.works.slice(half, 28))}</div>` : list(D.works)}</div></div>${ft}</div>`; }
@@ -1469,6 +1528,19 @@
           sl.addTable(rows, { x: 0.6, y: 1.55, w: 6.4, fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.42, colW: [1.55, 0.8, 0.9, 0.9, 0.95, 1.3] });
           if (D.pkgs.length) sl.addChart(P.ChartType.bar, [{ name: L.actual, labels: D.pkgs.map((x) => D.T(x.scope)), values: D.pkgs.map((x) => x.progress) }].concat(D.pkgs.some((x) => x.planned != null) ? [{ name: L.planned, labels: D.pkgs.map((x) => D.T(x.scope)), values: D.pkgs.map((x) => x.planned || 0) }] : []),
             { x: 7.3, y: 1.45, w: 5.45, h: 5.2, barDir: "bar", barGrouping: "clustered", chartColors: [G, "CFE0D3"], valAxisMaxVal: 100, valAxisMinVal: 0, showValue: true, dataLabelFontSize: 9, dataLabelFormatCode: '0"%"', catAxisLabelFontFace: FONT, valAxisLabelFontFace: FONT, catAxisLabelFontSize: 11, valAxisLabelFontSize: 9, showLegend: true, legendPos: "b", legendFontFace: FONT, valGridLine: { color: "E6EEE7", size: 0.5 }, catAxisOrientation: "maxMin" });
+          foot(sl, n); return;
+        }
+        if (s.k === "scurve") {
+          head(sl, S.kPk, S.scurve); const SC = scurveData(p, F.weekEnd, D.actual);
+          if (SC) {
+            tile(sl, 0.6, 1.45, 3.9, 1.3, L.planned, pct(SC.planNow), ""); tile(sl, 4.7, 1.45, 3.9, 1.3, L.actual, pct(SC.nowAct), "");
+            tile(sl, 8.8, 1.45, 3.93, 1.3, L.variance || "Variance", SC.planNow == null ? "—" : (SC.nowAct - SC.planNow >= 0 ? "+" : "−") + Math.abs(SC.nowAct - SC.planNow) + "%", "", SC.planNow != null && SC.nowAct < SC.planNow);
+            const labs = SC.weeks.map((w) => "W" + w.n), last = SC.weeks.reduce((m, w, i) => w.act != null ? i : m, 0);
+            // the actual line runs to this week; after it the points are left empty (a gap, not zero)
+            sl.addChart(P.ChartType.line, [{ name: L.planned, labels: labs, values: SC.weeks.map((w) => w.plan == null ? null : w.plan) }, { name: L.actual, labels: labs, values: SC.weeks.map((w, i) => i <= last ? (w.act != null ? w.act : null) : null) }],
+              { x: 0.6, y: 2.9, w: 12.13, h: 3.9, chartColors: ["9FB3A5", G], lineSize: 2.5, lineDataSymbol: "none", valAxisMaxVal: 100, valAxisMinVal: 0, valAxisLabelFormatCode: '0"%"', displayBlanksAs: "span",
+                catAxisLabelFontFace: FONT, valAxisLabelFontFace: FONT, catAxisLabelFontSize: 10, valAxisLabelFontSize: 10, valGridLine: { color: "E6EEE7", size: 0.5 }, showLegend: true, legendPos: "t", legendFontFace: FONT, legendFontSize: 11 });
+          } else sl.addText(L.none, { x: 0.6, y: 1.6, w: 10, h: 0.5, fontFace: FONT, fontSize: 16, color: INK });
           foot(sl, n); return;
         }
         if (s.k === "summary") {
@@ -2355,7 +2427,7 @@
     else if (f.type === "evidence") input = `<div class="evidence" data-evidence="${f.name}"><input type="hidden" name="${f.name}" value="[]"><div class="evbtns">
       <label class="btn">${svgI("camera")} Take photo<input type="file" accept="image/*" capture="environment" hidden></label>
       <label class="btn">${svgI("doc")} Photo or PDF file<input type="file" accept="image/*,application/pdf" multiple hidden></label></div><div class="evlist gallery"></div></div>`;
-    else if (f.type === "pdf") input = `<input type="file" accept="application/pdf" data-pdf="${f.name}" ${req}><input type="hidden" name="${f.name}" value=""><input type="hidden" name="${f.name}_name" value=""><small>PDF, up to ${Store.mode === "supabase" ? "20" : "1.5"} MB${Store.mode === "supabase" ? "" : " in the browser demo"}</small>`;
+    else if (f.type === "pdf") input = `<input type="file" accept="application/pdf" data-pdf="${f.name}" ${req}><input type="hidden" name="${f.name}" value=""><input type="hidden" name="${f.name}_name" value=""><small>PDF, up to ${bigUploadOn() ? "500" : Store.mode === "supabase" ? "20" : "1.5"} MB${Store.mode === "supabase" ? "" : " in the browser demo"}</small>`;
     else input = `<input type="${f.type || "text"}" name="${f.name}" value="${esc(v)}" ${f.type === "number" ? 'step="any" min="0"' : ""} ${req}>`;
     return `<label class="field"><span>${esc(f.label)}${f.required ? " *" : ""}</span>${input}${f.help ? `<small>${esc(f.help)}</small>` : ""}</label>`;
   }
@@ -2391,7 +2463,7 @@
       });
       m.querySelectorAll("[data-pdf]").forEach((inp) => inp.addEventListener("change", async () => {
         const f = inp.files[0]; if (!f) return;
-        try { m.querySelector(`input[name="${inp.dataset.pdf}"]`).value = await readPdf(f); m.querySelector(`input[name="${inp.dataset.pdf}_name"]`).value = f.name; } catch (e) { inp.value = ""; toast(e.message, true); }
+        try { m.querySelector(`input[name="${inp.dataset.pdf}"]`).value = bigUploadOn() ? pickBig(f) : await readPdf(f); m.querySelector(`input[name="${inp.dataset.pdf}_name"]`).value = f.name; } catch (e) { inp.value = ""; toast(e.message, true); }
       }));
       const form = $("#mform", m);
       form.addEventListener("submit", async (e) => {
@@ -3055,7 +3127,7 @@
   // v40: designers work for every project, even when they are not listed on its team: they choose from all company projects
   const allActiveProjects = () => db.projects.filter((p) => !p.archived_on).map((p) => [p.id, p.code + " " + p.name]);
   const taskProjectOptions = (u) => { const own = projectOptions(u); return isDesigner(u) || !own.length ? allActiveProjects() : own; };
-  function newTask(u) {
+  function newTask(u, forWho) {
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
       <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
       <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
@@ -3093,6 +3165,7 @@
         if (typeof translateNow === "function") translateNow(sel); };
       const addRow = (title) => { box.insertAdjacentHTML("beforeend", rowHtml()); const r = box.lastElementChild; fillWho(r.querySelector(".mt-who")); if (title) r.querySelector(".mt-title").value = title; if (typeof translateNow === "function") translateNow(r); return r; };
       box.querySelectorAll(".mt-who").forEach(fillWho);
+      if (forWho) { const w = box.querySelector(".mt-who"); if (w && [...w.options].some((o) => o.value === forWho)) { w.value = forWho; w.dispatchEvent(new Event("change", { bubbles: true })); } } // v62: Give a task from the designers' panel
       box.addEventListener("change", (e) => { const w = e.target.closest(".mt-who"); if (!w) return; w.closest(".mt-row").querySelector(".mt-title").setAttribute("list", isDesignStaff(w.value) ? "task-presets-design" : "task-presets"); });
       const pnBox = m.querySelector(".mt-pname"), showPn = () => { pnBox.hidden = ps.value !== OTHER_PROJECT; };
       ps.addEventListener("change", () => { showPn(); box.querySelectorAll(".mt-who").forEach(fillWho); }); showPn();
@@ -3197,7 +3270,9 @@
   const MEDAL_TIERS = (GID.MEDAL_TIERS || [["crown", 78], ["gold", 26], ["bronze", 6]]);
   const MEDAL_NAME = { bronze: "Bronze", gold: "Gold", crown: "Crown" };
   const MEDAL_PERIOD = { bronze: "1 week", gold: "1 month", crown: "3 months" };
-  const medalTeam = (s) => !s || s.left_on ? "" : isDesigner(s) ? "design" : groupsOf(s).includes("SITE") ? "site" : "";
+  // v61 (asked by Jack): the design team (designers, architects) has no report streak or medal; only site staff. Set DESIGN_MEDALS to bring it back.
+  const DESIGN_MEDALS = false;
+  const medalTeam = (s) => !s || s.left_on ? "" : isDesigner(s) ? (DESIGN_MEDALS || (Store.mode === "local" && window.GID_DESIGN_MEDALS === true) ? "design" : "") : groupsOf(s).includes("SITE") ? "site" : "";
   const medalTier = (n) => { const t = MEDAL_TIERS.find(([, d]) => n >= d); return t ? t[0] : ""; };
   const dowOf = (iso) => dOf(iso).getDay();
   const medalStart = () => (Store.mode === "local" && window.GID_MEDAL_START) || GID.MEDAL_START; // tests and the demo can start earlier
@@ -3252,8 +3327,10 @@
   // v55 role badge (approved by Jack): the GID logo after the name of the MD, Project Managers and QS, with a light that passes over it.
   // Gold for the MD and anyone with the GOLD tag (set by the System Admin in Edit staff → Special roles); green for the others.
   const ROLE_LABEL = { md: "Managing Director", pm: "Project Manager", qs: "Quantity Surveyor" };
+  // v61 (asked by Jack): the GID logo role badge is switched off for everyone (names, staff card, top-right photo, org chart). Kept here to turn back on.
+  const ROLE_BADGE_ON = false;
   function roleBadgeOf(s) {
-    if (!s || s.left_on) return null;
+    if (!ROLE_BADGE_ON || !s || s.left_on) return null;
     const role = hasTag(s, "MD") ? "md" : groupsOf(s).includes("PM") || hasTag(s, "PM") ? "pm" : groupsOf(s).includes("QS") ? "qs" : "";
     const gold = hasTag(s, "MD") || hasTag(s, "GOLD");
     if (!role && !gold) return null;
@@ -3755,12 +3832,53 @@
   }
   const seesDesignReports = (u) => isDesigner(u) || can(u, "daily", "view");
   // "Who has reported today": one card that explains itself (green = sent, red = not sent yet)
-  function todayStrip(title, list) {
-    const done = list.filter((x) => x.done).length;
+  function todayStrip(title, list, opts) {
+    const done = list.filter((x) => x.done).length, o = opts || {};
     return `<section class="card today-card"><div class="card-head"><h2>${esc(title)}: ${done} of ${list.length} sent</h2>
-      <div class="klegend"><span><i class="kdot ok"></i>Sent</span><span><i class="kdot no"></i>Not sent yet</span><span><i class="kdot late"></i>Late morning report (after ${LATE_AT})</span></div></div>
-      ${bar(list.length ? Math.round(done / list.length * 100) : 0)}
-      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}"><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) + " · " : ""}${esc(x.sub)}</small></span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
+      <div class="klegend"><span><i class="kdot ok"></i>Sent</span><span><i class="kdot no"></i>Not sent yet</span>${o.design ? '<span><i class="kdot avl"></i>Available (no open task)</span>' : `<span><i class="kdot late"></i>Late morning report (after ${LATE_AT})</span>`}</div></div>
+      ${bar(list.length ? Math.round(done / list.length * 100) : 0)}${o.top || ""}
+      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}${x.go ? " tap" : ""}"${x.go ? ` role="button" tabindex="0" data-act="${act(x.go)}"` : ""}><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) + " · " : ""}${esc(x.sub)}</small>${x.chip || ""}</span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
+  }
+  // ================= v62 designers: open tasks and "Available" (asked by Jack, option C) =================
+  // A designer with no open task (To do / In progress, from himself, the MD, a PM or QS) is "Available"; he can say "I'm available" or "Helping on ...".
+  const openTasksOf = (sid) => db.tasks.filter((t) => t.assignee_id === sid && t.status !== "Done" && t.status !== "Cancelled");
+  const workStatusOf = (sid) => (db.work_status || []).find((w) => w.staff_id === sid && String(w.date).slice(0, 10) === today() && w.status);
+  function designerNow(s) {
+    if (medalLeaveDays(s.id).has(today())) return { k: "leave" };
+    const ts = openTasksOf(s.id), late = ts.filter((t) => t.due_date && t.due_date < today()).length, due = ts.filter((t) => t.due_date === today()).length;
+    return { k: ts.length ? "busy" : "free", ts, late, due, ws: workStatusOf(s.id) };
+  }
+  const wsText = (w) => !w ? "" : w.status === "helping" ? "Helping on: " + (w.note || "") : "I'm available";
+  function designerChip(d) {
+    if (d.k === "leave") return `<span class="dchip lv">On leave</span>`;
+    if (d.k === "free") return `<span class="dchip avl">● Available</span>${d.ws ? `<span class="dnote">${esc(wsText(d.ws))}</span>` : ""}`;
+    return `<span class="dchip ${d.late ? "od" : "tk"}">${d.late ? esc(d.late === 1 ? "1 task overdue" : d.late + " tasks overdue") : esc(d.ts.length === 1 ? "1 task" : d.ts.length + " tasks")}${!d.late && d.due ? " · " + esc(d.due + " due today") : ""}</span>${d.ws && d.ws.status === "helping" ? `<span class="dnote">${esc(wsText(d.ws))}</span>` : ""}`;
+  }
+  function designerTasksWin(u, s) {
+    const d = designerNow(s), rows = (d.ts || []).slice().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
+    openModal(s.name, `${d.k === "leave" ? '<p><span class="dchip lv">On leave</span> today.</p>' : d.k === "free" ? `<p><span class="dchip avl">● Available</span> No open task.${d.ws ? " " + esc(wsText(d.ws)) : ""}</p>` : ""}
+      ${rows.length ? `<ul class="dtask">${rows.map((t) => `<li data-act="${act(() => { closeModal(); openTask(t); })}"><b>${esc(t.title)}</b><small>${esc([taskProj(t), t.status, t.due_date ? "due " + fmtDate(t.due_date) : ""].filter(Boolean).join(" · "))}</small>${t.due_date && t.due_date < today() ? '<span class="dchip od">Overdue</span>' : ""}</li>`).join("")}</ul>` : ""}
+      <div class="form-actions">${canAssignTasks(u) ? `<button class="btn primary" data-act="${act(() => { closeModal(); newTask(u, s.id); })}">Give a task</button>` : ""}<button class="btn" data-act="${act(closeModal)}">Close</button></div>`);
+  }
+  function designToday(u, exp) {
+    const list = exp.map((x) => { const d = designerNow(x.s); return { s: x.s, d, done: x.done, label: x.s.name, sub: x.done ? "sent" : "not sent yet", chip: designerChip(d), go: () => designerTasksWin(u, x.s) }; });
+    const free = list.filter((x) => x.d.k === "free");
+    const top = free.length ? `<div class="availbox"><span class="av-dot"></span><div class="grow"><b>${esc(free.length === 1 ? "1 designer available now" : free.length + " designers available now")}</b><small>${esc(free.map((x) => x.s.name).join(" · "))} ${free.length === 1 ? "has" : "have"} no open task</small></div>
+      ${canAssignTasks(u) ? free.length > 3 ? `<span class="avbtns">${btn("Give a task", () => newTask(u), "primary small")}</span>` : `<span class="avbtns">${free.map((x) => `<button class="btn small primary" data-act="${act(() => newTask(u, x.s.id))}">Give ${esc(x.s.short_name || x.s.name.split(" ").slice(-1)[0])} a task</button>`).join("")}</span>` : ""}</div>` : "";
+    return todayStrip("Designers' daily work today", list, { design: true, top });
+  }
+  async function setWorkStatus(u, status, note) {
+    const id = "ws-" + u.id + "-" + today(), row = { staff_id: u.id, date: today(), status, note: note || "", updated_at: new Date().toISOString() };
+    if ((db.work_status || []).some((w) => w.id === id)) await patch("work_status", id, row, status ? "Work status: " + wsText(row) : "Work status cleared");
+    else await save("work_status", Object.assign({ id }, row), "Work status: " + wsText(row));
+    render();
+  }
+  function myWorkStatusCard(u) {
+    const d = designerNow(u);
+    if (d.k !== "free") return "";
+    const w = d.ws;
+    return `<section class="card mystat"><div><b>You have no open task today.</b><small>${w ? "The team sees: " + esc(wsText(w)) : "Tell the team so the Head of Design, a PM, QS or the MD can give you work."}</small></div>
+      <div class="mystat-b">${btn("I'm available", () => setWorkStatus(u, "available", ""), w && w.status === "available" ? "primary" : "")}${btn("Helping on…", () => formModal("What are you helping on?", [{ name: "note", label: "Helping on", value: (w && w.note) || "", required: true, placeholder: "Example: Helping Sakvita with DEMO-103 details" }], async (v) => { await setWorkStatus(u, "helping", String(v.note || "").trim()); }, "Save"), w && w.status === "helping" ? "primary" : "")}${w ? btn("Clear", () => setWorkStatus(u, "", "")) : ""}</div></section>`;
   }
   SCREENS.daily = (u) => {
     const T = tabs("daily", [["site", "Site reports"]].concat(seesDesignReports(u) ? [["design", "Design reports"]] : [], !isDesigner(u) || boss(u) ? [["weekly", "Weekly (client)"]] : []));
@@ -3772,7 +3890,7 @@
       const rows = db.daily_reports.filter((d) => d.kind === "Design" && (allDesign || d.author_id === u.id)).filter((d) => matchSearch(Object.assign({ who: staffName(d.author_id) }, d), ["who", "work_done"]))
         .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)));
       return `<h1>Daily Reports</h1><p class="muted">Designers report the hours and progress on their own drawings and tasks every day.</p>${T.html}
-        ${allDesign ? todayStrip("Designers' daily work today", exp.map((x) => ({ done: x.done, label: x.s.name, sub: x.done ? "sent" : "not sent yet" }))) : ""}
+        ${allDesign ? designToday(u, exp) : ""}${isDesigner(u) && !hasTag(u, "HEAD") ? myWorkStatusCard(u) : ""}
         ${toolbar(u, { project: false, buttons: btns })}
         ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) }, { label: "Designer", get: (d) => `<b>${esc(staffName(d.author_id))}</b>` },
           { label: "Hours", get: (d) => esc(sum(d.entries || [], (x) => x.hours)) }, { label: "Worked on", get: (d) => esc((d.entries || []).map((x) => x.label.split(" ").slice(0, 4).join(" ")).join(" · ").slice(0, 90)) },
@@ -5606,18 +5724,199 @@
 
   // Line chart with crosshair; drawn after the page is in the DOM, at real pixel size
   let lineRO = null;
+  // ================= v62 receivable and payable (asked by Jack) =================
+  // Receivable = client invoices not paid (made from approved IPCs). Payable = the app's own bills not paid + the rows Finance types
+  // in the "GID Payables" Google Sheet (read through the gid-files helper; a row with the same bill no. as an app bill replaces it).
+  const isFinanceMgr = (u) => !!u && (groupsOf(u).includes("FIN") || hasTag(u, "MD") || isSysAdmin(u));
+  const AP = { rows: null, sheet: null, readAt: "", canMake: false, err: "", busy: false, asked: false };
+  function demoApRows() {
+    const ps = db.projects.filter((p) => p.status === "Active").slice(0, 3), c = (i) => (ps[i % Math.max(1, ps.length)] || {}).code || "";
+    return [["Angkor Steel Co.", c(0), "AS-2291", -48, -18, 18400, 10000], ["KH Electric (subcontractor)", c(1), "PC-04", -7, 3, 12600, 2700], ["Golden Tile Supply", c(0), "GT-118", -6, 25, 6250, 6250],
+      ["Mekong Concrete", c(2), "MC-77", 0, 30, 24000, 0], ["Phnom Penh Paint", c(1), "PP-310", -75, -45, 5450, 0], ["Sun Glass & Aluminium", c(0), "SG-52", -40, -2, 9800, 4000]]
+      .map(([party, project, no, d, due, amount, paid], i) => ({ line: i + 2, party, project, no, date: isoAdd(today(), d), due: isoAdd(today(), due), amount, paid, note: "" }));
+  }
+  async function apLoad(fresh) {
+    if (AP.busy) return; AP.busy = true; AP.asked = true;
+    try {
+      if (Store.mode === "local") { AP.rows = demoApRows(); AP.sheet = { demo: true }; AP.readAt = new Date().toISOString(); AP.canMake = false; AP.err = ""; }
+      else { const j = await filesCall("/payables/rows", { headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: !!fresh }) });
+        AP.rows = j.rows || []; AP.sheet = j.sheet; AP.readAt = j.readAt || ""; AP.canMake = !!j.canMake; AP.err = ""; }
+    } catch (e) { AP.err = (e && e.message) || String(e); AP.rows = AP.rows || []; }
+    AP.busy = false; if ((location.hash || "#dashboard").startsWith("#dashboard")) renderKeep();
+  }
+  const apAge = (due) => { if (!due || due >= today()) return 0; const d = Math.round((dOf(today()) - dOf(due)) / 864e5); return d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4; };
+  const AGE_CATS = ["Not due yet", "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late"];
+  function arapData(u, pids) {
+    const scoped = !!projectScope(u), inP = (pid) => !pid ? !scoped : pids.has(pid);
+    const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status !== "Paid" && inP(i.project_id))
+      .map((i) => ({ kind: "ar", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
+    const sheet = (AP.rows || []).map((r) => { const p = r.project ? db.projects.find((x) => String(x.code || "").toLowerCase() === r.project.toLowerCase()) : null;
+      return { kind: "ap", src: "sheet", party: r.party, no: r.no, pid: p ? p.id : "", pname: p ? "" : r.project, date: r.date, due: r.due, amount: r.amount, paid: r.paid, line: r.line, note: r.note }; })
+      .filter((x) => x.pid ? inP(x.pid) : !scoped);
+    const nos = new Set(sheet.map((x) => String(x.no || "").toLowerCase()).filter(Boolean));
+    const app = db.invoices.filter((i) => i.direction === "Payable" && i.status !== "Paid" && inP(i.project_id) && !nos.has(String(i.inv_no || "").toLowerCase()))
+      .map((i) => ({ kind: "ap", src: "app", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
+    const ap = sheet.concat(app).map((x) => Object.assign(x, { bal: Math.max(0, x.amount - x.paid) })).filter((x) => x.bal > 0);
+    ar.forEach((x) => { x.bal = x.amount; });
+    return { ar, ap, apAll: sheet.concat(app) };
+  }
+  function arapBox(u, pids) {
+    if (!AP.asked) setTimeout(() => apLoad(false), 0);
+    const D = arapData(u, pids), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
+    const arT = sum(D.ar, (x) => x.bal), apT = sum(D.ap, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
+    const apWeek = sum(D.ap.filter((x) => x.due && x.due <= wk), (x) => x.bal), net = arT - apT;
+    const seg = (k, l) => `<button class="${v === k ? "on" : ""}" data-act="${act(() => { state.tab.arap = k; render(); })}">${esc(l)}</button>`;
+    const fm = isFinanceMgr(u), sh = AP.sheet;
+    const tools = sh && sh.demo ? `<span class="muted small">Demo: sample sheet rows</span>`
+      : sh && sh.url ? `${fm ? `<a class="btn small" href="${esc(sh.url)}" target="_blank" rel="noopener">Open payables sheet</a>` : ""}<button class="btn small" data-act="${act(() => apLoad(true))}">${AP.busy ? "Reading…" : "Refresh"}</button>`
+      : AP.canMake ? `<button class="btn small primary" data-act="${act(apMakeSheet)}">Make the payables Google Sheet</button>` : "";
+    const kp = (label, val, sub, cls) => `<div class="apk ${cls}"><small>${esc(label)}</small><b>${money(val)}</b><span>${sub}</span></div>`;
+    AFTER.push(() => {
+      const el = $("#arapfig"); if (!el) return;
+      if (v === "age") {
+        const bk = (list) => AGE_CATS.map((_, i) => sum(list.filter((x) => apAge(x.due) === i), (x) => x.bal));
+        barChart(el, AGE_CATS, [{ name: "Clients owe us", color: "var(--s2)", values: bk(D.ar) }, { name: "We owe", color: "#e0a100", values: bk(D.ap) }], money,
+          (ci, si) => apList(si === 0 ? "Clients owe us · " + AGE_CATS[ci] : "We owe · " + AGE_CATS[ci], (si === 0 ? D.ar : D.ap).filter((x) => apAge(x.due) === ci)));
+      } else {
+        const ks = Array.from({ length: 6 }, (_, i) => isoAddMonths(today().slice(0, 7) + "-01", i - 5).slice(0, 7));
+        const per = (list) => ks.map((k) => sum(list.filter((x) => String(x.date || "").slice(0, 7) === k), (x) => x.amount));
+        const arAll = db.invoices.filter((i) => i.direction === "Receivable" && (!projectScope(u) || pids.has(i.project_id))).map((i) => ({ date: i.created_at ? dateInPP(i.created_at) : i.due_date, amount: Number(i.amount) || 0 }));
+        lineChart(el, ks.map(monthLabel), [{ name: "Billed to clients", color: "var(--s2)", values: per(arAll) }, { name: "Bills received", color: "#e0a100", values: per(D.apAll) }], money);
+      }
+    });
+    return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div>
+      <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} due within 7 days</span>` : "nothing due this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
+      <div class="legend-row"><span><i style="background:var(--s2)"></i>${v === "age" ? "Clients owe us" : "Billed to clients"}</span><span><i style="background:#e0a100"></i>${v === "age" ? "We owe" : "Bills received"}</span><span class="aptools">${tools}</span></div>
+      <div class="fig" id="arapfig"><svg role="img" aria-label="Receivable and payable"></svg><div class="tip"></div></div>
+      ${AP.err ? `<p class="muted small">Payables sheet: ${esc(AP.err)}</p>` : AP.readAt && sh && !sh.demo ? `<p class="muted small">Payables sheet read ${esc(new Date(AP.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}${v === "age" ? " · tap a bar to see the bills" : ""}</p>` : v === "age" ? '<p class="muted small">Tap a bar to see the bills.</p>' : ""}</section>`;
+  }
+  function apList(title, list) {
+    const rows = list.slice().sort((a, b) => String(a.due || "").localeCompare(String(b.due || "")));
+    openModal(title, `<div class="tscroll"><table class="list"><thead><tr><th>Paid to / client</th><th>Bill no.</th><th>Project</th><th>Due</th><th class="num">Amount</th><th class="num">Balance</th><th>From</th></tr></thead><tbody>
+      ${rows.map((x) => `<tr ${x.go ? `data-act="${act(() => { closeModal(); x.go(); })}"` : ""}><td><b>${esc(x.party || "")}</b></td><td>${esc(x.no || "")}</td><td>${esc(x.pid ? projLabel(x.pid) : x.pname || "")}</td><td>${x.due ? fmtDate(x.due) : "—"}</td><td class="num">${money(x.amount)}</td><td class="num"><b>${money(x.bal)}</b></td><td>${x.kind === "ar" ? "Client invoice" : x.src === "sheet" ? "Sheet row " + x.line : "App bill"}</td></tr>`).join("") || '<tr><td colspan="7">Nothing here.</td></tr>'}</tbody></table></div>
+      <div class="form-actions"><button class="btn" data-act="${act(closeModal)}">Close</button></div>`, (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide"); });
+  }
+  async function apMakeSheet() {
+    try { toast("Making the Google Sheet…"); const j = await filesCall("/payables/create"); toast(j.shared ? "Sheet made and shared with " + j.shared + " Finance staff" : "Sheet made"); await apLoad(true); if (j.url) window.open(j.url, "_blank", "noopener"); }
+    catch (e) { toast(e.message || String(e), true); }
+  }
+  // bars side by side per group; onPick(groupIndex, seriesIndex) when a bar is tapped
+  function barChart(el, labels, series, fmt, onPick) {
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+    const draw = () => {
+      const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+      const pad = { l: 52, r: 8, t: 22, b: 30 }, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, small = W < 480;
+      const top = Math.max(1000, ...series.flatMap((s) => s.values)), mag = Math.pow(10, Math.floor(Math.log10(top)));
+      const step = [0.2, 0.25, 0.5, 1, 2].map((f) => f * mag).find((st) => top / st <= 5) || mag, max = Math.ceil(top / step) * step;
+      const Y = (v) => pad.t + ih - (v / max) * ih, gw = iw / labels.length, bw = Math.min(34, (gw - 14) / series.length - 4);
+      const k = (v) => (v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v)), kk = (v) => v >= 1000 ? "$" + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : "$" + Math.round(v);
+      const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+      svg.innerHTML = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${k(t)}</text>`).join("")
+        + labels.map((l, i) => { const cx = pad.l + gw * i + gw / 2, x0 = cx - (series.length * (bw + 4) - 4) / 2;
+          return series.map((s, j) => { const v = s.values[i] || 0, x = x0 + j * (bw + 4), h = Math.max(v ? 2 : 0, ih - (Y(v) - pad.t));
+            return `<g class="bk" data-i="${i}" data-j="${j}" style="cursor:pointer"><rect x="${x}" y="${pad.t}" width="${bw}" height="${ih}" fill="transparent"/><rect x="${x}" y="${pad.t + ih - h}" width="${bw}" height="${h}" rx="4" fill="${s.color}"/>${v && !small ? `<text x="${x + bw / 2}" y="${pad.t + ih - h - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink)">${kk(v)}</text>` : ""}</g>`; }).join("")
+            + `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="${small ? 9.5 : 11.5}" fill="var(--muted)">${esc(small ? l.replace(" days late", "d").replace("Not due yet", "Not due").replace("Over 90d", "90+d") : l)}</text>`; }).join("");
+      svg.querySelectorAll(".bk").forEach((g) => {
+        const i = +g.dataset.i, j = +g.dataset.j;
+        g.addEventListener("pointerenter", () => { tip.innerHTML = `<b>${esc(labels[i])}</b><span><span><i style="background:${series[j].color}"></i>${esc(series[j].name)}</span>${esc(fmt(series[j].values[i] || 0))}</span>`;
+          const r = g.getBBox(); let left = r.x + r.width + 8; if (left + tip.offsetWidth > W) left = r.x - tip.offsetWidth - 8; tip.style.left = Math.max(0, left) + "px"; tip.style.top = Math.max(0, pad.t) + "px"; tip.style.opacity = 1; });
+        g.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
+        if (onPick) g.addEventListener("click", () => onPick(i, j));
+      });
+    };
+    draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
+  }
+  // ================= v62 S-curve: planned vs actual progress (asked by Jack) =================
+  // Planned: each work package's planned start/finish and weight (Update progress → Planned dates); without them, a standard
+  // S-curve over the project's start and finish dates. Actual: the progress saved in each weekly client report, and today's progress.
+  function scurveData(p, asOf, actAsOf) {
+    const sc = (p.scopes || []).filter((x) => Number(x.weight) > 0), s0 = p.start_date, e0 = p.end_date;
+    if (!s0 || !e0 || dayIdx(e0) <= dayIdx(s0)) return null;
+    const hasPlan = sc.length && sc.every((x) => x.plan_start && x.plan_end);
+    const start = weekMon(hasPlan ? sc.map((x) => x.plan_start).concat([s0]).sort()[0] : s0), end = hasPlan ? sc.map((x) => x.plan_end).concat([e0]).sort().slice(-1)[0] : e0;
+    const weeks = []; for (let d = start, i = 1; d <= end && i <= 260; d = isoAdd(d, 7), i++) weeks.push({ n: i, mon: d, sat: isoAdd(d, 5) });
+    if (!weeks.length) return null;
+    const std = (iso) => { const t = Math.max(0, Math.min(1, (dayIdx(iso) - dayIdx(s0)) / (dayIdx(e0) - dayIdx(s0)))); return Math.round(100 * t * t * (3 - 2 * t)); };
+    weeks.forEach((w) => { w.plan = hasPlan ? plannedProject(sc, w.sat) : std(w.sat); });
+    const t = asOf || today();
+    const reps = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && w.week_start <= t);
+    weeks.forEach((w) => { const r = reps.find((x) => x.week_start === w.mon); if (r) w.act = Number(r.actual) || 0; });
+    const cur = weeks.findIndex((w) => w.mon <= t && t <= isoAdd(w.mon, 6));
+    const nowAct = actAsOf != null ? Number(actAsOf) || 0 : overallProgress(p.scopes || []);
+    if (cur >= 0) weeks[cur].act = nowAct; else if (t > end) weeks[weeks.length - 1].act = nowAct;
+    // a line from 0 at the first week to every known point
+    if (weeks[0].act == null) weeks[0].act = 0;
+    const planNow = hasPlan ? plannedProject(sc, t) : std(t);
+    let behindWeeks = null;
+    if (planNow != null && nowAct < planNow) { const at = weeks.findIndex((w) => w.plan != null && w.plan >= nowAct); if (at >= 0 && cur >= 0) behindWeeks = Math.max(0, cur - at); }
+    return { weeks, hasPlan, cur, nowAct, planNow, behindWeeks, end };
+  }
+  function scurveBox(u, projs) {
+    const list = projs.filter((p) => ["Active", "On hold"].includes(p.status) && p.start_date && p.end_date);
+    if (!list.length) return "";
+    const pid = list.some((p) => p.id === state.tab.scurveP) ? state.tab.scurveP : list[0].id, p = byId("projects", pid), S = scurveData(p);
+    const sel = `<select class="sc-p" aria-label="Project" data-change-tab="scurveP">${list.map((x) => `<option value="${esc(x.id)}" ${x.id === pid ? "selected" : ""}>${esc(projLabel(x.id))}</option>`).join("")}</select>`;
+    if (!S) return `<section class="card c12 scurve"><div class="card-head"><h2>S-curve</h2>${sel}</div><p class="muted">Set the project's start and finish dates to see the S-curve.</p></section>`;
+    const v = S.planNow == null ? null : S.nowAct - S.planNow, wkNow = S.cur >= 0 ? S.cur + 1 : null;
+    const kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
+    AFTER.push(() => { const el = $("#scfig"); if (el) scurveChart(el, S); });
+    return `<section class="card c12 scurve"><div class="card-head"><h2>S-curve · planned vs actual</h2>${sel}</div>
+      <div class="apks sc4">${kp("Planned to date", S.planNow == null ? "—" : S.planNow + "%")}${kp("Actual to date", S.nowAct + "%", "", "ok")}
+        ${kp("Variance", v == null ? "—" : (v >= 0 ? "+" : "−") + Math.abs(v) + "%", v == null ? "" : v >= 0 ? "on or ahead of plan" : `<span class="dn">${S.behindWeeks ? "about " + S.behindWeeks + (S.behindWeeks === 1 ? " week" : " weeks") + " behind" : "behind plan"}</span>`, v == null ? "" : v >= 0 ? "ok" : "bad")}
+        ${kp("Planned finish", fmtDate(p.end_date), wkNow ? "week " + wkNow + " of " + S.weeks.length : "")}</div>
+      <div class="legend-row"><span><i style="background:#9fb3a5"></i>Planned</span><span><i style="background:var(--good)"></i>Actual</span><span><i style="background:var(--bad)"></i>Today</span></div>
+      <div class="fig" id="scfig"><svg role="img" aria-label="S-curve"></svg><div class="tip"></div></div>
+      <p class="muted small">${S.hasPlan ? "Planned line from each work package's planned dates and weight." : "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan."} Actual from the weekly client reports and today's progress.</p></section>`;
+  }
+  function scurveGeo(S, W, H) {
+    const pad = { l: 42, r: 12, t: 14, b: 28 }, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, n = S.weeks.length;
+    return { pad, iw, ih, n, X: (i) => pad.l + (n < 2 ? iw / 2 : (i / (n - 1)) * iw), Y: (v) => pad.t + ih - (v / 100) * ih };
+  }
+  // the S-curve drawing itself (dashboard, weekly PDF and slides); colours as plain values so it also works outside the app page
+  function scurveSvg(S, W, H, todayLabel, col) {
+    const C = Object.assign({ line: "var(--line)", muted: "var(--muted)", good: "var(--good)", bad: "var(--bad)" }, col || {});
+    const { pad, iw, ih, n, X, Y } = scurveGeo(S, W, H), W8 = S.weeks;
+    const every = Math.max(1, Math.ceil(n / (W < 480 ? 5 : 10)));
+    const pl = W8.map((w, i) => w.plan == null ? null : [X(i), Y(w.plan)]).filter(Boolean), ac = W8.map((w, i) => w.act == null ? null : [X(i), Y(w.act)]).filter(Boolean);
+    const path = (pts) => pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join("");
+    return [0, 25, 50, 75, 100].map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${C.line}"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${t}%</text>`).join("")
+        + W8.map((w, i) => (i % every === 0 || i === n - 1) ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="${C.muted}">W${w.n}</text>` : "").join("")
+        + (ac.length > 1 ? `<path d="${path(ac)} L${ac[ac.length - 1][0]} ${Y(0)} L${ac[0][0]} ${Y(0)} Z" fill="${C.good}" opacity=".08"/>` : "")
+        + `<path d="${path(pl)}" fill="none" stroke="#9fb3a5" stroke-width="2.5" stroke-dasharray="7 6"/>`
+        + `<path d="${path(ac)}" fill="none" stroke="${C.good}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
+        + ac.map((q) => `<circle cx="${q[0]}" cy="${q[1]}" r="3.5" fill="${C.good}" stroke="#fff" stroke-width="1.5"/>`).join("")
+
+        + (S.cur >= 0 ? `<line x1="${X(S.cur)}" x2="${X(S.cur)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${C.bad}" stroke-dasharray="3 4"/><text x="${X(S.cur) + (X(S.cur) > W - 90 ? -6 : 6)}" y="${pad.t + 12}" text-anchor="${X(S.cur) > W - 90 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${C.bad}">${esc(todayLabel)}${S.cur + 1}</text>` : "");
+  }
+  function scurveChart(el, S) {
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), W8 = S.weeks;
+    const draw = () => {
+      const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+      const G = scurveGeo(S, W, H), { pad, iw, ih, n, X } = G;
+      svg.innerHTML = scurveSvg(S, W, H, "Today · W")
+        + `<line class="xh" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--ink-2)" stroke-dasharray="3 3" opacity="0"/><rect class="hit" x="${pad.l - 10}" y="0" width="${iw + 20}" height="${H}" fill="transparent"/>`;
+      const show = (e) => {
+        const rr = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - rr.left - pad.l) / iw) * (n - 1)))), w = W8[i];
+        const xh = svg.querySelector(".xh"); xh.setAttribute("x1", X(i)); xh.setAttribute("x2", X(i)); xh.setAttribute("opacity", 1);
+        tip.innerHTML = `<b>Week ${w.n} · ${esc(fmtDate(w.mon))}</b><span><span><i style="background:#9fb3a5"></i>Planned</span>${w.plan == null ? "—" : w.plan + "%"}</span><span><span><i style="background:var(--good)"></i>Actual</span>${w.act == null ? "—" : w.act + "%"}</span>${w.act != null && w.plan != null ? `<span><span>Gap</span>${w.act - w.plan >= 0 ? "+" : "−"}${Math.abs(w.act - w.plan)}%</span>` : ""}`;
+        let left = X(i) + 14; if (left + tip.offsetWidth > W) left = X(i) - tip.offsetWidth - 14; tip.style.left = Math.max(0, left) + "px"; tip.style.top = pad.t + "px"; tip.style.opacity = 1;
+      };
+      const hit = svg.querySelector(".hit"); hit.addEventListener("pointermove", show); hit.addEventListener("pointerdown", show); hit.addEventListener("pointerleave", () => { tip.style.opacity = 0; svg.querySelector(".xh").setAttribute("opacity", 0); });
+    };
+    draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
+  }
   function lineChart(el, labels, series, fmt) {
     const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
     const draw = () => {
       const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
       const pad = { l: 48, r: 12, t: 10, b: 28 }, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
-      const top = Math.max(1, ...series.flatMap((s) => s.values)), mag = Math.pow(10, Math.floor(Math.log10(top)));
+      const top = Math.max(1000, ...series.flatMap((s) => s.values)), mag = Math.pow(10, Math.floor(Math.log10(top)));
       const step = [0.2, 0.25, 0.5, 1, 2].map((f) => f * mag).find((st) => top / st <= 5) || mag;
       const max = Math.ceil(top / step) * step;
       const X = (i) => pad.l + (labels.length < 2 ? iw / 2 : (i / (labels.length - 1)) * iw), Y = (v) => pad.t + ih - (v / max) * ih;
       const small = W < 420;
       const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-      const k = (v) => (v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + v);
+      const k = (v) => (v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v));
       svg.innerHTML = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${t ? k(t) : "0"}</text>`).join("")
         + labels.map((m, i) => (!small || (labels.length - 1 - i) % 2 === 0) ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11.5" fill="var(--muted)">${esc(m)}</text>` : "").join("")
         + series.map((s) => `<path d="${s.values.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`).join("")
@@ -5927,7 +6226,8 @@
     const arPaid = db.invoices.filter((i) => i.direction === "Receivable" && i.created_at && (!i.project_id || pids.has(i.project_id)));
     const sp = ks.map(spentM), bl = ks.map((k) => sum(mc.filter((m) => m.month === k), (m) => m.billed) + sum(arPaid.filter((i) => dateInPP(i.created_at).slice(0, 7) === k), (i) => i.amount));
     const series = [{ name: "Spent", color: "var(--s1)", values: mode === "run" ? run(sp) : sp }, { name: "Billed to clients", color: "var(--s2)", values: mode === "run" ? run(bl) : bl }];
-    AFTER.push(() => { const el = $("#dline"); if (el) lineChart(el, ks.map(monthLabel), series, money); });
+    // v62 (asked by Jack): "Spent vs billed" became "Receivable and payable" (payables from the Finance Google Sheet + the app's own bills)
+    const arap = arapBox(u, pids);
     const segBtn = (key, val, label) => `<button class="${(state.tab[key] || (key === "dashLine" ? "run" : "6")) === val ? "on" : ""}" data-act="${act(() => { state.tab[key] = val; render(); })}">${label}</button>`;
 
     // Recent requests
@@ -5957,13 +6257,15 @@
     const ws = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; })();
     const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(ws); d.setDate(ws.getDate() + i); return d; });
     const isoDays = days.map((d) => d.toLocaleDateString("en-CA"));
+    // v62: the "This week" box shows the same items as the calendar (events and QA/QC inspections), no tasks
+    const WK_LANES = [["Meetings", (t) => t === "Meeting" || t === "Training"], ["Site walks and visits", (t) => /Site|Client visit/.test(t)], ["Inspections", (t) => /Inspection|Testing/.test(t)], ["Other", () => true]];
     const evs = [];
-    db.tasks.filter((t) => pids.has(t.project_id) && t.status !== "Done" && isoDays.includes(t.due_date)).forEach((t) => evs.push({ lane: 0, d: t.due_date, cls: "task", t: t.title, s: projLabel(t.project_id), go: () => openTask(t) }));
-    db.documents.filter((x) => pids.has(x.project_id) && ["Draft", "In review"].includes(x.status) && isoDays.includes(x.due_date)).forEach((x) => evs.push({ lane: 1, d: x.due_date, cls: "doc", t: x.doc_no + " " + x.title, s: x.status, go: () => openDoc(x) }));
-    db.requests.filter((r) => r.status === "Pending" && (!r.project_id || pids.has(r.project_id)) && isoDays.includes(r.needed_by)).forEach((r) => evs.push({ lane: 2, d: r.needed_by, cls: "req", t: r.title, s: r.ref_no, go: () => openRequest(r) }));
-    db.inspections.filter((i) => pids.has(i.project_id) && isoDays.includes(i.insp_date)).forEach((i) => evs.push({ lane: 3, d: i.insp_date, cls: "insp", t: i.title, s: i.result, done: i.result !== "Open", go: () => openInspection(i) }));
+    navVisible(u, "schedule") && scheduleItems(u).filter((x) => isoDays.includes(x.d) && !x.cancelled && (x.mine || !x.pid || pids.has(x.pid))).forEach((x) => {
+      const lane = WK_LANES.findIndex(([, f]) => f(String(x.type || "")));
+      evs.push({ lane, d: x.d, cls: x.kind === "event" ? "evt t-" + (EV_CLS[x.type] || "other") : "insp", t: (x.time ? x.time + " " : "") + x.title, s: x.pid ? projLabel(x.pid) : x.label, done: x.done, go: x.go || (() => go("schedule")) });
+    });
     const week = `<div class="week-scroll"><div class="week"><div></div>${days.map((d) => `<div class="dh ${d.toLocaleDateString("en-CA") === today() ? "today" : ""}">${esc(d.toLocaleDateString("en-GB", { weekday: "short" }))}<b>${d.getDate()}</b></div>`).join("")}
-      ${["Tasks", "Drawings", "Requests", "Inspections"].map((l, li) => `<div class="lane-label">${l}</div>${isoDays.map((d) => `<div class="cell">${evs.filter((e) => e.lane === li && e.d === d).map((e) => `<button class="ev ${e.cls} ${d < today() && !e.done ? "late" : ""}" data-act="${act(e.go)}"><b>${esc(e.t)}</b>${esc(e.s)}</button>`).join("")}</div>`).join("")}`).join("")}</div></div>`;
+      ${WK_LANES.map(([l], li) => `<div class="lane-label">${l}</div>${isoDays.map((d) => `<div class="cell">${evs.filter((e) => e.lane === li && e.d === d).map((e) => `<button class="ev ${e.cls} ${d < today() && !e.done && e.cls === "insp" ? "late" : ""}" data-act="${act(e.go)}"><b>${esc(e.t)}</b>${esc(e.s)}</button>`).join("")}</div>`).join("")}`).join("")}</div></div>`;
 
     const approvals = `<ul class="ship">${pend.slice().sort((a, b) => waitDays(b) - waitDays(a)).slice(0, 5).map((r) => { const w = Math.floor(waitDays(r)); return `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.title)}</b><small>Step ${r.step_index + 1}/${r.steps.length} · ${esc(waitingOn(r).split(",")[0])} · <span class="${w > 2 ? "dn" : ""}">${w}d</span></small></span></li>`; }).join("") || '<li><span></span><span>Nothing waiting</span></li>'}</ul>`;
 
@@ -6012,10 +6314,9 @@
         <section class="card c4 eq">${head("Daily reports today", "daily")}${reportCheck}</section>
         <section class="card c4 eq">${head("Checks for the MD", null)}${checks}</section>
         ${dTab("sites", "Sites and projects", [["Progress", siteProgress, "daily"], ["This week", week, "schedule"], ["Projects", pcards, "projects"], ...(svrAccess(u) ? [["Site visits", svrDashBody(), "svr"]] : [])], "c12")}
-        <section class="card c8">${head("Spent vs billed", null, `<div class="seg">${segBtn("dashLine", "run", "Running total")}${segBtn("dashLine", "month", "Monthly")}</div>`)}
-          <div class="legend-row"><span><i style="background:var(--s1)"></i>Spent</span><span><i style="background:var(--s2)"></i>Billed to clients</span><span class="seg" style="margin-left:auto">${segBtn("dashSpan", "6", "6 months")}${segBtn("dashSpan", "12", "12 months")}</span></div>
-          <div class="fig" id="dline"><svg role="img" aria-label="Spent and billed by month"></svg><div class="tip"></div></div></section>
+        ${arap}
         <section class="card c4">${head("Spend by category", "cost")}${dn}</section>
+        ${scurveBox(u, projs)}
         <section class="card c8">${head("Stock status", "stock")}${stockCategoryTable()}</section>
         <section class="card dark c4"><div class="card-head"><h2>Stock overview</h2><a class="link" href="#stock" style="color:var(--accent-2)">Open</a></div>${stockDark}</section>
       </div>`;
@@ -6024,8 +6325,9 @@
   // ---------- SCHEDULE & MEETINGS (v22) ----------
   // One diary for everyone: events people plan (meetings, inspections, site visits, claim dates…), Cambodia's public holidays,
   // and the dated items of every other module (task due dates, IPC steps, VO dates, deliveries, tests, handover, leave…) that the person may see.
-  const EV_TYPES = ["Meeting", "Inspection", "Site visit", "Progress claim", "Deadline", "Training", "Other"];
-  const EV_CLS = { Meeting: "meet", Inspection: "insp", "Site visit": "site", "Progress claim": "claim", Deadline: "dead", Training: "train", Other: "other" };
+  // v62 (asked by Jack): the calendar holds only events people plan (and QA/QC inspections, public holidays); old types stay readable
+  const EV_TYPES = ["Meeting", "Site walk", "Inspection", "Client visit", "Testing & commissioning", "Handover", "Training", "Other"];
+  const EV_CLS = { Meeting: "meet", Inspection: "insp", "Site walk": "site", "Site visit": "site", "Client visit": "claim", "Testing & commissioning": "insp", Handover: "dead", "Progress claim": "claim", Deadline: "dead", Training: "train", Other: "other" };
   const DEPT_ORDER = ["EXEC", "PM", "SITE", "DESIGN", "ENG", "QS", "FIN", "ADMIN"];
   const p2_ = (n) => String(n).padStart(2, "0");
   const isoOf = (d) => d.getFullYear() + "-" + p2_(d.getMonth() + 1) + "-" + p2_(d.getDate()); // local (Phnom Penh) calendar date
@@ -6113,12 +6415,14 @@
     });
     return out;
   }
+  // v62 (asked by Jack): no tasks on the calendar; from other pages only QA/QC inspections, drawing due dates, leave days and site visits
+  const CAL_LINKED = (x) => (x.mod === "qaqc" && x.type === "Inspection") || (x.mod === "docs" && x.label === "Drawing due") || x.cls === "m-leave" || (x.mod === "svr" && x.type === "Site visit");
   function scheduleItems(u) {
     const ev = db.events.filter((e) => canSeeEvent(u, e)).map((e) => ({ kind: "event", ev: e, d: String(e.date || "").slice(0, 10), type: e.type, cls: "t-" + (EV_CLS[e.type] || "other"), label: e.type, title: e.title,
       pid: e.project_id || "", time: e.all_day ? "" : e.start_time || "", mine: e.organiser_id === u.id || e.created_by === u.id || evAttendees(e).includes(u.id), done: e.status !== "Planned", cancelled: e.status === "Cancelled", go: () => openEvent(e) }));
     // an event made from a record (link) already shows that record: the record's own date item on the same day is not repeated
     const linked = new Set(db.events.filter((e) => e.link_module && e.status !== "Cancelled" && canSeeEvent(u, e)).map((e) => e.link_module + ":" + e.link_id + ":" + String(e.date).slice(0, 10)));
-    return ev.concat(linkedItems(u).filter((x) => !linked.has((x.tbl || "") + ":" + (x.rid || "") + ":" + x.d)));
+    return ev.concat(linkedItems(u).filter((x) => CAL_LINKED(x) && !linked.has((x.tbl || "") + ":" + (x.rid || "") + ":" + x.d)));
   }
   function schedFilter(u, items) {
     const sc = state.tab.schedScope || "projects", ty = state.tab.schedType || "";
@@ -6149,7 +6453,7 @@
     return `<section class="card sch-today"><div class="card-head"><h2>Today</h2><span class="muted">${esc(wdShort(t))} · ${fmtDate(t)}</span></div>
       ${hol.length ? `<div class="sch-holbar">${svgI("schedule")}<span><b>${esc(hol.map(holName).join(" · "))}</b><small>Public holiday</small></span></div>` : ""}
       ${!hol.length && tomHol.length ? `<div class="sch-holbar soon">${svgI("schedule")}<span><b>${esc(tomHol.map(holName).join(" · "))}</b><small>Tomorrow is a public holiday</small></span></div>` : ""}
-      <div class="sch-cnts">${c("Meetings", typeCount(list, "Meeting"), "t-meet")}${c("Inspections", typeCount(list, "Inspection"), "t-insp")}${c("Site visits", typeCount(list, "Site visit"), "t-site")}${c("Deadlines", typeCount(list, "Deadline") + typeCount(list, "Progress claim"), "t-dead")}</div></section>`;
+      <div class="sch-cnts">${c("Meetings", typeCount(list, "Meeting"), "t-meet")}${c("Inspections", typeCount(list, "Inspection") + typeCount(list, "Testing & commissioning"), "t-insp")}${c("Site walks and visits", typeCount(list, "Site walk") + typeCount(list, "Site visit") + typeCount(list, "Client visit"), "t-site")}${c("Other", list.filter((x) => !x.cancelled).length - ["Meeting", "Inspection", "Testing & commissioning", "Site walk", "Site visit", "Client visit"].reduce((n, t) => n + typeCount(list, t), 0), "t-dead")}</div></section>`;
   }
   function monthView(u, items) {
     const t = today(), mon = state.tab.schedMonth || t.slice(0, 7), first = mon + "-01", sel = state.tab.schedDay || (t.slice(0, 7) === mon ? t : first);
@@ -6325,10 +6629,10 @@
     const sc = state.tab.schedScope || "projects";
     const seg = (k, label) => `<button type="button" class="${sc === k ? "on" : ""}" data-act="${act(() => { state.tab.schedScope = k; renderKeep(); })}">${esc(label)}</button>`;
     const ty = state.tab.schedType || "";
-    const typeSel = `<select data-change-tab="schedType" aria-label="Type"><option value="">All types</option>${EV_TYPES.map((t) => `<option value="${esc(t)}" ${ty === t ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="linked" ${ty === "linked" ? "selected" : ""}>From other modules</option></select>`;
+    const typeSel = `<select data-change-tab="schedType" aria-label="Type"><option value="">All types</option>${EV_TYPES.map((t) => `<option value="${esc(t)}" ${ty === t ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="linked" ${ty === "linked" ? "selected" : ""}>From other pages</option></select>`;
     const bar = T.cur === "holidays" ? "" : `<div class="toolbar sch-tools"><div class="seg">${seg("mine", "Mine")}${seg("projects", "My projects")}${seg("all", "Everyone")}</div>${projectFilter(u)}${typeSel}<span class="grow"></span>${canAddEvent(u) ? btn("New event", () => eventForm(u), "primary") : ""}</div>`;
     const body = T.cur === "holidays" ? holidaysView(u) : T.cur === "month" ? monthView(u, items) : agendaView(u, items);
-    return `<h1>Schedule</h1><p class="muted">Meetings, inspections, site visits, claims and deadlines from every module, with Cambodia's public holidays in red.</p>
+    return `<h1>Schedule</h1><p class="muted">Meetings, site walks, client visits, inspections, drawing due dates, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.</p>
       ${T.cur === "holidays" ? "" : schedTodayCard(u, items)}${T.html}${bar}${body}`;
   };
   // Small "Today's schedule" card for My work and the Dashboard

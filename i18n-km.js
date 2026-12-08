@@ -1230,3 +1230,42 @@ Object.assign(window.GID_KM, {
   "Plan for next week": "ផែនការសប្តាហ៍ក្រោយ", "Site photos": "រូបថតការដ្ឋាន", "Thank you": "សូមអរគុណ"
 });
 window.GID_KM_PATTERNS.unshift([/^(.+\.(pptx|pdf)) is ready\.$/, (m) => m[1] + " រួចរាល់។"], [/^Presentation · (.+)$/, (m) => "បទបង្ហាញ · " + m[1]]);
+// v62 designers available, calendar events only, receivable and payable, S-curve
+Object.assign(window.GID_KM, {
+  "Available (no open task)": "ទំនេរ (គ្មានការងារបើក)", "● Available": "● ទំនេរ", "Give a task": "ផ្តល់ការងារ", "You have no open task today.": "ថ្ងៃនេះអ្នកគ្មានការងារបើកទេ។",
+  "Tell the team so the Head of Design, a PM, QS or the MD can give you work.": "ប្រាប់ក្រុម ដើម្បីឱ្យប្រធានផ្នែករចនា PM, QS ឬ MD ផ្តល់ការងារឱ្យអ្នក។",
+  "I'm available": "ខ្ញុំទំនេរ", "Helping on…": "កំពុងជួយ…", "What are you helping on?": "តើអ្នកកំពុងជួយអ្វី?", "Helping on": "កំពុងជួយ",
+  "Example: Helping Sakvita with DEMO-103 details": "ឧទាហរណ៍៖ ជួយ Sakvita ធ្វើលម្អិត DEMO-103", "No open task.": "គ្មានការងារបើក។", "1 task": "ការងារ 1", "1 task overdue": "ការងារ 1 ហួសកំណត់",
+  "1 designer available now": "អ្នករចនា 1 នាក់ទំនេរឥឡូវ",
+  "Site walk": "ដើរពិនិត្យការដ្ឋាន", "Client visit": "ម្ចាស់គម្រោងមកទស្សនា", "Testing & commissioning": "តេស្ត និងដាក់ដំណើរការ", "QA/QC inspections": "ការត្រួតពិនិត្យ QA/QC",
+  "Site walks and visits": "ដើរពិនិត្យ និងទស្សនកិច្ច",
+  "Meetings, site walks, client visits, inspections, drawing due dates, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.": "កិច្ចប្រជុំ ដើរពិនិត្យការដ្ឋាន ម្ចាស់គម្រោងមកទស្សនា ការត្រួតពិនិត្យ ថ្ងៃកំណត់គំនូរ ការចុះការដ្ឋាន និងច្បាប់ឈប់សម្រាក ជាមួយថ្ងៃឈប់សម្រាករបស់កម្ពុជាជាពណ៌ក្រហម។ ការងារនៅក្នុង ការងារ និង ការងាររបស់ខ្ញុំ។", "From other pages": "ពីទំព័រផ្សេង",
+  "Receivable and payable": "ប្រាក់ត្រូវទទួល និងប្រាក់ត្រូវបង់", "By age": "តាមអាយុ", "Clients owe us": "ម្ចាស់គម្រោងជំពាក់យើង", "We owe": "យើងជំពាក់", "Net": "សុទ្ធ",
+  "none overdue": "គ្មានហួសកំណត់", "nothing due this week": "គ្មានត្រូវបង់សប្តាហ៍នេះ", "receivable − payable": "ត្រូវទទួល − ត្រូវបង់", "we owe more": "យើងជំពាក់ច្រើនជាង",
+  "Billed to clients": "បានចេញវិក្កយបត្រឱ្យម្ចាស់គម្រោង", "Bills received": "វិក្កយបត្របានទទួល", "Demo: sample sheet rows": "សាកល្បង៖ ជួរគំរូ", "Open payables sheet": "បើកតារាងប្រាក់ត្រូវបង់",
+  "Reading…": "កំពុងអាន…", "Make the payables Google Sheet": "បង្កើត Google Sheet ប្រាក់ត្រូវបង់", "Tap a bar to see the bills.": "ចុចលើរបារ ដើម្បីមើលវិក្កយបត្រ។",
+  "Not due yet": "មិនទាន់ដល់កំណត់", "1–30 days late": "យឺត 1–30 ថ្ងៃ", "31–60 days late": "យឺត 31–60 ថ្ងៃ", "61–90 days late": "យឺត 61–90 ថ្ងៃ", "Over 90 days late": "យឺតលើស 90 ថ្ងៃ",
+  "Not due": "មិនទាន់កំណត់", "Paid to / client": "បង់ទៅ / ម្ចាស់គម្រោង", "Bill no.": "លេខវិក្កយបត្រ", "Balance": "សមតុល្យ", "From": "ពី", "Client invoice": "វិក្កយបត្រម្ចាស់គម្រោង", "App bill": "វិក្កយបត្រក្នុងកម្មវិធី",
+  "Nothing here.": "គ្មានអ្វីនៅទីនេះ។", "Making the Google Sheet…": "កំពុងបង្កើត Google Sheet…", "Sheet made": "បានបង្កើតតារាង",
+  "S-curve · planned vs actual": "ខ្សែកោង S · ផែនការ និងជាក់ស្តែង", "S-curve: planned vs actual": "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង", "Planned to date": "ផែនការដល់ថ្ងៃនេះ", "Actual to date": "ជាក់ស្តែងដល់ថ្ងៃនេះ",
+  "Variance": "គម្លាត", "Planned finish": "បញ្ចប់តាមផែនការ", "on or ahead of plan": "តាមផែនការ ឬលឿនជាង", "behind plan": "យឺតជាងផែនការ", "Gap": "គម្លាត",
+  "Set the project's start and finish dates to see the S-curve.": "កំណត់ថ្ងៃចាប់ផ្តើម និងបញ្ចប់គម្រោង ដើម្បីមើលខ្សែកោង S។",
+  "Planned line from each work package's planned dates and weight.": "បន្ទាត់ផែនការពីថ្ងៃផែនការ និងទម្ងន់នៃផ្នែកការងារនីមួយៗ។",
+  "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan.": "ខ្សែកោង S ស្តង់ដារពីថ្ងៃគម្រោង។ កំណត់ថ្ងៃផែនការសម្រាប់ផ្នែកការងារនីមួយៗ (គម្រោង → ធ្វើបច្ចុប្បន្នភាពវឌ្ឍនភាព → ថ្ងៃផែនការ) ដើម្បីបានផែនការពិត។",
+  "Actual from the weekly client reports and today's progress.": "ជាក់ស្តែងពីរបាយការណ៍ប្រចាំសប្តាហ៍ និងវឌ្ឍនភាពថ្ងៃនេះ។"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\d+) tasks$/, (m) => "ការងារ " + m[1]], [/^(\d+) tasks overdue$/, (m) => "ការងារ " + m[1] + " ហួសកំណត់"], [/^(.+) · (\d+) due today$/, (m, tr) => tr(m[1]) + " · " + m[2] + " ត្រូវរួចថ្ងៃនេះ"],
+  [/^(\d+) designers available now$/, (m) => "អ្នករចនា " + m[1] + " នាក់ទំនេរឥឡូវ"], [/^(.+) (has|have) no open task$/, (m) => m[1] + " គ្មានការងារបើក"], [/^Give (.+) a task$/, (m) => "ផ្តល់ការងារឱ្យ " + m[1]],
+  [/^Helping on: (.+)$/, (m) => "កំពុងជួយ៖ " + m[1]], [/^The team sees: (.+)$/, (m, tr) => "ក្រុមឃើញ៖ " + tr(m[1])],
+  [/^(\$[\d,.]+) overdue$/, (m) => m[1] + " ហួសកំណត់"], [/^(\$[\d,.]+) due within 7 days$/, (m) => m[1] + " ត្រូវបង់ក្នុង 7 ថ្ងៃ"],
+  [/^(Clients owe us|We owe) · (.+)$/, (m, tr) => tr(m[1]) + " · " + tr(m[2])], [/^Sheet row (\d+)$/, (m) => "ជួរ " + m[1]], [/^Sheet made and shared with (\d+) Finance staff$/, (m) => "បានបង្កើត និងចែករំលែកជាមួយបុគ្គលិកហិរញ្ញវត្ថុ " + m[1] + " នាក់"],
+  [/^Payables sheet read (\d\d:\d\d)( · tap a bar to see the bills)?$/, (m) => "បានអានតារាងប្រាក់ត្រូវបង់ម៉ោង " + m[1] + (m[2] ? " · ចុចលើរបារ ដើម្បីមើលវិក្កយបត្រ" : "")],
+  [/^week (\d+) of (\d+)$/, (m) => "សប្តាហ៍ទី " + m[1] + " នៃ " + m[2]], [/^about (\d+) weeks? behind$/, (m) => "យឺតប្រហែល " + m[1] + " សប្តាហ៍"], [/^Week (\d+) · (.+)$/, (m) => "សប្តាហ៍ទី " + m[1] + " · " + m[2]],
+  [/^Today · W(\d+)$/, (m) => "ថ្ងៃនេះ · W" + m[1]]
+);
+// v62 big document files
+Object.assign(window.GID_KM, { "The limit is 500 MB.": "កំណត់ត្រឹម 500 MB។", "The upload stopped (no internet). Try again.": "ការផ្ទុកឡើងបានឈប់ (គ្មានអ៊ីនធឺណិត)។ សូមព្យាយាមម្តងទៀត។",
+  "The upload did not finish. Try again.": "ការផ្ទុកឡើងមិនទាន់ចប់។ សូមព្យាយាមម្តងទៀត។", "The file was not found. Choose it again.": "រកឯកសារមិនឃើញ។ សូមជ្រើសម្តងទៀត។" });
+window.GID_KM_PATTERNS.unshift([/^Uploading (.+) · (\d+)%(?: \(([\d.]+) of ([\d.]+) MB\))?$/, (m) => "កំពុងផ្ទុកឡើង " + m[1] + " · " + m[2] + "%" + (m[3] ? " (" + m[3] + " នៃ " + m[4] + " MB)" : "")],
+  [/^PDF, up to (\d+) MB$/, (m) => "PDF រហូតដល់ " + m[1] + " MB"], [/^This PDF is (\d+) MB\. The limit is 500 MB\.$/, (m) => "PDF នេះមាន " + m[1] + " MB។ កំណត់ត្រឹម 500 MB។"]);

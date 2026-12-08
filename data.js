@@ -78,6 +78,8 @@
     // v55 report medals: one row per medal won (id = md-<staff>-<tier>-<first day of the streak>, so a medal is never given twice for one streak);
     // seen_at = when the winner saw the pop-up
     // v58 weekly progress report for the client (one per project and week, Monday to Saturday)
+    // v62 designers say what they do when they have no open task ("I'm available" / "Helping on ..."), one row per person and day (id ws-<staff>-<date>)
+    work_status: { staff_id: "text", date: "date", status: "text", note: "text", updated_at: "timestamptz" },
     weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text", slides: "jsonb" },
@@ -625,7 +627,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [] };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], work_status: [] };
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });

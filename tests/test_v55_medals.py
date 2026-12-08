@@ -44,6 +44,7 @@ SEED = r"""(() => {
 async def ctx_for(b, phone=False):
     ctx = await new_context(b, phone=phone)
     await ctx.add_init_script("try { window.GID_MEDAL_START = localStorage.getItem('medal-start') || '2999-01-01'; } catch (e) {}")
+    await ctx.add_init_script("window.GID_DESIGN_MEDALS = !window.GID_NO_DESIGN_FLAG")  # design streaks are off since v61; this test still checks the switched-off code
     return ctx
 
 async def main():
@@ -130,24 +131,23 @@ async def main():
         await pg.screenshot(path="/tmp/v55-phone-streak.png")
         await ctx.close()
 
-        # 9. Role badge: GID logo after the name. Gold: MD, Hang Sokpanha, Taing Sivgech, Savath Sopharith; green: PMs and other QS; none for others
-        ctx = await new_context(b); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
-        await login(pg, "s02", "people"); await pg.wait_for_timeout(500)
-        tone = lambda sid: pg.evaluate(f"(() => {{ const n = [...document.querySelectorAll('.occard .ocn')].find(x => x.querySelector(\"img[src*='staff/{sid}.jpg']\")); const r = n && n.querySelector('b .rb'); return r ? (r.classList.contains('rb-gold') ? 'gold' : 'green') : ''; }})()")
-        for sid, want in (("s01", "gold"), ("s33", "gold"), ("s35", "gold"), ("s31", "gold"), ("s02", "green"), ("s03", "green"), ("s32", "green"), ("s23", ""), ("s39", "")):
-            got = await tone(sid)
-            check(got == want, f"role badge {sid}: {want or 'none'} ({got or 'none'})")
-        check(await pg.locator("#who .who-t b .rb.rb-green").count() == 1 and await pg.locator(".me-card b .rb.rb-green").count() == 1, "PM sees his own green badge at the top right and at the bottom of the menu")
-        await pg.locator(".occard img[src*='staff/s33.jpg']").first.click(); await pg.wait_for_timeout(1500)
-        check(await pg.locator("#badges .bdg-who .rbl .rb-gold").count() == 1 and "QUANTITY SURVEYOR" in await pg.locator("#badges .bdg-who .rbl").inner_text(), "gold role strip on the staff card")
+        # v61: by default the design team has no streak card and no medal
+        ctx = await new_context(b); await ctx.add_init_script("window.GID_NO_DESIGN_FLAG = true; try { window.GID_MEDAL_START = localStorage.getItem('medal-start') || '2999-01-01'; } catch (e) {}"); pg = await ctx.new_page()
+        await login(pg, "s01", "people"); await pg.evaluate(SEED); await login(pg, "s01", "people"); await pg.wait_for_timeout(600)
+        await pg.locator(".occard img[src*='staff/s23.jpg']").first.click(); await pg.wait_for_timeout(1400)
+        check(await pg.locator("#badges .bdg-hang").count() == 2 and await pg.locator("#badges [class*='mw-']").count() == 0, "designer: no streak card and no medal (v61)")
         await ctx.close()
 
-        # 10. Phone: the role badge sits on the corner of the photo at the top right (the name is hidden there)
+        # 9-10. Role badge switched off for everyone (v61, asked by Jack): no GID logo after names, on the staff card, org chart or top-right photo
+        ctx = await new_context(b); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)))
+        await login(pg, "s01", "people"); await pg.wait_for_timeout(500)
+        check(await pg.locator(".rb, .rbl, .rb-on").count() == 0, "no role badge on the org chart, menu or top right")
+        await pg.locator(".occard img[src*='staff/s33.jpg']").first.click(); await pg.wait_for_timeout(1500)
+        check(await pg.locator("#badges .rb, #badges .rbl").count() == 0, "no role badge on the staff card")
+        await ctx.close()
         ctx = await new_context(b, phone=True); pg = await ctx.new_page()
         await login(pg, "s33", "dashboard"); await pg.wait_for_timeout(600)
-        check(await pg.locator("#who .rb-on .rb-gold").is_visible(), "phone: gold badge on the photo at the top right")
-        await login(pg, "s23", "dashboard"); await pg.wait_for_timeout(600)
-        check(await pg.locator("#who .rb-on").count() == 0, "phone: no role badge for a designer")
+        check(await pg.locator("#who .rb-on, #who .rb").count() == 0, "phone: no role badge on the photo at the top right")
         await ctx.close()
 
         # 8. Regular tests never see medals (start day far away)

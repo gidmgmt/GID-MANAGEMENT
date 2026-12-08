@@ -266,6 +266,17 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 62 (includes 61)
+- **Role badge removed (asked by Jack):** the GID logo badge no longer shows for anyone (after names, on the staff ID card, on the phone photo at the top right, on the org chart).
+- **Report streak only for site staff (asked by Jack):** designers and architects have no streak card and no medal.
+- **Designers: open tasks and "Available" (asked by Jack, option C):** each designer card in Design reports shows open tasks (and overdue), or a blue **Available** label; a line "N designers available now" with **Give a task**. A designer with no task can tap **I'm available** or **Helping on…**.
+- **Calendar (asked by Jack):** no tasks. It keeps events (Meeting, Site walk, Inspection, Client visit, Testing & commissioning, Handover, Training, Other), QA/QC inspections, drawing due dates, leave days, site visits and public holidays. The dashboard "This week" box shows the same.
+- **Dashboard "Receivable and payable"** (replaces Spent vs billed): clients owe us, we owe, net; bars by age (tap a bar for the bills) and a monthly line. Payables come from the app's own bills and the **GID Payables** Google Sheet: Finance, the MD or the System Admin press **Make the payables Google Sheet** once (shared by email with Finance staff who have an email saved), then type rows in Google Sheets; Refresh reads it again.
+- **S-curve (planned vs actual):** new dashboard box per project; also on the weekly report PDF and as a slide in the presentation.
+- **Documents up to 500 MB:** with Google Drive on, a document PDF goes straight to Google Drive in pieces with a progress bar.
+- Fixed: empty chart axis showed numbers like $0.6000001.
+- Database: supabase/update-v62.sql (work_status). File helper gid-files updated (payables sheet, big uploads).
+
 ## Version 60
 - **Weekly report as a presentation (approved by Jack):** open a weekly report and tap **Presentation**. Tick the slides to include, change the order with the arrows, or add your own slide (a title and points). Choose English or ខ្មែរ, then make **PDF slides** (ready to show) or a **PowerPoint** file (still editable, with real charts). The cover is plain green with the GID logo. The slide choice and order are kept on the report for next time.
 - Database: supabase/update-v60.sql (weekly_reports.slides).

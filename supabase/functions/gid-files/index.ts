@@ -364,6 +364,113 @@ async function disconnect(me) {
   return json({ ok: true });
 }
 
+// ---------- v62 big files (documents up to 500 MB): the phone/computer sends the file straight to Google Drive ----------
+// This helper only opens a resumable upload session (with the app's address as Origin, so the browser may send to it)
+// and, at the end, checks the file and writes the audit line. The Google key never leaves the helper.
+const BIG_MAX = 500 * 1024 * 1024;
+async function uploadStart(req, me) {
+  const j = await req.json().catch(() => ({})), size = Number(j.size || 0);
+  if (!(size > 0)) return fail("The file is empty.");
+  if (size > BIG_MAX) return fail("This file is too big (more than 500 MB).", 413);
+  if ((await storeMode()) !== "gdrive") return fail("Big files need Google Drive switched on in Settings → Files.", 409);
+  const name = cleanSeg(j.name || "file"), type = String(j.type || "application/pdf").slice(0, 100);
+  const parent = await gFolder([ROOT].concat(cleanPath(j.folder)));
+  const r = await gfetch(G_UP + "/files?uploadType=resumable&fields=id,name,size", { method: "POST",
+    headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": type, "x-upload-content-length": String(size), origin: APP_ORIGIN },
+    body: JSON.stringify({ name, parents: [parent] }) });
+  const url = r.headers.get("location");
+  if (!r.ok || !url) { const e = await r.json().catch(() => ({})); return fail("Google Drive upload could not start: " + ((e.error && e.error.message) || r.status), 502); }
+  return json({ ok: true, url });
+}
+async function uploadDone(req, me) {
+  const j = await req.json().catch(() => ({})), id = String(j.id || "");
+  if (!okId(id)) return fail("Unknown file.");
+  const r = await gfetch(G_API + "/files/" + encodeURIComponent(id) + "?fields=id,name,size,trashed");
+  const f = await r.json().catch(() => ({}));
+  if (!r.ok || !f.id || f.trashed) return fail("The file is not in Google Drive.", 404);
+  await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "File stored on Google Drive", tbl: "files", record_id: f.id,
+    summary: cleanPath(j.folder).concat([f.name]).join("/") + " · " + (Number(f.size || 0) / 1048576).toFixed(1) + " MB" });
+  return json({ ok: true, id: f.id, ref: "gd:" + f.id, name: f.name, size: Number(f.size || 0) });
+}
+
+// ---------- v62 payables Google Sheet (asked by Jack): Finance types bills in a Google Sheet; the dashboard reads it ----------
+// The sheet is made by this helper (drive.file can only read files the app made) and shared with the Finance team by email.
+const SHEET_MIME = "application/vnd.google-apps.spreadsheet";
+const AP_HEAD = ["Paid to", "Project code", "Bill no.", "Bill date", "Due date", "Amount (USD)", "Paid (USD)", "Note"];
+async function staffRow(id) { const { data } = await db.from("staff").select("id, name, groups, tags, email, left_on").eq("id", id).maybeSingle(); return data || {}; }
+const listOf = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
+const isFinanceMgr = (s) => listOf(s.groups).includes("FIN") || ["MD", "SYSADMIN"].some((t) => listOf(s.tags).includes(t));
+const seesMoney = (s) => isFinanceMgr(s) || ["EXEC", "PM", "QS", "FIN", "ADMIN"].some((g) => listOf(s.groups).includes(g)) || listOf(s.tags).includes("BACKUPADMIN");
+function parseCsv(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"') q = true; else if (c === ",") { row.push(cell); cell = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+const num = (v) => { const n = Number(String(v || "").replace(/[$,\s]/g, "").replace(/^\((.*)\)$/, "-$1")); return isFinite(n) ? n : 0; };
+function isoDay(v) {
+  const t = String(v || "").trim(); if (!t) return "";
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t); if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
+  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(t); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return y + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0"); } // day/month/year (Cambodia)
+  const d = new Date(t); return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+let AP_CACHE = { at: 0, id: "", rows: [] as any[] };
+async function apSheet() { try { return JSON.parse((await getSetting("payables_sheet")) || "{}"); } catch (_e) { return {}; } }
+async function payablesCreate(me) {
+  const s = await staffRow(me.staff);
+  if (!isFinanceMgr(s)) return fail("Only Finance, the MD or the System Admin can make the payables sheet.", 403);
+  if (!(await getSetting("gdrive_refresh"))) return fail("Google Drive is not connected yet. Ask the System Admin to connect it in Settings → Files.", 409);
+  const have = await apSheet();
+  if (have.id) return json({ ok: true, id: have.id, url: have.url, existed: true });
+  const parent = await gFolder([ROOT, "Finance"]), bd = "gidap" + crypto.randomUUID().replace(/-/g, "");
+  const csv = AP_HEAD.join(",") + "\r\n";
+  const body = `--${bd}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: "GID Payables", mimeType: SHEET_MIME, parents: [parent] })}\r\n--${bd}\r\ncontent-type: text/csv\r\n\r\n${csv}\r\n--${bd}--`;
+  const r = await gfetch(G_UP + "/files?uploadType=multipart&fields=id,webViewLink", { method: "POST", headers: { "content-type": "multipart/related; boundary=" + bd }, body });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) return fail("Could not make the Google Sheet: " + ((j.error && j.error.message) || r.status), 502);
+  const val = { id: j.id, url: j.webViewLink || "https://docs.google.com/spreadsheets/d/" + j.id + "/edit", by: me.staff, at: new Date().toISOString() };
+  await setSetting("payables_sheet", JSON.stringify(val));
+  const shared = await payablesShareAll(j.id);
+  await db.from("audit_log").insert({ at: val.at, actor_id: me.staff, action: "Payables sheet made", tbl: "app_settings", record_id: "payables_sheet", summary: "Google Sheet GID Payables made and shared with " + shared + " Finance staff" });
+  return json({ ok: true, id: j.id, url: val.url, shared });
+}
+async function payablesShareAll(id) {
+  const { data } = await db.from("staff").select("email, groups, tags, left_on").is("left_on", null);
+  const emails = [...new Set((data || []).filter((s) => isFinanceMgr(s) && /@/.test(String(s.email || ""))).map((s) => String(s.email).trim().toLowerCase()))];
+  let n = 0;
+  for (const email of emails) {
+    const r = await gfetch(G_API + "/files/" + encodeURIComponent(id) + "/permissions?sendNotificationEmail=true", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role: "writer", type: "user", emailAddress: email }) });
+    if (r.ok) n++;
+  }
+  return n;
+}
+async function payablesShare(me) {
+  const s = await staffRow(me.staff); if (!isFinanceMgr(s)) return fail("Only Finance, the MD or the System Admin can share the payables sheet.", 403);
+  const have = await apSheet(); if (!have.id) return fail("There is no payables sheet yet.", 404);
+  return json({ ok: true, shared: await payablesShareAll(have.id) });
+}
+async function payablesRows(req, me) {
+  const s = await staffRow(me.staff); if (!seesMoney(s)) return fail("You can't see payables.", 403);
+  const have = await apSheet(), mgr = isFinanceMgr(s);
+  if (!have.id) return json({ ok: true, sheet: null, rows: [], canMake: mgr });
+  const body = await req.json().catch(() => ({}));
+  if (!body.fresh && AP_CACHE.id === have.id && Date.now() - AP_CACHE.at < 60000) return json({ ok: true, sheet: { url: have.url }, rows: AP_CACHE.rows, readAt: new Date(AP_CACHE.at).toISOString(), canMake: mgr });
+  const r = await gfetch(G_API + "/files/" + encodeURIComponent(have.id) + "/export?mimeType=text%2Fcsv");
+  if (!r.ok) { const e = await r.json().catch(() => ({})); return fail("Could not read the payables sheet: " + ((e.error && e.error.message) || r.status), 502); }
+  const all = parseCsv(await r.text()), head = (all[0] || []).map((h) => String(h).toLowerCase());
+  const col = (re) => head.findIndex((h) => re.test(h));
+  const C = { party: col(/paid to|supplier|payee|name/), project: col(/project/), no: col(/bill|invoice|no\.?$/), date: col(/bill date|invoice date|^date/), due: col(/due/), amount: col(/amount|total/), paid: col(/^paid( \(|$)|paid \(usd|amount paid/), note: col(/note|remark/) };
+  const g = (row, k) => C[k] >= 0 ? String(row[C[k]] || "").trim() : "";
+  const rows = all.slice(1).map((row, i) => ({ line: i + 2, party: g(row, "party"), project: g(row, "project"), no: g(row, "no"), date: isoDay(g(row, "date")), due: isoDay(g(row, "due")), amount: num(g(row, "amount")), paid: num(g(row, "paid")), note: g(row, "note").slice(0, 200) }))
+    .filter((x) => x.party || x.amount).slice(0, 2000);
+  AP_CACHE = { at: Date.now(), id: have.id, rows };
+  return json({ ok: true, sheet: { url: have.url }, rows, readAt: new Date().toISOString(), canMake: mgr });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const url = new URL(req.url), route = url.pathname.replace(/^.*\/gid-files/, "") || "/";
@@ -382,6 +489,11 @@ Deno.serve(async (req) => {
     if (route === "/upload") return await upload(req, me);
     if (route === "/sign") return await signLinks(req);
     if (route === "/report-telegram") return await reportTelegram(req, me);
+    if (route === "/upload-start") return await uploadStart(req, me);
+    if (route === "/upload-done") return await uploadDone(req, me);
+    if (route === "/payables/rows") return await payablesRows(req, me);
+    if (route === "/payables/create") return await payablesCreate(me);
+    if (route === "/payables/share") return await payablesShare(me);
     return fail("Not found.", 404);
   } catch (e) {
     return fail(String((e && e.message) || e).slice(0, 300), 500);

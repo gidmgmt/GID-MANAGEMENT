@@ -8,6 +8,7 @@
 drop table if exists public.announcements cascade;
 drop table if exists public.medal_awards cascade;
 drop table if exists public.weekly_reports cascade;
+drop table if exists public.work_status cascade;
 drop table if exists public.holidays cascade;
 drop table if exists public.events cascade;
 drop table if exists public.notifications cascade;
@@ -604,6 +605,16 @@ create table public.holidays (
   year int
 );
 
+create table public.work_status (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  staff_id text,
+  date date,
+  status text,
+  note text,
+  updated_at timestamptz
+);
+
 create table public.weekly_reports (
   id text primary key default gen_random_uuid()::text,
   created_at timestamptz not null default now(),
@@ -734,6 +745,8 @@ alter table public.events enable row level security;
 create policy "demo open access" on public.events for all to anon, authenticated using (true) with check (true);
 alter table public.holidays enable row level security;
 create policy "demo open access" on public.holidays for all to anon, authenticated using (true) with check (true);
+alter table public.work_status enable row level security;
+create policy "demo open access" on public.work_status for all to anon, authenticated using (true) with check (true);
 alter table public.weekly_reports enable row level security;
 create policy "demo open access" on public.weekly_reports for all to anon, authenticated using (true) with check (true);
 alter table public.medal_awards enable row level security;
