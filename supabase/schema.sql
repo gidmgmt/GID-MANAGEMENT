@@ -624,7 +624,10 @@ create table public.weekly_reports (
   prepared_at timestamptz,
   md_reviewed_by text,
   md_reviewed_at timestamptz,
-  sent_at timestamptz
+  sent_at timestamptz,
+  removed_at timestamptz,
+  removed_by text,
+  removed_reason text
 );
 
 create table public.medal_awards (

@@ -1041,8 +1041,12 @@
     if (!ok.length || ok.length < list.length || !tw) return null;
     return Math.round(ok.reduce((a, x) => a + (Number(x.weight) || 0) * plannedOf(x, iso), 0) / tw);
   }
+  // v59 (asked by Jack): a weekly report can be removed (kept in the database as Removed, hidden everywhere)
+  const liveWeekly = () => db.weekly_reports.filter((w) => !w.removed_at);
+  const canRemoveWeekly = (u, w, p) => !!(u && w && !w.removed_at && (boss(u) || (canWeekly(u, p) && w.status !== "Sent to client")));
   const canWeekly = (u, p) => !!(u && p && (canUpdateProgress(u, p) || boss(u)));
-  const wLines = (t) => String(t || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim()).filter(Boolean);
+  const wLines = (t) => String(t || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^\s*(?:[-•*]|\d+[.)]|(?:I|II|III|IV|V|VI)[.)])\s*/, "").trim()).filter(Boolean)
+    .filter((l) => !/^(work descriptions?|tomorrow'?s plan|site issues|today'?s plan|safety( briefing)?|n\/a)$/i.test(l)); // the daily report's own headings are not items
   const wUniq = (arr) => { const seen = new Set(); return arr.filter((x) => { const k = x.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
   // everything the sheet needs for one project and week, worked out from the records (nothing is saved here)
   function weeklyFacts(p, ws) {
@@ -1051,7 +1055,7 @@
     const byDay = days.map((d) => { const rs = reps.filter((r) => r.report_date === d), eod = rs.find((r) => (r.session || "End of day") === "End of day"), mo = rs.find((r) => r.session === "Morning");
       return { date: d, workers: Math.max(0, ...rs.filter((r) => r.session !== "Overtime").map((r) => Number(r.manpower) || 0)), weather: (eod || mo || {}).weather || "", reported: rs.length > 0 }; });
     const eods = reps.filter((r) => (r.session || "End of day") === "End of day").sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)));
-    const prev = db.weekly_reports.filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    const prev = liveWeekly().filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
     const scopes = scopesOf(p);
     const sat = db.safety.filter((s) => s.project_id === p.id && s.rec_date >= ws && s.rec_date <= we);
     const insp = db.inspections.filter((i) => i.project_id === p.id && i.insp_date >= ws && i.insp_date <= we);
@@ -1130,7 +1134,9 @@
         return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><b>${x.progress}%</b></td><td>${x.planned == null ? "—" : x.planned + "%"}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}`);
     blocks.push(h(3, L.s3) + `<div class="wr-two"><table class="wr-t"><thead><tr><th>${L.dayH}</th><th>${L.workers}</th><th>${L.weather}</th></tr></thead><tbody>${F.days.map((d) => `<tr><td>${esc(lang === "km" ? wDate(d.date, lang) : wDate(d.date, lang).replace(/ \d{4}$/, ""))}</td><td>${d.workers || "—"}</td><td>${esc(km ? kmText(d.weather) : d.weather) || "—"}</td></tr>`).join("")}</tbody></table>
       <div class="wr-kp two">${kp(L.avg, F.avg + " " + L.perDay)}${kp(L.manDays, F.manDays)}${kp(L.ot, L.evenings(F.overtime))}</div></div>`);
-    const ul = (t) => { const l = wLines(t); return l.length ? `<ul class="wr-ul">${l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="wr-p">${L.none}</p>`; };
+    // a long list goes on in a second column on the right instead of running onto the next page
+    const ul = (t) => { const l = wLines(t); if (!l.length) return `<p class="wr-p">${L.none}</p>`; const li = (arr) => `<ul class="wr-ul">${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+      if (l.length <= 6) return li(l); const half = Math.ceil(l.length / 2); return `<div class="wr-cols">${li(l.slice(0, half))}${li(l.slice(half))}</div>`; };
     blocks.push(h(4, L.s4) + ul(w.works));
     blocks.push(h(5, L.s5) + ul(w.lookahead));
     const sf = w.safety || {};
@@ -1143,8 +1149,8 @@
   }
   const WR_CSS = `<style>.wr-info{display:grid;grid-template-columns:1fr 1fr;border:1px solid #d6e0d8;border-radius:6px;overflow:hidden;margin-bottom:4px}.wr-info>div{display:flex;border-bottom:1px solid #e3eae4}.wr-info>div:nth-child(odd){border-right:1px solid #e3eae4}
     .wr-info dt{width:30%;flex:none;background:#f2f6f2;color:#4d5f53;font-weight:700;padding:5px 8px;font-size:9px;text-transform:uppercase}.wr-info dd{margin:0;padding:5px 8px;font-weight:600;font-size:10px}
-    .wr-h{font-size:11.5px;color:#1f5133;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;gap:7px}.wr-h i{font-style:normal;min-width:18px;height:18px;border-radius:5px;background:#1f6b3a;color:#fff;display:inline-grid;place-items:center;font-size:10px}
-    .wr-p{margin:0 0 4px;font-size:10px;line-height:1.5}.wr-ul{margin:0;padding-left:16px;font-size:10px;line-height:1.5}
+    .wr-h{font-size:11.5px;line-height:20px;color:#1f5133;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em}.wr-h i{font-style:normal;display:inline-block;vertical-align:top;width:20px;height:20px;line-height:20px;text-align:center;border-radius:5px;background:#1f6b3a;color:#fff;font-size:10.5px;margin-right:8px;letter-spacing:0}
+    .wr-p{margin:0 0 4px;font-size:10px;line-height:1.5}.wr-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.wr-cols .wr-ul{margin:0}.wr-ul{margin:0;padding-left:16px;font-size:10px;line-height:1.5}
     .wr-kp{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.wr-kp.two{grid-template-columns:1fr 1fr}.wr-kp>div{border:1px solid #d6e0d8;border-radius:6px;padding:6px 9px}.wr-kp small{display:block;font-size:8px;color:#5d6e63;font-weight:700;text-transform:uppercase}.wr-kp b{font-size:16px;color:#1f5133}.wr-kp b.wr-warn{color:#9a6a00}
     .wr-bar{position:relative;height:13px;border-radius:3px;background:#e8eee9;margin:9px 0 3px;overflow:hidden}.wr-bar i{position:absolute;left:0;top:0;bottom:0}.wr-bar .pl{background:#cfe0d3}.wr-bar .ac{background:#1f6b3a}
     .wr-leg{display:flex;justify-content:space-between;font-size:8.5px;color:#5d6e63;margin-bottom:6px}
@@ -1250,19 +1256,27 @@
     const st = `<p class="quick">${badge(w.status || "Draft")}${md ? (w.md_reviewed_by ? `<span class="tag ok">Reviewed by you ${esc(fmtDate(String(w.md_reviewed_at || "").slice(0, 10)))}</span>` : '<span class="tag warn">Waiting for your review</span>') : ""}</p>`;
     const acts = (edit ? btn("Edit", () => { closeModal(); weeklyEditor(u, p, w); }) : "") + btn("PDF English", () => weeklyPdf(w, "en")) + btn("PDF ខ្មែរ", () => weeklyPdf(w, "km"))
       + (md && !w.md_reviewed_by ? btn("Mark reviewed", async () => { await patch("weekly_reports", w.id, { md_reviewed_by: u.id, md_reviewed_at: nowIso() }, no + " reviewed by the MD"); closeModal(); render(); toast("Marked reviewed: the sheet now shows Approved by"); }, "primary") : "")
+      + (canRemoveWeekly(u, w, p) ? btn("Remove", () => removeWeekly(w)) : "")
       + (edit && w.status !== "Sent to client" ? btn("Mark sent to client", async () => { await patch("weekly_reports", w.id, { status: "Sent to client", sent_at: nowIso() }, no + " sent to the client"); closeModal(); render(); toast("Marked as sent to the client"); }) : "");
     openModal(no + " · " + (p.code || ""), st + sheet + `<div class="form-actions">${acts}</div>`, (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); });
   }
+  function removeWeekly(w) {
+    const no = weeklyNo(w);
+    formModal("Remove " + no + "?", [{ name: "reason", label: "Reason", type: "textarea", required: true, placeholder: "Example: made by mistake, wrong week" }], async (v) => {
+      await patch("weekly_reports", w.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(v.reason || "").trim() }, no + " removed: " + String(v.reason || "").trim());
+      closeAllModals(); render(); toast("Weekly report removed. You can make a new one for that week.");
+    }, "Remove", { extraHtml: '<p class="muted small">The report disappears from the list. A new report can then be made for the same week.</p>' });
+  }
   function weeklyTab(u) {
-    const projs = myProjects(u).filter((p) => p.status !== "Completed" || db.weekly_reports.some((w) => w.project_id === p.id));
+    const projs = myProjects(u).filter((p) => p.status !== "Completed" || liveWeekly().some((w) => w.project_id === p.id));
     const lastWs = weekMon(isoAdd(today(), -7)), md = boss(u);
-    const due = projs.filter((p) => canWeekly(u, p) && !db.weekly_reports.some((w) => w.project_id === p.id && w.week_start === lastWs) && db.daily_reports.some((d) => d.project_id === p.id && d.report_date >= lastWs && d.report_date <= isoAdd(lastWs, 5)));
-    const rows = db.weekly_reports.filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
+    const due = projs.filter((p) => canWeekly(u, p) && !liveWeekly().some((w) => w.project_id === p.id && w.week_start === lastWs) && db.daily_reports.some((d) => d.project_id === p.id && d.report_date >= lastWs && d.report_date <= isoAdd(lastWs, 5)));
+    const rows = liveWeekly().filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
     const newBtn = projs.some((p) => canWeekly(u, p)) ? btn("New weekly report", () => {
       const list = projs.filter((p) => canWeekly(u, p)); if (list.length === 1) return weeklyEditor(u, list[0]);
       formModal("New weekly report", [{ name: "project_id", label: "Project", type: "select", options: list.map((p) => [p.id, p.code + " " + p.name]), required: true },
         { name: "week", label: "Week (any day of it)", type: "date", value: lastWs, required: true }], async (v) => {
-          const p = byId("projects", v.project_id), ws = weekMon(v.week), ex = db.weekly_reports.find((w) => w.project_id === p.id && w.week_start === ws);
+          const p = byId("projects", v.project_id), ws = weekMon(v.week), ex = liveWeekly().find((w) => w.project_id === p.id && w.week_start === ws);
           closeModal(); if (ex) openWeekly(ex); else weeklyEditor(u, p, null, ws);
         }, "Start");
     }, "primary") : "";

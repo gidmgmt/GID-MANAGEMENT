@@ -99,12 +99,21 @@ async def main():
         await pg.locator("table.list tbody tr").first.click(); await pg.wait_for_timeout(800)
         sheet = await pg.locator("#modal .wk-sheet").inner_text()
         check("Phan Vibol" in sheet and "APPROVED BY" in sheet.upper(), "after the review the sheet shows Approved by the MD")
+        # v59: remove (kept as Removed, hidden), then a new draft can be made for the same week
+        await login(pg, "s03", "daily"); await pg.locator(".main .tabs .tab", has_text="Weekly (client)").click(); await pg.wait_for_timeout(400)
+        await pg.locator("table.list tbody tr").first.click(); await pg.wait_for_timeout(700)
+        await pg.locator("#modal .btn", has_text="Remove").first.click(); await pg.wait_for_timeout(400)
+        await pg.fill('#modal textarea[name="reason"]', "Made by mistake"); await pg.locator("#modal .btn.primary", has_text="Remove").click(); await pg.wait_for_timeout(1000)
+        w = await pg.evaluate(f"{DB}.weekly_reports[0]")
+        check(bool(w.get("removed_at")) and w.get("removed_reason") == "Made by mistake", "Remove keeps the report as removed with the reason")
+        await login(pg, "s03", "daily"); await pg.locator(".main .tabs .tab", has_text="Weekly (client)").click(); await pg.wait_for_timeout(500)
+        check(await pg.locator("table.list tbody tr", has_text="WPR-").count() == 0 and await pg.locator(".wk-due .btn", has_text="DEMO-101").count() == 1, "removed report hidden; a new draft for that week is offered again")
+
         # phone: editor fits
         await pg.set_viewport_size({"width": 390, "height": 844})
         await login(pg, "s03", "daily"); await pg.wait_for_timeout(300)
         await pg.locator(".main .tabs .tab", has_text="Weekly (client)").click(); await pg.wait_for_timeout(400)
-        await pg.locator("table.list tbody tr, .list .row").first.click(); await pg.wait_for_timeout(800)
-        await pg.locator("#modal .btn", has_text="Edit").first.click(); await pg.wait_for_timeout(800)
+        await pg.locator(".wk-due .btn", has_text="DEMO-101").first.click(); await pg.wait_for_timeout(900)
         wide = await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
         check(not wide, "phone: the editor fits the screen")
         await pg.screenshot(path="/tmp/v58-phone-editor.png", full_page=False)

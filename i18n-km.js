@@ -1217,3 +1217,6 @@ window.GID_KM_PATTERNS.unshift(
   [/^Reviewed by you (.+)$/, (m) => "អ្នកបានពិនិត្យ " + m[1]],
   [/^Check the dates of (.+): the finish must be after the start\.$/, (m) => "សូមពិនិត្យកាលបរិច្ឆេទរបស់ " + m[1] + "៖ ថ្ងៃបញ្ចប់ត្រូវនៅក្រោយថ្ងៃចាប់ផ្តើម។"]
 );
+// v59 remove a weekly report
+Object.assign(window.GID_KM, { "Example: made by mistake, wrong week": "ឧទាហរណ៍៖ បង្កើតខុស សប្តាហ៍ខុស", "The report disappears from the list. A new report can then be made for the same week.": "របាយការណ៍នឹងបាត់ពីបញ្ជី។ បន្ទាប់មកអាចបង្កើតរបាយការណ៍ថ្មីសម្រាប់សប្តាហ៍ដដែល។", "Weekly report removed. You can make a new one for that week.": "បានដករបាយការណ៍ប្រចាំសប្តាហ៍ចេញ។ អ្នកអាចបង្កើតថ្មីសម្រាប់សប្តាហ៍នោះ។" });
+window.GID_KM_PATTERNS.unshift([/^Remove (WPR-[\w-]+)\?$/, (m) => "ដក " + m[1] + " ចេញ?"]);
