@@ -1254,7 +1254,7 @@
     const sheet = `<div class="wk-sheet rp-host-inline">${WR_CSS}${weeklyBlocks(w, "en").map((b) => `<div class="rp-blk">${b}</div>`).join("")}
       <h2 class="wr-h">Progress photographs</h2><div class="wk-ph">${weeklyFacts(p, w.week_start).photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("")}</div></div>`;
     const st = `<p class="quick">${badge(w.status || "Draft")}${md ? (w.md_reviewed_by ? `<span class="tag ok">Reviewed by you ${esc(fmtDate(String(w.md_reviewed_at || "").slice(0, 10)))}</span>` : '<span class="tag warn">Waiting for your review</span>') : ""}</p>`;
-    const acts = (edit ? btn("Edit", () => { closeModal(); weeklyEditor(u, p, w); }) : "") + btn("PDF English", () => weeklyPdf(w, "en")) + btn("PDF ខ្មែរ", () => weeklyPdf(w, "km"))
+    const acts = (edit ? btn("Edit", () => { closeModal(); weeklyEditor(u, p, w); }) : "") + btn("PDF English", () => weeklyPdf(w, "en")) + btn("PDF ខ្មែរ", () => weeklyPdf(w, "km")) + btn("Presentation", () => openPresentation(w))
       + (md && !w.md_reviewed_by ? btn("Mark reviewed", async () => { await patch("weekly_reports", w.id, { md_reviewed_by: u.id, md_reviewed_at: nowIso() }, no + " reviewed by the MD"); closeModal(); render(); toast("Marked reviewed: the sheet now shows Approved by"); }, "primary") : "")
       + (canRemoveWeekly(u, w, p) ? btn("Remove", () => removeWeekly(w)) : "")
       + (edit && w.status !== "Sent to client" ? btn("Mark sent to client", async () => { await patch("weekly_reports", w.id, { status: "Sent to client", sent_at: nowIso() }, no + " sent to the client"); closeModal(); render(); toast("Marked as sent to the client"); }) : "");
@@ -1286,6 +1286,285 @@
       ${table([{ label: "Week", get: (w) => `<b>W${esc(w.week_no)}</b><br><small>${esc(fmtDate(w.week_start))}</small>` }, { label: "Project", get: (w) => esc(repLabel(w)) }, { label: "Report", get: (w) => `<small>${esc(weeklyNo(w))}</small>` },
         { label: "Progress", get: (w) => `${esc(w.actual)}%${w.planned != null && w.planned !== "" ? ` <small class="muted">plan ${esc(w.planned)}%</small>` : ""}` }, { label: "Prepared by", get: (w) => esc(staffName(w.prepared_by)) },
         { label: "Status", get: (w) => badge(w.status || "Draft") }].concat(md ? [{ label: "MD review", get: (w) => w.md_reviewed_by ? '<span class="tag ok">Reviewed</span>' : '<span class="tag warn">Not yet</span>' }] : []), rows, openWeekly)}`;
+  }
+
+  // ================= v60 weekly report as a presentation (approved by Jack) =================
+  // The same weekly report as 16:9 slides: PDF slides (ready to show) and a PowerPoint file the PM can still edit.
+  // The PM chooses which slides go in, their order, and can add own slides (title + points); kept on the report (slides).
+  const PPTX_LIB = "https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+  const SLIDE_KEYS = ["cover", "glance", "packages", "summary", "manpower", "safety", "issues", "lookahead", "photos", "thanks"];
+  const SL = {
+    en: { cover: "Cover", glance: "Week summary", packages: "Progress by work package", summary: "Summary and works completed", manpower: "Workers per day", safety: "Health, safety and quality",
+      issues: "Issues and actions", lookahead: "Plan for next week", photos: "Site photos", thanks: "Thank you",
+      kGlance: "PROJECT AT A GLANCE", tGlance: (n) => "Week " + n + " summary", kPk: "PROGRESS OVERVIEW", kSum: "THIS WEEK", kMan: "MANPOWER AND WEATHER", kSafe: "HEALTH, SAFETY AND QUALITY", tSafe: "Safe and to standard",
+      kIss: "ISSUES AND ACTIONS", tIss: "What we need", kLook: "LOOK-AHEAD", kPh: "PROGRESS PHOTOGRAPHS", tPh: "Site photos this week", kCustom: "WEEKLY PROGRESS REPORT",
+      weekly: "WEEKLY PROGRESS REPORT", actualRing: "actual progress", workersDay: "per day", peak: (n) => "peak " + n, needsClient: (n) => n + " need the client", ltis: "lost-time incidents",
+      days: (a, b) => "Day " + a + " of " + b, variance: (v) => v + " variance", barHelp: "ACTUAL (bar) vs PLANNED (line)", actPlan: "ACTUAL / PLAN", decision: "Client decision needed:",
+      thanksSub: (n) => "Questions and decisions: " + n, prepared: (n, no) => "Prepared by " + n + " · Report No. " + no, avg: "Average", perDay: "workers per day", manDays: "Total man-days",
+      thisWeekL: "this week", ot: "Overtime", evenings: (n) => n + (n === 1 ? " evening" : " evenings"), held: "held this week", passed: "passed", raised: "Defects raised", closed: "Defects closed" },
+    km: { cover: "ទំព័រមុខ", glance: "សង្ខេបសប្តាហ៍", packages: "វឌ្ឍនភាពតាមផ្នែកការងារ", summary: "សង្ខេប និងការងារបានបញ្ចប់", manpower: "កម្មករប្រចាំថ្ងៃ", safety: "សុខភាព សុវត្ថិភាព និងគុណភាព",
+      issues: "បញ្ហា និងសកម្មភាព", lookahead: "ផែនការសប្តាហ៍ក្រោយ", photos: "រូបថតការដ្ឋាន", thanks: "សូមអរគុណ",
+      kGlance: "ទិដ្ឋភាពគម្រោង", tGlance: (n) => "សង្ខេបសប្តាហ៍ទី " + n, kPk: "ទិដ្ឋភាពវឌ្ឍនភាព", kSum: "សប្តាហ៍នេះ", kMan: "កម្លាំងពលកម្ម និងអាកាសធាតុ", kSafe: "សុខភាព សុវត្ថិភាព និងគុណភាព", tSafe: "សុវត្ថិភាព និងស្តង់ដារ",
+      kIss: "បញ្ហា និងសកម្មភាព", tIss: "អ្វីដែលយើងត្រូវការ", kLook: "ផែនការ", kPh: "រូបថតវឌ្ឍនភាព", tPh: "រូបថតការដ្ឋានសប្តាហ៍នេះ", kCustom: "របាយការណ៍វឌ្ឍនភាពប្រចាំសប្តាហ៍",
+      weekly: "របាយការណ៍វឌ្ឍនភាពប្រចាំសប្តាហ៍", actualRing: "វឌ្ឍនភាពជាក់ស្តែង", workersDay: "ក្នុងមួយថ្ងៃ", peak: (n) => "ច្រើនបំផុត " + n, needsClient: (n) => n + " ត្រូវការម្ចាស់គម្រោង", ltis: "គ្រោះថ្នាក់បាត់បង់ពេលការងារ",
+      days: (a, b) => "ថ្ងៃទី " + a + " នៃ " + b, variance: (v) => "គម្លាត " + v, barHelp: "ជាក់ស្តែង (របារ) និង ផែនការ (បន្ទាត់)", actPlan: "ជាក់ស្តែង / ផែនការ", decision: "ម្ចាស់គម្រោងត្រូវសម្រេច៖",
+      thanksSub: (n) => "សំណួរ និងការសម្រេចចិត្ត៖ " + n, prepared: (n, no) => "រៀបចំដោយ " + n + " · លេខ " + no, avg: "ជាមធ្យម", perDay: "កម្មករក្នុងមួយថ្ងៃ", manDays: "ថ្ងៃពលកម្មសរុប",
+      thisWeekL: "សប្តាហ៍នេះ", ot: "ថែមម៉ោង", evenings: (n) => n + " ល្ងាច", held: "ធ្វើសប្តាហ៍នេះ", passed: "ឆ្លងកាត់", raised: "កំហុសបានរកឃើញ", closed: "កំហុសបានបិទ" },
+  };
+  const slidesOf = (w) => { const saved = Array.isArray(w.slides) ? w.slides.filter((x) => x && (SLIDE_KEYS.includes(x.k) || x.k === "custom")) : [];
+    const out = saved.map((x) => Object.assign({}, x)); SLIDE_KEYS.forEach((k) => { if (!out.some((x) => x.k === k)) out.push({ k, on: true }); }); return out; };
+  function deckData(w, lang) {
+    const L = WL[lang], S = SL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {};
+    const pkgs = w.packages || [], lastAct = overallProgress(pkgs.map((x) => ({ weight: x.weight, progress: x.last })));
+    const tot = p.start_date && p.end_date ? dayIdx(p.end_date) - dayIdx(p.start_date) + 1 : 0, now = p.start_date ? Math.min(tot, dayIdx(F.weekEnd) - dayIdx(p.start_date) + 1) : 0;
+    const issues = (w.issues || []).filter((x) => String(x.desc || "").trim()), km = lang === "km";
+    return { L, S, lang, km, p, w, F, pm, no: weeklyNo(w), pkgs, actual: Number(w.actual) || 0, planned: w.planned == null || w.planned === "" ? null : Number(w.planned), lastAct, tot, now,
+      elapsed: tot > 0 && now > 0 ? Math.round(now * 100 / tot) : null, issues, works: wLines(w.works), look: wLines(w.lookahead), sf: w.safety || {}, wk: w.week_no || weekNo(w.week_start),
+      period: wDate(w.week_start, lang) + " – " + wDate(F.weekEnd, lang), T: (x) => (km ? kmText(x) : x) };
+  }
+  // ---- HTML slides (PDF slides and the preview) ----
+  const SLIDE_CSS = `<style id="gid-slide-css">.gs{width:1280px;height:720px;background:#fff;position:relative;overflow:hidden;font-family:"Plus Jakarta Sans","GID Khmer",system-ui,sans-serif;color:#17301f;box-sizing:border-box}
+    .gs *{box-sizing:border-box}.gs .top{position:absolute;left:56px;right:56px;top:40px;display:flex;justify-content:space-between;align-items:flex-start}.gs .top h2{margin:0;font-size:34px;font-weight:800}
+    .gs .k{font-size:13px;font-weight:700;letter-spacing:.14em;color:#2f8a4f;margin-bottom:6px}.gs .top img{height:38px}.gs .ft{position:absolute;left:56px;right:56px;bottom:26px;display:flex;justify-content:space-between;font-size:12px;color:#7b8b80;border-top:1px solid #e3eae4;padding-top:10px}
+    .gs .body{position:absolute;left:56px;right:56px;top:140px;bottom:70px}.gs .kp{display:grid;gap:16px}.gs .kp>div{border:1px solid #dfe8e1;border-radius:16px;padding:16px 20px;background:#fbfdfb}
+    .gs .kp small{display:block;font-size:12px;font-weight:700;color:#5d6e63;letter-spacing:.06em;text-transform:uppercase}.gs .kp b{display:block;font-size:44px;font-weight:800;color:#1f5133;margin-top:4px;line-height:1.1}.gs .kp em{font-style:normal;font-size:14px;color:#2f8a4f;font-weight:700}.gs .kp em.w{color:#9a6a00}
+    .gs ul{margin:0;padding-left:22px}.gs li{margin:7px 0;font-size:18px;line-height:1.35}.gs .tag{display:inline-block;border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700}.gs .ok{background:#dff1e3;color:#1f6b38}.gs .wr{background:#fff1d2;color:#8a5a00}.gs .bd{background:#fbe1df;color:#a3302b}
+    .gs table{width:100%;border-collapse:collapse;font-size:16px}.gs th{background:#1f6b3a;color:#fff;text-align:left;padding:10px 14px;font-size:13px}.gs td{padding:12px 14px;border-bottom:1px solid #e3eae4}
+    .gs.green{background:linear-gradient(120deg,#0f3a22 0%,#1f6b3a 55%,#2f8a4f 100%);color:#fff}.gs .gcp{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:12px 18px}
+    .gs .gcp small{display:block;font-size:12px;letter-spacing:.1em;color:#bfe3c8}.gs .gcp b{font-size:30px;font-weight:800}</style>`;
+  const ensureSlideCss = () => { if (document.getElementById("gid-slide-css")) return; const d = document.createElement("div"); d.innerHTML = SLIDE_CSS; document.head.appendChild(d.firstElementChild); };
+  function slideHtml(s, D, n) {
+    const { L, S, p, F } = D, logo = LOGO_DATA || "img/logo-landscape.png", e = esc;
+    const top = (k, t) => `<div class="top"><div><div class="k">${e(k)}</div><h2>${e(t)}</h2></div><img src="${logo}" alt=""></div>`;
+    const ft = `<div class="ft"><span>${e(L.foot)}</span><span>${e(D.no)} · ${e(p.name || "")} · ${n}</span></div>`;
+    const pct = (v) => v == null ? "—" : v + "%";
+    if (s.k === "cover") return `<div class="gs green"><div style="position:absolute;right:-120px;top:50%;transform:translateY(-50%);width:620px;height:620px;background:url('img/logo-mark.png') center/contain no-repeat;opacity:.08;filter:brightness(0) invert(1)"></div>
+      <div style="position:absolute;left:64px;top:60px;background:#fff;border-radius:14px;padding:10px 16px"><img src="${logo}" style="height:40px;display:block" alt=""></div>
+      <div style="position:absolute;left:64px;top:210px;right:420px"><div style="font-size:15px;font-weight:700;letter-spacing:.2em;color:#bfe3c8">${e(S.weekly)} · ${e(L.week.toUpperCase())} ${D.wk}</div>
+      <div style="font-size:${String(p.name || "").length > 26 ? 40 : 50}px;font-weight:800;line-height:1.1;margin:14px 0 18px">${e(p.name || "")}</div><div style="font-size:20px;color:#dceee0">${e([p.code, p.client, p.location].filter(Boolean).join(" · "))}</div>
+      <div style="font-size:20px;color:#dceee0;margin-top:6px">${e(D.period)}</div><div style="display:flex;gap:14px;margin-top:40px"><div class="gcp"><small>${e(L.actual.toUpperCase())}</small><b>${pct(D.actual)}</b></div><div class="gcp"><small>${e(L.planned.toUpperCase())}</small><b>${pct(D.planned)}</b></div><div class="gcp"><small>${e(L.elapsed.toUpperCase())}</small><b>${pct(D.elapsed)}</b></div></div></div>
+      <div style="position:absolute;left:64px;bottom:40px;color:#bfe3c8;font-size:14px">${e(S.prepared((D.pm.name || "") + (D.pm.title ? ", " + D.pm.title : ""), D.no))}</div></div>`;
+    if (s.k === "glance") { const r = 110, c = 2 * Math.PI * r;
+      return `<div class="gs">${top(S.kGlance, S.tGlance(D.wk))}<div class="body" style="display:grid;grid-template-columns:330px 1fr;gap:40px;align-items:center"><div style="text-align:center"><svg viewBox="0 0 300 300" width="300" height="300"><circle cx="150" cy="150" r="${r}" fill="none" stroke="#e8eee9" stroke-width="28"/>
+        ${D.planned != null ? `<circle cx="150" cy="150" r="${r}" fill="none" stroke="#cfe0d3" stroke-width="28" stroke-dasharray="${(c * D.planned / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 150 150)"/>` : ""}
+        <circle cx="150" cy="150" r="${r}" fill="none" stroke="#1f6b3a" stroke-width="28" stroke-linecap="round" stroke-dasharray="${(c * D.actual / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 150 150)"/>
+        <text x="150" y="152" text-anchor="middle" font-weight="800" font-size="62" fill="#1f5133">${D.actual}%</text><text x="150" y="188" text-anchor="middle" font-size="16" fill="#5d6e63">${e(S.actualRing)}</text></svg></div>
+        <div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><small>${e(L.planned)}</small><b>${pct(D.planned)}</b><em class="w">${D.planned != null ? e(S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(D.actual - D.planned) + "%")) : "&nbsp;"}</em></div>
+        <div><small>${e(L.thisWeek)}</small><b>${D.actual - D.lastAct >= 0 ? "+" : "−"}${Math.abs(D.actual - D.lastAct)}%</b><em>${D.lastAct}% → ${D.actual}%</em></div><div><small>${e(L.elapsed)}</small><b>${pct(D.elapsed)}</b><em class="w">${D.tot ? e(S.days(D.now, D.tot)) : "&nbsp;"}</em></div>
+        <div><small>${e(L.workers)}</small><b>${F.avg}</b><em>${e(S.workersDay)} · ${e(S.peak(Math.max(0, ...F.days.map((d) => d.workers))))}</em></div><div><small>${e(L.s8)}</small><b>${D.issues.filter((x) => x.status !== "Closed").length}</b><em class="w">${e(S.needsClient(D.issues.filter((x) => x.by === "Client" && x.status !== "Closed").length))}</em></div>
+        <div><small>${e(L.s6)}</small><b>${Number(D.sf.incidents) || 0}</b><em>${e(S.ltis)}</em></div></div></div>${ft}</div>`; }
+    if (s.k === "packages") return `<div class="gs">${top(S.kPk, S.packages)}<div class="body"><div style="display:grid;grid-template-columns:200px 80px 1fr 150px 150px;gap:14px;font-size:13px;font-weight:700;color:#5d6e63;letter-spacing:.05em;padding-bottom:6px;border-bottom:2px solid #1f6b3a"><span>${e(L.pkg.toUpperCase())}</span><span>${e(L.weight.toUpperCase())}</span><span>${e(S.barHelp)}</span><span>${e(S.actPlan)}</span><span>${e(L.status.toUpperCase())}</span></div>
+      ${D.pkgs.slice(0, 9).map((x) => { const pl = x.planned, ok = x.progress >= 100 || pl == null || x.progress >= pl - 5;
+        return `<div style="display:grid;grid-template-columns:200px 80px 1fr 150px 150px;gap:14px;align-items:center;padding:${D.pkgs.length > 7 ? 9 : 14}px 0;border-bottom:1px solid #eef3ee"><b style="font-size:19px">${e(D.T(x.scope))}</b><span style="color:#5d6e63">${x.weight}%</span>
+        <div style="position:relative;height:22px;background:#eef3ee;border-radius:6px;overflow:hidden">${pl != null ? `<i style="position:absolute;left:0;top:0;bottom:0;width:${pl}%;background:#cfe0d3"></i>` : ""}<i style="position:absolute;left:0;top:5px;bottom:5px;width:${x.progress}%;background:#1f6b3a;border-radius:4px"></i>${pl != null ? `<i style="position:absolute;left:${pl}%;top:0;bottom:0;width:2px;background:#5d6e63"></i>` : ""}</div>
+        <span style="font-size:18px"><b>${x.progress}%</b> <span style="color:#7b8b80;font-size:14px">/ ${pct(pl)}</span></span><span class="tag ${x.progress >= 100 ? "ok" : ok ? "ok" : "wr"}">${e(x.progress >= 100 ? L.st.done : !x.progress ? L.st.start : ok ? L.st.ok : L.st.behind)}</span></div>`; }).join("")}</div>${ft}</div>`;
+    if (s.k === "summary") { const half = Math.ceil(D.works.length / 2), list = (a) => `<ul>${a.map((x) => `<li>${e(x)}</li>`).join("")}</ul>`, two = D.works.length > 7;
+      return `<div class="gs">${top(S.kSum, S.summary)}<div class="body" style="display:grid;grid-template-columns:1fr 1.25fr;gap:40px"><div style="background:#f3f8f3;border-radius:18px;padding:24px 26px;overflow:hidden"><div class="k" style="margin-bottom:10px">${e(L.s1.toUpperCase())}</div><p style="font-size:${String(D.w.summary || "").length > 420 ? 15 : 18}px;line-height:1.5;margin:0">${e(D.w.summary || "")}</p></div>
+        <div><div class="k">${e(L.s4.toUpperCase())}</div>${two ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">${list(D.works.slice(0, half))}${list(D.works.slice(half, 28))}</div>` : list(D.works)}</div></div>${ft}</div>`; }
+    if (s.k === "manpower") { const mx = Math.max(10, ...F.days.map((d) => d.workers)), WX = { Sunny: "☀", Cloudy: "☁" };
+      return `<div class="gs">${top(S.kMan, S.manpower)}<div class="body" style="display:grid;grid-template-columns:1fr 300px;gap:40px"><div style="display:flex;align-items:flex-end;border-bottom:2px solid #dfe8e1;padding-bottom:4px">
+        ${F.days.map((d) => `<div style="flex:1;text-align:center"><div style="font-size:20px;font-weight:800;color:#1f5133">${d.workers || "—"}</div><div style="height:${Math.round((d.workers || 0) / mx * 330)}px;background:linear-gradient(180deg,#2f8a4f,#1f6b3a);border-radius:8px 8px 3px 3px;margin:6px 14px 0"></div><div style="font-size:15px;color:#5d6e63;margin-top:8px">${e(wDate(d.date, D.lang).replace(/ \d{4}$/, ""))}</div><div style="font-size:13px;color:#7b8b80;min-height:18px">${e(D.T(d.weather || ""))}</div></div>`).join("")}</div>
+        <div class="kp"><div><small>${e(S.avg)}</small><b>${F.avg}</b><em>${e(S.perDay)}</em></div><div><small>${e(S.manDays)}</small><b>${F.manDays}</b><em>${e(S.thisWeekL)}</em></div><div><small>${e(S.ot)}</small><b>${F.overtime}</b><em>${e(S.evenings(F.overtime))}</em></div></div></div>${ft}</div>`; }
+    if (s.k === "safety") return `<div class="gs">${top(S.kSafe, S.tSafe)}<div class="body"><div class="kp" style="grid-template-columns:repeat(3,1fr);grid-auto-rows:225px">
+      <div><small>${e(L.toolbox)}</small><b>${Number(D.sf.toolbox) || 0}</b><em>${e(S.thisWeekL)}</em></div><div><small>${e(L.lti)}</small><b>${Number(D.sf.incidents) || 0}</b><em>${e(S.thisWeekL)}</em></div><div><small>${e(L.near)}</small><b>${Number(D.sf.near_miss) || 0}</b><em>${e(S.thisWeekL)}</em></div>
+      <div><small>${e(L.insp)}</small><b>${F.inspections}</b><em>${F.inspPassed} ${e(S.passed)}</em></div><div><small>${e(S.raised)}</small><b>${F.defectsRaised}</b><em>${e(S.thisWeekL)}</em></div><div><small>${e(S.closed)}</small><b>${F.defectsClosed}</b><em>${e(S.thisWeekL)}</em></div></div></div>${ft}</div>`;
+    if (s.k === "issues") { const cl = D.issues.find((x) => x.by === "Client" && x.status !== "Closed");
+      return `<div class="gs">${top(S.kIss, S.tIss)}<div class="body"><table><thead><tr><th style="width:50px">No.</th><th>${e(L.desc)}</th><th style="width:150px">${e(L.by)}</th><th style="width:170px">${e(L.needed)}</th><th style="width:150px">${e(L.status)}</th></tr></thead><tbody>
+        ${D.issues.slice(0, 8).map((x, i) => `<tr style="${x.by === "Client" ? "background:#fff8e6" : ""}"><td>${i + 1}</td><td>${e(x.desc)}</td><td>${x.by === "Client" ? "<b>" + e(D.T("Client")) + "</b>" : e(D.T(x.by || "GID"))}</td><td>${x.needed ? e(wDate(x.needed, D.lang)) : "—"}</td><td><span class="tag ${x.status === "Closed" ? "ok" : x.status === "Open" ? "bd" : "wr"}">${e(D.T(x.status || "Open"))}</span></td></tr>`).join("") || `<tr><td colspan="5">${e(L.none)}</td></tr>`}</tbody></table>
+        ${cl ? `<div style="margin-top:22px;background:#fff8e6;border-left:5px solid #e0a100;border-radius:10px;padding:14px 18px;font-size:17px"><b>${e(S.decision)}</b> ${e(cl.desc)}${cl.needed ? " · " + e(wDate(cl.needed, D.lang)) : ""}</div>` : ""}</div>${ft}</div>`; }
+    if (s.k === "lookahead") { const l = D.look.slice(0, 8), cols = l.length > 4 ? 4 : Math.max(1, l.length);
+      return `<div class="gs">${top(S.kLook, S.lookahead)}<div class="body" style="display:grid;grid-template-columns:repeat(${cols},1fr);gap:18px;align-content:start">${l.map((x, i) => `<div style="border:1px solid #dfe8e1;border-radius:18px;padding:22px;background:#fbfdfb;min-height:${l.length > 4 ? 190 : 400}px"><div style="width:44px;height:44px;border-radius:12px;background:#1f6b3a;color:#fff;font-weight:800;font-size:20px;line-height:44px;text-align:center">${i + 1}</div><div style="font-size:${l.length > 4 ? 18 : 21}px;font-weight:700;margin-top:16px;line-height:1.3">${e(x)}</div></div>`).join("") || `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`; }
+    if (s.k === "photos") return `<div class="gs">${top(S.kPh, S.tPh)}<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px 22px;align-content:start">${F.photos.slice(0, 6).map((x, i) => `<div><div style="height:200px;border-radius:14px;background:#eef3ee url('${String(x.src).replace(/'/g, "%27")}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${i + 1}</b> · ${e(x.cap || "")} <span style="color:#7b8b80">· ${e(wDate(x.date, D.lang))}</span></div></div>`).join("") || `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`;
+    if (s.k === "thanks") return `<div class="gs green"><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="background:#fff;border-radius:16px;padding:14px 22px"><img src="${logo}" style="height:52px;display:block" alt=""></div>
+      <div style="font-size:46px;font-weight:800;margin-top:36px">${e(S.thanks)}</div><div style="font-size:20px;color:#dceee0;margin-top:10px">${e(S.thanksSub((D.pm.name || "") + (D.pm.title ? ", " + D.pm.title : "")))}</div><div style="font-size:16px;color:#bfe3c8;margin-top:30px">${e(L.foot)}</div></div></div>`;
+    // the PM's own slide: a title and points
+    const pts = wLines(s.text);
+    return `<div class="gs">${top(S.kCustom, s.title || "")}<div class="body">${pts.length > 7 ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:30px"><ul>${pts.slice(0, Math.ceil(pts.length / 2)).map((x) => `<li style="font-size:20px">${e(x)}</li>`).join("")}</ul><ul>${pts.slice(Math.ceil(pts.length / 2), 20).map((x) => `<li style="font-size:20px">${e(x)}</li>`).join("")}</ul></div>` : `<ul>${pts.map((x) => `<li style="font-size:22px;margin:12px 0">${e(x)}</li>`).join("")}</ul>`}</div>${ft}</div>`;
+  }
+  async function slidesPdf(w, lang, list) {
+    const D = deckData(w, lang); ensureSlideCss(); toast(lang === "km" ? "កំពុងបង្កើត PDF…" : "Making the slides…");
+    const host = document.createElement("div"); host.className = "notr nonames"; host.style.cssText = "position:fixed;left:-20000px;top:0;width:1280px"; document.body.appendChild(host);
+    try {
+      await Promise.all(PDF_LIBS.map(loadScript));
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      host.innerHTML = list.map((s, i) => slideHtml(s, D, i + 1)).join("");
+      for (const el of host.querySelectorAll('[style*="url("]')) { const st = el.getAttribute("style"), m = /url\('([^']+)'\)/.exec(st); if (m && isRef(m[1])) el.setAttribute("style", st.replace(m[0], "url('" + (await resolveRef(m[1])) + "')")); }
+      await pdfLocalizeImgs(host);
+      await new Promise((r) => setTimeout(r, 300));
+      const pdf = new window.jspdf.jsPDF({ orientation: "landscape", unit: "px", format: [1280, 720], compress: true, hotfixes: ["px_scaling"] });
+      const pages = [...host.querySelectorAll(".gs")];
+      for (let i = 0; i < pages.length; i++) {
+        const cv = await pdfCanvas(pages[i], { scale: isIOS() ? 1.2 : 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false });
+        if (i) pdf.addPage([1280, 720], "landscape");
+        pdf.addImage(cv.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 1280, 720); cv.width = cv.height = 0;
+      }
+      host.remove();
+      pdfDeliver(pdf.output("blob"), D.no + "-slides-" + (lang === "km" ? "KH" : "EN") + ".pdf");
+    } catch (err) { host.remove(); toast("Could not make the slides: " + ((err && err.message) || err), true); }
+  }
+  // ---- PowerPoint (editable) ----
+  async function asDataUrl(src) {
+    try { const u = await resolveRef(src); if (/^data:/.test(u)) return u; const r = await fetch(u, { mode: "cors", credentials: "omit" }); if (!r.ok) return null; const b = await r.blob();
+      return await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { return null; }
+  }
+  function deliverFile(blob, name) {
+    const url = URL.createObjectURL(blob);
+    try { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* the button below still works */ }
+    const file = typeof File === "function" ? new File([blob], name, { type: blob.type }) : null, canShare = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+    openModal(name, `<p>${esc(name)} is ready.</p><div class="form-actions"><a class="btn primary" href="${url}" download="${esc(name)}">Download</a>${canShare ? '<button class="btn" id="df-share">Share</button>' : ""}<button class="btn" data-act="${act(modalBack)}">Close</button></div>`,
+      (m) => { const s = m.querySelector("#df-share"); if (s) s.onclick = () => navigator.share({ files: [file], title: name }).catch(() => {}); });
+  }
+  async function slidesPptx(w, lang, list) {
+    const D = deckData(w, lang), { L, S, p, F } = D;
+    toast(lang === "km" ? "កំពុងបង្កើត PowerPoint…" : "Making the PowerPoint…");
+    try {
+      await loadScript(PPTX_LIB);
+      const P = new window.PptxGenJS(); P.layout = "LAYOUT_WIDE"; P.title = D.no + " " + (p.name || ""); P.company = "Green In Design Co., Ltd";
+      const FONT = D.km ? "Noto Sans Khmer" : "Calibri", G = "1F6B3A", G2 = "2F8A4F", INK = "17301F", MUTE = "5D6E63", LINE = "DFE8E1";
+      const logo = await asDataUrl("img/logo-landscape.png"), mark = await asDataUrl("img/logo-mark.png");
+      const photos = await Promise.all(F.photos.slice(0, 6).map(async (x) => Object.assign({}, x, { data: await asDataUrl(x.src) })));
+      const head = (sl, k, t) => { sl.addText(k, { x: 0.6, y: 0.35, w: 9, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2, charSpacing: 2 }); sl.addText(t, { x: 0.6, y: 0.62, w: 10, h: 0.6, fontFace: FONT, fontSize: 28, bold: true, color: INK });
+        if (logo) sl.addImage({ data: logo, x: 11.0, y: 0.42, w: 1.75, h: 0.45, sizing: { type: "contain", w: 1.75, h: 0.45 } }); };
+      const foot = (sl, n) => { sl.addShape(P.ShapeType.line, { x: 0.6, y: 6.95, w: 12.13, h: 0, line: { color: "E3EAE4", width: 0.75 } });
+        sl.addText(L.foot, { x: 0.6, y: 7.0, w: 7, h: 0.3, fontFace: FONT, fontSize: 9, color: "7B8B80" }); sl.addText(D.no + " · " + (p.name || "") + " · " + n, { x: 6.7, y: 7.0, w: 6.03, h: 0.3, fontFace: FONT, fontSize: 9, color: "7B8B80", align: "right" }); };
+      const tile = (sl, x, y, w, h, label, value, sub, warn) => { sl.addShape(P.ShapeType.roundRect, { x, y, w, h, fill: { color: "FBFDFB" }, line: { color: LINE, width: 0.75 }, rectRadius: 0.12 });
+        sl.addText(String(label).toUpperCase(), { x: x + 0.18, y: y + 0.12, w: w - 0.3, h: 0.28, fontFace: FONT, fontSize: 9, bold: true, color: MUTE });
+        sl.addText(String(value), { x: x + 0.18, y: y + 0.38, w: w - 0.3, h: 0.7, fontFace: FONT, fontSize: 32, bold: true, color: "1F5133" });
+        if (sub) sl.addText(String(sub), { x: x + 0.18, y: y + h - 0.42, w: w - 0.3, h: 0.3, fontFace: FONT, fontSize: 10.5, bold: true, color: warn ? "9A6A00" : G2 }); };
+      const pct = (v) => v == null ? "—" : v + "%";
+      const green = (sl) => { sl.background = { color: G }; sl.addShape(P.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 7.5, fill: { type: "solid", color: "0F3A22", transparency: 55 }, line: { color: "0F3A22", transparency: 100 } }); };
+      list.forEach((s, i) => {
+        const n = i + 1, sl = P.addSlide();
+        if (s.k === "cover") {
+          green(sl); if (mark) sl.addImage({ data: mark, x: 8.6, y: 1.1, w: 5.3, h: 5.3, transparency: 92 });
+          sl.addShape(P.ShapeType.roundRect, { x: 0.65, y: 0.6, w: 2.3, h: 0.75, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.12 }); if (logo) sl.addImage({ data: logo, x: 0.8, y: 0.68, w: 2.0, h: 0.58, sizing: { type: "contain", w: 2.0, h: 0.58 } });
+          sl.addText(S.weekly + " · " + L.week.toUpperCase() + " " + D.wk, { x: 0.65, y: 2.1, w: 8, h: 0.35, fontFace: FONT, fontSize: 13, bold: true, color: "BFE3C8", charSpacing: 3 });
+          sl.addText(p.name || "", { x: 0.65, y: 2.5, w: 8.2, h: 1.0, fontFace: FONT, fontSize: 40, bold: true, color: "FFFFFF", fit: "shrink" });
+          sl.addText([p.code, p.client, p.location].filter(Boolean).join(" · ") + "\n" + D.period, { x: 0.65, y: 3.5, w: 8, h: 0.8, fontFace: FONT, fontSize: 16, color: "DCEEE0" });
+          [[L.actual, pct(D.actual)], [L.planned, pct(D.planned)], [L.elapsed, pct(D.elapsed)]].forEach(([k, v], j) => { const x = 0.65 + j * 2.0;
+            sl.addShape(P.ShapeType.roundRect, { x, y: 4.55, w: 1.8, h: 0.95, fill: { color: "FFFFFF", transparency: 88 }, line: { color: "FFFFFF", transparency: 70 }, rectRadius: 0.12 });
+            sl.addText(String(k).toUpperCase(), { x: x + 0.15, y: 4.62, w: 1.6, h: 0.25, fontFace: FONT, fontSize: 8.5, color: "BFE3C8" }); sl.addText(v, { x: x + 0.15, y: 4.87, w: 1.6, h: 0.5, fontFace: FONT, fontSize: 24, bold: true, color: "FFFFFF" }); });
+          sl.addText(S.prepared((D.pm.name || "") + (D.pm.title ? ", " + D.pm.title : ""), D.no), { x: 0.65, y: 6.85, w: 9, h: 0.3, fontFace: FONT, fontSize: 11, color: "BFE3C8" });
+          return;
+        }
+        if (s.k === "thanks") {
+          green(sl); sl.addShape(P.ShapeType.roundRect, { x: 5.17, y: 2.0, w: 3.0, h: 0.95, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.14 }); if (logo) sl.addImage({ data: logo, x: 5.35, y: 2.1, w: 2.64, h: 0.75, sizing: { type: "contain", w: 2.64, h: 0.75 } });
+          sl.addText(S.thanks, { x: 0, y: 3.3, w: 13.33, h: 0.8, fontFace: FONT, fontSize: 38, bold: true, color: "FFFFFF", align: "center" });
+          sl.addText(S.thanksSub((D.pm.name || "") + (D.pm.title ? ", " + D.pm.title : "")), { x: 0, y: 4.1, w: 13.33, h: 0.4, fontFace: FONT, fontSize: 16, color: "DCEEE0", align: "center" });
+          sl.addText(L.foot, { x: 0, y: 4.75, w: 13.33, h: 0.35, fontFace: FONT, fontSize: 12, color: "BFE3C8", align: "center" }); return;
+        }
+        if (s.k === "glance") {
+          head(sl, S.kGlance, S.tGlance(D.wk));
+          sl.addChart(P.ChartType.doughnut, [{ name: "Progress", labels: [L.actual, ""], values: [D.actual, Math.max(0, 100 - D.actual)] }], { x: 0.7, y: 1.6, w: 3.6, h: 3.6, holeSize: 70, chartColors: [G, "E8EEE9"], showLegend: false, showValue: false, showPercent: false, dataLabelColor: "FFFFFF" });
+          sl.addText([{ text: D.actual + "%", options: { fontSize: 36, bold: true, color: "1F5133", breakLine: true } }, { text: S.actualRing, options: { fontSize: 11, color: MUTE } }], { x: 1.2, y: 2.85, w: 2.6, h: 1.1, fontFace: FONT, align: "center" });
+          const T6 = [[L.planned, pct(D.planned), D.planned != null ? S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(D.actual - D.planned) + "%") : "", true], [L.thisWeek, (D.actual - D.lastAct >= 0 ? "+" : "−") + Math.abs(D.actual - D.lastAct) + "%", D.lastAct + "% → " + D.actual + "%"],
+            [L.elapsed, pct(D.elapsed), D.tot ? S.days(D.now, D.tot) : "", true], [L.workers, F.avg, S.workersDay + " · " + S.peak(Math.max(0, ...F.days.map((d) => d.workers)))],
+            [L.s8, D.issues.filter((x) => x.status !== "Closed").length, S.needsClient(D.issues.filter((x) => x.by === "Client" && x.status !== "Closed").length), true], [L.s6, Number(D.sf.incidents) || 0, S.ltis]];
+          T6.forEach((t, j) => tile(sl, 4.9 + (j % 3) * 2.65, 1.9 + Math.floor(j / 3) * 1.75, 2.45, 1.55, t[0], t[1], t[2], t[3])); foot(sl, n); return;
+        }
+        if (s.k === "packages") {
+          head(sl, S.kPk, S.packages);
+          const rows = [[L.pkg, L.weight, L.lastW, L.thisW, L.planned, L.status].map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat(D.pkgs.map((x) => { const ok = x.progress >= 100 || x.planned == null || x.progress >= x.planned - 5;
+            return [{ text: D.T(x.scope), options: { bold: true } }, x.weight + "%", x.last + "%", { text: x.progress + "%", options: { bold: true } }, pct(x.planned), { text: x.progress >= 100 ? L.st.done : !x.progress ? L.st.start : ok ? L.st.ok : L.st.behind, options: { color: ok ? "1F6B38" : "8A5A00", bold: true } }]; }));
+          sl.addTable(rows, { x: 0.6, y: 1.55, w: 6.4, fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.42, colW: [1.55, 0.8, 0.9, 0.9, 0.95, 1.3] });
+          if (D.pkgs.length) sl.addChart(P.ChartType.bar, [{ name: L.actual, labels: D.pkgs.map((x) => D.T(x.scope)), values: D.pkgs.map((x) => x.progress) }].concat(D.pkgs.some((x) => x.planned != null) ? [{ name: L.planned, labels: D.pkgs.map((x) => D.T(x.scope)), values: D.pkgs.map((x) => x.planned || 0) }] : []),
+            { x: 7.3, y: 1.45, w: 5.45, h: 5.2, barDir: "bar", barGrouping: "clustered", chartColors: [G, "CFE0D3"], valAxisMaxVal: 100, valAxisMinVal: 0, showValue: true, dataLabelFontSize: 9, dataLabelFormatCode: '0"%"', catAxisLabelFontFace: FONT, valAxisLabelFontFace: FONT, catAxisLabelFontSize: 11, valAxisLabelFontSize: 9, showLegend: true, legendPos: "b", legendFontFace: FONT, valGridLine: { color: "E6EEE7", size: 0.5 }, catAxisOrientation: "maxMin" });
+          foot(sl, n); return;
+        }
+        if (s.k === "summary") {
+          head(sl, S.kSum, S.summary);
+          sl.addShape(P.ShapeType.roundRect, { x: 0.6, y: 1.55, w: 5.2, h: 5.15, fill: { color: "F3F8F3" }, line: { color: "F3F8F3" }, rectRadius: 0.18 });
+          sl.addText([{ text: L.s1.toUpperCase(), options: { fontSize: 11, bold: true, color: G2, breakLine: true } }, { text: " ", options: { fontSize: 6, breakLine: true } }, { text: D.w.summary || "", options: { fontSize: 15, color: INK } }], { x: 0.85, y: 1.75, w: 4.75, h: 4.8, fontFace: FONT, valign: "top", fit: "shrink" });
+          sl.addText(L.s4.toUpperCase(), { x: 6.2, y: 1.55, w: 6, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2 });
+          const half = D.works.length > 7 ? Math.ceil(D.works.length / 2) : D.works.length, bl = (a) => a.map((t) => ({ text: t, options: { bullet: true, breakLine: true } }));
+          sl.addText(bl(D.works.slice(0, half)), { x: 6.2, y: 1.9, w: D.works.length > 7 ? 3.2 : 6.5, h: 4.8, fontFace: FONT, fontSize: 13, color: INK, valign: "top", paraSpaceAfter: 4, fit: "shrink" });
+          if (D.works.length > 7) sl.addText(bl(D.works.slice(half, 28)), { x: 9.5, y: 1.9, w: 3.25, h: 4.8, fontFace: FONT, fontSize: 13, color: INK, valign: "top", paraSpaceAfter: 4, fit: "shrink" });
+          foot(sl, n); return;
+        }
+        if (s.k === "manpower") {
+          head(sl, S.kMan, S.manpower);
+          sl.addChart(P.ChartType.bar, [{ name: L.workers, labels: F.days.map((d) => wDate(d.date, D.lang).replace(/ \d{4}$/, "") + (d.weather ? "\n" + D.T(d.weather) : "")), values: F.days.map((d) => d.workers || 0) }],
+            { x: 0.6, y: 1.5, w: 8.6, h: 5.2, barDir: "col", chartColors: [G], showValue: true, dataLabelFontSize: 12, dataLabelFontBold: true, dataLabelColor: "1F5133", catAxisLabelFontFace: FONT, valAxisLabelFontFace: FONT, catAxisLabelFontSize: 11, valAxisHidden: true, valGridLine: { style: "none" }, showLegend: false, barGapWidthPct: 60 });
+          tile(sl, 9.6, 1.6, 3.1, 1.55, S.avg, F.avg, S.perDay); tile(sl, 9.6, 3.3, 3.1, 1.55, S.manDays, F.manDays, S.thisWeekL); tile(sl, 9.6, 5.0, 3.1, 1.55, S.ot, F.overtime, S.evenings(F.overtime)); foot(sl, n); return;
+        }
+        if (s.k === "safety") {
+          head(sl, S.kSafe, S.tSafe);
+          [[L.toolbox, Number(D.sf.toolbox) || 0, S.thisWeekL], [L.lti, Number(D.sf.incidents) || 0, S.thisWeekL], [L.near, Number(D.sf.near_miss) || 0, S.thisWeekL], [L.insp, F.inspections, F.inspPassed + " " + S.passed], [S.raised, F.defectsRaised, S.thisWeekL], [S.closed, F.defectsClosed, S.thisWeekL]]
+            .forEach((t, j) => tile(sl, 0.6 + (j % 3) * 4.1, 1.6 + Math.floor(j / 3) * 2.6, 3.9, 2.35, t[0], t[1], t[2])); foot(sl, n); return;
+        }
+        if (s.k === "issues") {
+          head(sl, S.kIss, S.tIss);
+          const rows = [["No.", L.desc, L.by, L.needed, L.status].map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat(D.issues.slice(0, 9).map((x, j) => { const f = x.by === "Client" ? { fill: { color: "FFF8E6" } } : {};
+            return [{ text: String(j + 1), options: f }, { text: x.desc, options: f }, { text: D.T(x.by || "GID"), options: Object.assign({ bold: x.by === "Client" }, f) }, { text: x.needed ? wDate(x.needed, D.lang) : "—", options: f }, { text: D.T(x.status || "Open"), options: Object.assign({ bold: true, color: x.status === "Closed" ? "1F6B38" : x.status === "Open" ? "A3302B" : "8A5A00" }, f) }]; }));
+          if (D.issues.length) sl.addTable(rows, { x: 0.6, y: 1.55, w: 12.13, fontFace: FONT, fontSize: 13, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45, colW: [0.6, 6.9, 1.5, 1.6, 1.53] });
+          else sl.addText(L.none, { x: 0.6, y: 1.6, w: 10, h: 0.5, fontFace: FONT, fontSize: 16, color: INK });
+          const cl = D.issues.find((x) => x.by === "Client" && x.status !== "Closed");
+          if (cl) sl.addText([{ text: S.decision + " ", options: { bold: true } }, { text: cl.desc + (cl.needed ? " · " + wDate(cl.needed, D.lang) : "") }], { x: 0.6, y: Math.min(6.15, 1.55 + 0.45 * (Math.min(9, D.issues.length) + 1) + 0.3), w: 12.13, h: 0.55, fontFace: FONT, fontSize: 14, color: INK, fill: { color: "FFF8E6" }, line: { color: "E0A100", width: 1 }, margin: 0.15 });
+          foot(sl, n); return;
+        }
+        if (s.k === "lookahead") {
+          head(sl, S.kLook, S.lookahead);
+          const l = D.look.slice(0, 8), per = l.length > 4 ? 4 : Math.max(1, l.length), cw = (12.13 - (per - 1) * 0.25) / per, chh = l.length > 4 ? 2.4 : 4.8;
+          l.forEach((t, j) => { const x = 0.6 + (j % per) * (cw + 0.25), y = 1.6 + Math.floor(j / per) * (chh + 0.25);
+            sl.addShape(P.ShapeType.roundRect, { x, y, w: cw, h: chh, fill: { color: "FBFDFB" }, line: { color: LINE, width: 0.75 }, rectRadius: 0.16 });
+            sl.addShape(P.ShapeType.roundRect, { x: x + 0.25, y: y + 0.25, w: 0.5, h: 0.5, fill: { color: G }, line: { color: G }, rectRadius: 0.1 }); sl.addText(String(j + 1), { x: x + 0.25, y: y + 0.25, w: 0.5, h: 0.5, fontFace: FONT, fontSize: 16, bold: true, color: "FFFFFF", align: "center", valign: "middle" });
+            sl.addText(t, { x: x + 0.25, y: y + 0.9, w: cw - 0.5, h: chh - 1.1, fontFace: FONT, fontSize: 16, bold: true, color: INK, valign: "top", fit: "shrink" }); });
+          if (!l.length) sl.addText(L.none, { x: 0.6, y: 1.6, w: 10, h: 0.5, fontFace: FONT, fontSize: 16, color: INK });
+          foot(sl, n); return;
+        }
+        if (s.k === "photos") {
+          head(sl, S.kPh, S.tPh);
+          photos.forEach((x, j) => { const cx = 0.6 + (j % 3) * 4.1, cy = 1.4 + Math.floor(j / 3) * 2.75;
+            if (x.data) sl.addImage({ data: x.data, x: cx, y: cy, w: 3.9, h: 2.15, sizing: { type: "cover", w: 3.9, h: 2.15 } }); else sl.addShape(P.ShapeType.rect, { x: cx, y: cy, w: 3.9, h: 2.15, fill: { color: "EEF3EE" }, line: { color: "EEF3EE" } });
+            sl.addText([{ text: String(j + 1), options: { bold: true, color: G } }, { text: " · " + (x.cap || "") + "  " }, { text: wDate(x.date, D.lang), options: { color: "7B8B80" } }], { x: cx, y: cy + 2.18, w: 3.9, h: 0.35, fontFace: FONT, fontSize: 11, color: INK }); });
+          if (!photos.length) sl.addText(L.none, { x: 0.6, y: 1.6, w: 10, h: 0.5, fontFace: FONT, fontSize: 16, color: INK });
+          foot(sl, n); return;
+        }
+        head(sl, S.kCustom, s.title || "");
+        sl.addText(wLines(s.text).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.6, y: 1.6, w: 12.13, h: 5.1, fontFace: FONT, fontSize: 18, color: INK, valign: "top", paraSpaceAfter: 8, fit: "shrink" });
+        foot(sl, n);
+      });
+      const PT = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+      let blob = await P.write({ outputType: "blob" });
+      try { // drop the empty folder entries: some cloud drives refuse files that carry them
+        await loadScript(ZIP_LIB); const z = await window.JSZip.loadAsync(blob), out = new window.JSZip();
+        for (const k of Object.keys(z.files)) { const f = z.files[k]; if (!f.dir) out.file(k, await f.async("uint8array"), { createFolders: false }); }
+        blob = await out.generateAsync({ type: "blob", mimeType: PT, compression: "DEFLATE" });
+      } catch (e) { /* keep the file as made */ }
+      deliverFile(blob instanceof Blob ? blob : new Blob([blob], { type: PT }), D.no + "-" + (lang === "km" ? "KH" : "EN") + ".pptx");
+    } catch (err) { toast("Could not make the PowerPoint: " + ((err && err.message) || err), true); }
+  }
+  // ---- choose slides, order, own slides ----
+  function openPresentation(w) {
+    const u = me(), p = byId("projects", w.project_id) || {}, edit = canWeekly(u, p);
+    let list = slidesOf(w), lang = window.I18N && I18N.lang === "km" ? "km" : "en", sel = 0;
+    const name = (s) => s.k === "custom" ? (s.title || "My slide") : SL.en[s.k];
+    const body = () => `<p class="muted small">Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.</p>
+      <div class="pr-wrap"><ol class="pr-list">${list.map((s, i) => `<li class="${i === sel ? "on" : ""}" data-i="${i}"><label class="chk"><input type="checkbox" class="pr-on" data-i="${i}" ${s.on !== false ? "checked" : ""}> <span>${esc(name(s))}</span></label>
+        <span class="pr-act"><button type="button" class="btn small pr-up" data-i="${i}" aria-label="Move up" ${i ? "" : "disabled"}>↑</button><button type="button" class="btn small pr-dn" data-i="${i}" aria-label="Move down" ${i < list.length - 1 ? "" : "disabled"}>↓</button>${s.k === "custom" ? `<button type="button" class="btn small pr-ed" data-i="${i}">Edit</button><button type="button" class="btn small pr-rm" data-i="${i}" aria-label="Remove slide">×</button>` : ""}</span></li>`).join("")}</ol>
+      <div class="pr-prev"><div class="pr-scale"></div></div></div>
+      <button type="button" class="btn small" id="pr-add">+ Add my own slide</button>
+      <div class="form-actions"><label class="field pr-lang"><span>Language</span><select id="pr-lang"><option value="en" ${lang === "en" ? "selected" : ""}>English</option><option value="km" ${lang === "km" ? "selected" : ""}>ខ្មែរ</option></select></label>
+        <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
+    const keep = async () => { if (!edit) return; try { await Store.update("weekly_reports", w.id, { slides: list }); w.slides = list; } catch (e) { /* the order still works for this time */ } };
+    const editCustom = (s, done) => formModal(s.title ? "Edit slide" : "Add my own slide", [{ name: "title", label: "Slide title", value: s.title || "", required: true }, { name: "text", label: "Points (one per line)", type: "textarea", value: s.text || "" }],
+      async (v) => { s.title = String(v.title || "").trim(); s.text = String(v.text || ""); modalBack(); done(); return false; }, "Save slide");
+    const paint = (m) => {
+      m.querySelector(".modal-body").innerHTML = body(); if (typeof translateNow === "function") translateNow(m);
+      ensureSlideCss(); const sc = m.querySelector(".pr-scale"), s = list[sel]; if (sc && s) { sc.innerHTML = slideHtml(s, deckData(w, lang), list.filter((x) => x.on !== false).indexOf(s) + 1 || "–"); sc.classList.add("notr"); resolveRefsIn(sc).catch(() => {}); const fit = () => { sc.style.transform = "scale(" + (sc.parentElement.clientWidth / 1280) + ")"; }; fit(); requestAnimationFrame(fit); }
+      m.querySelectorAll(".pr-list li").forEach((li) => li.addEventListener("click", (e) => { if (e.target.closest("button, input")) return; sel = Number(li.dataset.i); paint(m); }));
+      m.querySelectorAll(".pr-on").forEach((c) => c.onchange = () => { list[c.dataset.i].on = c.checked; keep(); });
+      m.querySelectorAll(".pr-up").forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); [list[i - 1], list[i]] = [list[i], list[i - 1]]; sel = i - 1; keep(); paint(m); });
+      m.querySelectorAll(".pr-dn").forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); [list[i + 1], list[i]] = [list[i], list[i + 1]]; sel = i + 1; keep(); paint(m); });
+      m.querySelectorAll(".pr-rm").forEach((b) => b.onclick = () => { list.splice(Number(b.dataset.i), 1); sel = Math.max(0, sel - 1); keep(); paint(m); });
+      m.querySelectorAll(".pr-ed").forEach((b) => b.onclick = () => editCustom(list[b.dataset.i], () => { keep(); paint($("#modal")); }));
+      m.querySelector("#pr-add").onclick = () => { const s = { k: "custom", id: "c" + Date.now().toString(36), title: "", text: "", on: true }; editCustom(s, () => { const at = Math.max(0, list.findIndex((x) => x.k === "thanks")); list.splice(at < 0 ? list.length : at, 0, s); sel = list.indexOf(s); keep(); paint($("#modal")); }); };
+      m.querySelector("#pr-lang").onchange = (e) => { lang = e.target.value; paint(m); };
+      const chosen = () => list.filter((x) => x.on !== false && (x.k !== "custom" || x.title));
+      m.querySelector("#pr-pdf").onclick = () => { const c = chosen(); if (!c.length) return toast("Tick at least one slide.", true); slidesPdf(w, lang, c); };
+      m.querySelector("#pr-pptx").onclick = () => { const c = chosen(); if (!c.length) return toast("Tick at least one slide.", true); slidesPptx(w, lang, c); };
+    };
+    openModal("Presentation · " + weeklyNo(w), "", (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); paint(m); });
   }
 
   // ================= notifications =================
@@ -3295,7 +3574,7 @@
     const meta = Array.isArray(d.design_meta) ? d.design_meta : [];
     if (!meta.length && !d.plan) return "";
     const lines = (t) => String(t || "").split("\n").map((l) => l.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
-    return `<div class="ddm">${meta.map((m) => `<div class="ddm-p"><b>🏗️ ${esc((byId("projects", m.project_id) || {}).name || projLabel(m.project_id) || m.project_name || "")}</b>${m.stage ? ` <span class="chip">${esc(m.stage)}</span>` : ""}
+    return `<div class="ddm">${meta.map((m) => `<div class="ddm-p"><b>🏗️ ${esc((byId("projects", m.project_id) || {}).name || projLabel(m.project_id) || m.project_name || "")}</b>${m.stage ? ` <span class="gcp">${esc(m.stage)}</span>` : ""}
       ${lines(m.next).length ? `<div><small>⏳ <span>Next / Pending</span></small><ul>${lines(m.next).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}
       <div><small>⚠️ <span>Issue / Need decision</span></small><ul>${(lines(m.issue).length ? lines(m.issue) : ["None"]).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div></div>`).join("")}
       ${lines(d.plan).length ? `<div class="ddm-p"><b>📌 <span>Tomorrow plan</span></b><ul>${lines(d.plan).map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}</div>`;
@@ -5613,7 +5892,7 @@
       d.innerHTML = on ? `<b style="color:var(--ink)">${esc(r.c)}:</b> ` + (r.low.length ? `<span class="badge b-low-stock">${r.low.length} below minimum</span> ` + r.low.map((x) => `${esc(x.it.name)} (${x.q} ${esc(x.it.unit)}, min ${esc(x.it.min_qty)})`).join(" · ") : "All items are at or above their minimum level.") : "Tap a category to see items below their minimum level.";
     };
     return `<table class="stock-t"><thead><tr><th>Category</th><th style="width:22%">Level</th><th class="n">In stock</th><th class="n">Low items</th><th class="n">Value</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr class="row" data-act="${act((e, el) => pickRow(r, el))}"><td><span class="cat">${svgI(r.c)}${esc(r.c)}</span></td><td><div class="bar ${r.health < 50 ? "bad" : ""}"><span style="width:${r.health}%"></span></div></td><td class="n">${r.qty.toLocaleString()}</td><td class="n">${r.low.length ? `<span class="lowv">${r.low.length}</span>` : '<span class="chip">OK</span>'}</td><td class="n">${money(r.value)}</td></tr>`).join("")}</tbody></table>
+      ${rows.map((r) => `<tr class="row" data-act="${act((e, el) => pickRow(r, el))}"><td><span class="cat">${svgI(r.c)}${esc(r.c)}</span></td><td><div class="bar ${r.health < 50 ? "bad" : ""}"><span style="width:${r.health}%"></span></div></td><td class="n">${r.qty.toLocaleString()}</td><td class="n">${r.low.length ? `<span class="lowv">${r.low.length}</span>` : '<span class="gcp">OK</span>'}</td><td class="n">${money(r.value)}</td></tr>`).join("")}</tbody></table>
       <div class="detail" id="sdetail">Tap a category to see items below their minimum level.</div>`;
   }
 

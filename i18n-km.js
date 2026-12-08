@@ -1220,3 +1220,13 @@ window.GID_KM_PATTERNS.unshift(
 // v59 remove a weekly report
 Object.assign(window.GID_KM, { "Example: made by mistake, wrong week": "ឧទាហរណ៍៖ បង្កើតខុស សប្តាហ៍ខុស", "The report disappears from the list. A new report can then be made for the same week.": "របាយការណ៍នឹងបាត់ពីបញ្ជី។ បន្ទាប់មកអាចបង្កើតរបាយការណ៍ថ្មីសម្រាប់សប្តាហ៍ដដែល។", "Weekly report removed. You can make a new one for that week.": "បានដករបាយការណ៍ប្រចាំសប្តាហ៍ចេញ។ អ្នកអាចបង្កើតថ្មីសម្រាប់សប្តាហ៍នោះ។" });
 window.GID_KM_PATTERNS.unshift([/^Remove (WPR-[\w-]+)\?$/, (m) => "ដក " + m[1] + " ចេញ?"]);
+// v60 weekly report presentation
+Object.assign(window.GID_KM, {
+  "Presentation": "បទបង្ហាញ", "Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.": "ធីកស្លាយដែលចង់បញ្ចូល ប្តូរលំដាប់ដោយព្រួញ ឬបន្ថែមស្លាយផ្ទាល់ខ្លួន។ បន្ទាប់មកបង្កើត PDF ស្លាយ ឬឯកសារ PowerPoint។",
+  "+ Add my own slide": "+ បន្ថែមស្លាយផ្ទាល់ខ្លួន", "Add my own slide": "បន្ថែមស្លាយផ្ទាល់ខ្លួន", "Edit slide": "កែស្លាយ", "Slide title": "ចំណងជើងស្លាយ", "Points (one per line)": "ចំណុច (មួយបន្ទាត់ម្តង)", "Save slide": "រក្សាទុកស្លាយ",
+  "PDF slides": "PDF ស្លាយ", "PowerPoint": "PowerPoint", "Move up": "ឡើងលើ", "Move down": "ចុះក្រោម", "Remove slide": "ដកស្លាយចេញ", "My slide": "ស្លាយរបស់ខ្ញុំ", "Tick at least one slide.": "សូមធីកយ៉ាងហោចណាស់មួយស្លាយ។",
+  "Making the slides…": "កំពុងបង្កើតស្លាយ…", "Making the PowerPoint…": "កំពុងបង្កើត PowerPoint…", "Cover": "ទំព័រមុខ", "Week summary": "សង្ខេបសប្តាហ៍", "Progress by work package": "វឌ្ឍនភាពតាមផ្នែកការងារ",
+  "Summary and works completed": "សង្ខេប និងការងារបានបញ្ចប់", "Workers per day": "កម្មករប្រចាំថ្ងៃ", "Health, safety and quality": "សុខភាព សុវត្ថិភាព និងគុណភាព", "Issues and actions": "បញ្ហា និងសកម្មភាព",
+  "Plan for next week": "ផែនការសប្តាហ៍ក្រោយ", "Site photos": "រូបថតការដ្ឋាន", "Thank you": "សូមអរគុណ"
+});
+window.GID_KM_PATTERNS.unshift([/^(.+\.(pptx|pdf)) is ready\.$/, (m) => m[1] + " រួចរាល់។"], [/^Presentation · (.+)$/, (m) => "បទបង្ហាញ · " + m[1]]);

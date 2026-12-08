@@ -266,6 +266,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 60
+- **Weekly report as a presentation (approved by Jack):** open a weekly report and tap **Presentation**. Tick the slides to include, change the order with the arrows, or add your own slide (a title and points). Choose English or ខ្មែរ, then make **PDF slides** (ready to show) or a **PowerPoint** file (still editable, with real charts). The cover is plain green with the GID logo. The slide choice and order are kept on the report for next time.
+- Database: supabase/update-v60.sql (weekly_reports.slides).
+
 ## Version 59
 - **Remove a weekly report (asked by Jack):** open the report, tap **Remove** and give a reason. It disappears from the list (kept in the database, as for all records) and a new report can be made for the same week. The PM, the project's site engineers and QS can remove a report not yet sent to the client; the MD can remove any.
 - **Weekly report PDF:** the section numbers sit centred in their green box; a long "Works completed" list continues in a second column on the right; the daily report's own headings ("I. Work Descriptions") are no longer listed as work items.

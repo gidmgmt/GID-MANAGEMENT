@@ -627,7 +627,8 @@ create table public.weekly_reports (
   sent_at timestamptz,
   removed_at timestamptz,
   removed_by text,
-  removed_reason text
+  removed_reason text,
+  slides jsonb
 );
 
 create table public.medal_awards (
