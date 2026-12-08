@@ -266,6 +266,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 64
+- Fixed: a person added to a project team twice showed twice in "Site reports today" (and the team list). Now counted once, and the app never adds the same person twice.
+- Designers' panel (asked by Jack): the Head of Design is included too (sent / not sent, open tasks, Available).
+
 ## Version 63
 - **Client claims (asked by Jack):** Cost & Claims → **Client claims** → **New claim** with two payment terms: **Progress claim (IPC)** (period + amount) or **Milestone claim** (milestone name + % of the contract value; the app works out the amount and stops the total going over 100%).
 - **QS sends straight to Finance** (no PM or MD step): Draft → Sent to Finance → Finance **Raise invoice** (client invoice, due in 30 days) → **Mark received**. Claims already at QS checked / PM verified / MD approved can be invoiced by Finance as they are.

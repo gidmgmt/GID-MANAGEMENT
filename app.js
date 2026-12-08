@@ -108,6 +108,8 @@
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
+      // v64 fix: a person added to a project team twice (a double tap) is counted once everywhere (oldest row kept)
+      { const seen = new Set(); db.project_members = (db.project_members || []).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""))).filter((m) => { const k = m.project_id + "|" + m.staff_id; if (seen.has(k)) return false; seen.add(k); return true; }); }
       // reports saved on this phone without internet stay visible until they are sent
       outbox().forEach((it) => { if (db[it.t] && !db[it.t].some((x) => x.id === it.row.id)) db[it.t].push(Object.assign({}, it.row, { photos: it.photos, _pending: true, created_at: it.at })); });
       setTimeout(() => flushOutbox(true), 2000);
@@ -2802,7 +2804,7 @@
         const f = new FormData(e.target), want = new Set(f.getAll("mem")), pmId = f.get("pm_id");
         try {
           if (pmId && pmId !== p.pm_id) await patch("projects", p.id, { pm_id: pmId }, p.code + " Project Manager: " + staffName(pmId));
-          for (const id of want) if (!cur.has(id)) await save("project_members", { project_id: p.id, staff_id: id, role: (byId("staff", id) || {}).title }, "Assigned " + staffName(id) + " to " + p.code);
+          for (const id of want) if (!cur.has(id) && !db.project_members.some((m) => m.project_id === p.id && m.staff_id === id)) await save("project_members", { project_id: p.id, staff_id: id, role: (byId("staff", id) || {}).title }, "Assigned " + staffName(id) + " to " + p.code);
           for (const mm of db.project_members.filter((x) => x.project_id === p.id && !want.has(x.staff_id))) { await Store.remove("project_members", mm.id); await log("Removed", "project_members", mm.id, staffName(mm.staff_id) + " removed from " + p.code); }
           closeModal(); render(); toast("Team saved for " + p.code);
         } catch (err) { toast(err.message, true); }
@@ -3416,12 +3418,14 @@
   }
   // Who is expected to report today: each site engineer for each project they are on, and each designer (not the senior architects)
   function siteExpected(u) {
-    return db.project_members.filter((m) => { const s = byId("staff", m.staff_id); return s && isSiteEng(s) && inScope(u, m.project_id); })
+    const seen = new Set();
+    return db.project_members.filter((m) => { const s = byId("staff", m.staff_id), k = m.project_id + "|" + m.staff_id; if (!s || !isSiteEng(s) || !inScope(u, m.project_id) || seen.has(k)) return false; seen.add(k); return true; })
       .map((m) => { const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === m.staff_id && d.project_id === m.project_id && d.report_date === today());
         return { m, rs, done: rs.find((d) => d.session === "End of day") || rs[0] }; });
   }
   function designExpected() {
-    return inGroup("DESIGN").filter((s) => !hasTag(s, "HEAD")).map((s) => ({ s, done: db.daily_reports.find((d) => d.kind === "Design" && d.author_id === s.id && d.report_date === today()) }));
+    // v64 (asked by Jack): the Head of Design is in the panel too
+    return inGroup("DESIGN").map((s) => ({ s, done: db.daily_reports.find((d) => d.kind === "Design" && d.author_id === s.id && d.report_date === today()) }));
   }
   function newDaily(u) { if (isDesigner(u)) return newDesignDaily(u); return newSiteDaily(u); }
   // ----- Site reports: Morning, End of day (5 PM) and Overtime -----
@@ -3890,7 +3894,7 @@
       const rows = db.daily_reports.filter((d) => d.kind === "Design" && (allDesign || d.author_id === u.id)).filter((d) => matchSearch(Object.assign({ who: staffName(d.author_id) }, d), ["who", "work_done"]))
         .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)));
       return `<h1>Daily Reports</h1><p class="muted">Designers report the hours and progress on their own drawings and tasks every day.</p>${T.html}
-        ${allDesign ? designToday(u, exp) : ""}${isDesigner(u) && !hasTag(u, "HEAD") ? myWorkStatusCard(u) : ""}
+        ${allDesign ? designToday(u, exp) : ""}${isDesigner(u) ? myWorkStatusCard(u) : ""}
         ${toolbar(u, { project: false, buttons: btns })}
         ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) }, { label: "Designer", get: (d) => `<b>${esc(staffName(d.author_id))}</b>` },
           { label: "Hours", get: (d) => esc(sum(d.entries || [], (x) => x.hours)) }, { label: "Worked on", get: (d) => esc((d.entries || []).map((x) => x.label.split(" ").slice(0, 4).join(" ")).join(" · ").slice(0, 90)) },
