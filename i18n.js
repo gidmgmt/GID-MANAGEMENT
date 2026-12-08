@@ -54,7 +54,7 @@
     const lead = raw.match(/^\s*/)[0], tail = raw.match(/\s*$/)[0];
     node.nodeValue = lead + tr + tail; done.set(node, node.nodeValue);
   }
-  const ATTRS = ["placeholder", "aria-label", "title", "data-label"];
+  const ATTRS = ["placeholder", "aria-label", "title", "data-label", "label"];
   function doEl(el) {
     if (skip(el)) return;
     for (const a of ATTRS) { const v = el.getAttribute && el.getAttribute(a); if (v) { const tr = I18N.t(v); if (tr != null && tr !== v) el.setAttribute(a, tr); } }

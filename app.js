@@ -188,6 +188,9 @@
   const byId = (t, id) => (db[t] || []).find((x) => x.id === id);
   const staffName = (id) => (byId("staff", id) || {}).name || "";
   const projLabel = (id) => { const p = byId("projects", id); return p ? p.code : ""; };
+  // v57: a record may carry a typed project name instead of a company project (site reports for "Other project", tasks)
+  const repLabel = (r) => (r && (projLabel(r.project_id) || r.project_name)) || "";
+  const repP = (d) => byId("projects", d.project_id) || (d.project_name ? { code: "", name: d.project_name } : {});
   const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" }); } catch (e) { return String(iso || "").slice(11, 16); } };
   const dateInPP = (iso) => { try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" }); } catch (e) { return String(iso || "").slice(0, 10); } };
   const supplierName = (id) => (byId("suppliers", id) || {}).name || "";
@@ -710,10 +713,10 @@
   // Khmer titles: break only between phrases (at spaces), never inside a Khmer word
   const kmTitle = (t, lang) => lang === "km" ? String(t).split(/ +/).map((w) => `<span class="rp-kw">${w}</span>`).join(" ") : t;
   const lines = (t) => String(t || "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
-  function reportNo(d) { const p = byId("projects", d.project_id) || {}; return "DR-" + String(p.code || "").replace(/\D/g, "") + "-" + String(d.report_date).slice(2).replace(/-/g, "") + "-" + (d.session || "End of day")[0]; }
+  function reportNo(d) { const p = repP(d); return "DR-" + (String(p.code || "").replace(/\D/g, "") || "X") + "-" + String(d.report_date).slice(2).replace(/-/g, "") + "-" + (d.session || "End of day")[0]; }
 
   function reportBlocks(d, L, lang) {
-    const p = byId("projects", d.project_id) || {}, s = d.session || "End of day", who = byId("staff", d.author_id) || {};
+    const p = repP(d), s = d.session || "End of day", who = byId("staff", d.author_id) || {};
     const ph = reportPhotos(d), w = (x) => esc(L.weatherMap[x] || x || "");
     const morning = s === "End of day" ? db.daily_reports.find((x) => x.kind !== "Design" && x.project_id === d.project_id && x.report_date === d.report_date && x.session === "Morning") : null;
     const ot = s === "End of day" ? db.daily_reports.find((x) => x.kind !== "Design" && x.project_id === d.project_id && x.report_date === d.report_date && x.session === "Overtime") : null;
@@ -1010,7 +1013,7 @@
   const pdfLogo = () => `<div class="rp-brand"><img class="rp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="rp-co">Structure · Architecture · MEP · ELV</small></div>`;
 
   async function reportPdf(d, lang) {
-    const L = RT[lang], s = d.session || "End of day", p = byId("projects", d.project_id) || {}, no = reportNo(d), ph = reportPhotos(d), caps = d.captions || [];
+    const L = RT[lang], s = d.session || "End of day", p = repP(d), no = reportNo(d), ph = reportPhotos(d), caps = d.captions || [];
     await makePdf({ lang, no, fileName: no + "-" + (lang === "km" ? "KH" : "EN") + ".pdf",
       head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1>${kmTitle(L.title, lang)}</h1><small>${L.no} ${esc(no)}</small><span class="rp-sess">${esc(L.sessions[s])} · ${L.submitted} ${rTime(d.submitted_at || d.created_at)}</span></div></div>`,
       mini: (t) => `<div class="rp-mini"><span><b>${t}</b> · ${esc(p.code)} ${esc(p.name)} · ${esc(rDate(d.report_date, lang))} · ${esc(L.sessions[s])}</span><span>${esc(no)}</span></div>`,
@@ -1099,20 +1102,20 @@
       if (r.status === "Pending") { const st = r.steps[r.step_index] || {}; return r.ref_no + " · " + (r.step_index === 0 && (r.history || []).length <= 1 ? "new " + r.type.toLowerCase() + " request" : "waiting: " + st.label); }
       return r.ref_no + " " + r.status.toLowerCase();
     }
-    if (tbl === "daily_reports") return r.kind === "Design" ? staffName(r.author_id) + " sent daily work" : projLabel(r.project_id) + " " + (r.session || "End of day").toLowerCase() + " report";
+    if (tbl === "daily_reports") return r.kind === "Design" ? staffName(r.author_id) + " sent daily work" : repLabel(r) + " " + (r.session || "End of day").toLowerCase() + " report";
     if (tbl === "purchase_orders") return r.po_no + " " + r.status.toLowerCase();
     if (tbl === "stock_moves") { const it = byId("stock_items", r.item_id) || {}, low = stockQty(it.id) < Number(it.min_qty); return "Stock " + r.move_type.toLowerCase() + ": " + it.name + (low ? " (below minimum)" : ""); }
     if (tbl === "documents") return r.doc_no + " rev " + r.revision + " · " + r.status.toLowerCase();
-    if (tbl === "claims") return projLabel(r.project_id) + " IPC " + r.ipc_no + " · " + r.status.toLowerCase();
+    if (tbl === "claims") return repLabel(r) + " IPC " + r.ipc_no + " · " + r.status.toLowerCase();
     return summary;
   }
   function noteBody(tbl, r, summary) {
     if (!r) return "";
-    if (tbl === "requests") return r.title + (r.amount ? " · " + money(r.amount) : "") + (r.project_id ? " · " + projLabel(r.project_id) : "") + (r.status === "Pending" ? " · waiting for " + waitingOn(r) : "");
+    if (tbl === "requests") return r.title + (r.amount ? " · " + money(r.amount) : "") + (r.project_id ? " · " + repLabel(r) : "") + (r.status === "Pending" ? " · waiting for " + waitingOn(r) : "");
     if (tbl === "daily_reports") return r.kind === "Design" ? sum(r.entries || [], (e) => e.hours) + " hours" : r.manpower + " workers · " + reportPhotos(r).length + " photos" + (r.issues ? " · issue: " + String(r.issues).slice(0, 60) : "");
     if (tbl === "purchase_orders") return r.description + " · " + supplierName(r.supplier_id) + " · " + money(r.amount);
-    if (tbl === "events") return [fmtDate(r.date), r.all_day || !r.start_time ? "All day" : r.start_time + (r.end_time ? "–" + r.end_time : ""), r.location, projLabel(r.project_id), staffName(r.organiser_id)].filter(Boolean).join(" · ");
-    if (tbl === "stock_moves") { const it = byId("stock_items", r.item_id) || {}; return (r.qty > 0 ? "+" : "") + r.qty + " " + it.unit + " · " + ((byId("stores", r.store_id) || {}).name || "") + (r.project_id ? " · " + projLabel(r.project_id) : "") + " · now " + stockQty(it.id) + " " + it.unit + " in total"; }
+    if (tbl === "events") return [fmtDate(r.date), r.all_day || !r.start_time ? "All day" : r.start_time + (r.end_time ? "–" + r.end_time : ""), r.location, repLabel(r), staffName(r.organiser_id)].filter(Boolean).join(" · ");
+    if (tbl === "stock_moves") { const it = byId("stock_items", r.item_id) || {}; return (r.qty > 0 ? "+" : "") + r.qty + " " + it.unit + " · " + ((byId("stores", r.store_id) || {}).name || "") + (r.project_id ? " · " + repLabel(r) : "") + " · now " + stockQty(it.id) + " " + it.unit + " in total"; }
     return summary;
   }
   // ================= v23 alert texts (docs/NOTIFICATIONS.md) =================
@@ -1912,11 +1915,11 @@
     appr.forEach((r) => todo.push({ kind: "Approval", text: `${r.ref_no} ${r.title}`, sub: `${r.type}${r.amount ? " · " + money(r.amount) : ""} · ${staffName(r.requester_id)}`, go: () => openRequest(r) }));
     if (can(u, "daily", "approve") || hasTag(u, "SITEMGR"))
       db.daily_reports.filter((d) => d.kind !== "Design" && d.status === "Submitted" && inScope(u, d.project_id) && (hasTag(u, "SITEMGR") || isPMof(u, d.project_id)))
-        .forEach((d) => todo.push({ kind: "Review report", text: `${projLabel(d.project_id)} ${(d.session || "End of day").toLowerCase()} report · ${reportPhotos(d).length} photos`, sub: fmtDate(d.report_date) + " · " + staffName(d.author_id), go: () => openDaily(d) }));
+        .forEach((d) => todo.push({ kind: "Review report", text: `${repLabel(d)} ${(d.session || "End of day").toLowerCase()} report · ${reportPhotos(d).length} photos`, sub: fmtDate(d.report_date) + " · " + staffName(d.author_id), go: () => openDaily(d) }));
     if (isDesigner(u) && hasTag(u, "HEAD")) db.daily_reports.filter((d) => d.kind === "Design" && d.status === "Submitted").forEach((d) => todo.push({ kind: "Review work", text: staffName(d.author_id) + " daily work", sub: fmtDate(d.report_date) + " · " + sum(d.entries || [], (e) => e.hours) + " hours", go: () => openDaily(d) }));
     db.purchase_orders.filter((p) => p.status === "Ordered" && groupsOf(u).includes("SITE") && inScope(u, p.project_id))
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
-    db.documents.filter((d) => d.status === "In review" && canReviewDoc(u)).forEach((d) => todo.push({ kind: "Review document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: projLabel(d.project_id), go: () => openDoc(d) }));
+    db.documents.filter((d) => d.status === "In review" && canReviewDoc(u)).forEach((d) => todo.push({ kind: "Review document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "IPC claim", text: `${projLabel(c.project_id)} IPC ${c.ipc_no}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · due " + fmtDate(i.due_date), go: () => openInvoice(i) }));
     db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · due " + fmtDate(t.due_date), go: () => openTask(t) }));
@@ -2144,7 +2147,7 @@
     if (r.status === "Pending" && r.requester_id === u.id) acts.unshift(btn("Cancel request", async () => { await patch("requests", r.id, { status: "Cancelled", history: r.history.concat([{ at: nowIso(), by: u.id, action: "Cancelled", note: "" }]) }, r.ref_no + " cancelled"); closeModal(); render(); }));
     const po = db.purchase_orders.find((p) => p.request_id === r.id);
     detail(r.ref_no + " · " + r.title, [
-      ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(projLabel(r.project_id))], ["Requested by", esc(staffName(r.requester_id))],
+      ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(repLabel(r))], ["Requested by", esc(staffName(r.requester_id))],
       ["Amount", r.amount ? money(r.amount) : ""], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
       ["Purchase order", po ? `<a href="#" data-act="${act(() => openPO(po))}">${esc(po.po_no)} · ${badge(po.status)}</a>` : ""]
     ], acts.join(""), `${linesTable(r.items, true)}<h4>Approval route</h4>${stepsHtml(r)}${historyHtml(r.history)}`);
@@ -2161,7 +2164,7 @@
       ${T.html}${toolbar(u, { buttons: btn("New request", () => newRequest(u), "primary") })}
       ${table([
         { label: "Ref", get: (r) => esc(r.ref_no) }, { label: "Request", get: (r) => `<b>${esc(r.title)}</b>` }, { label: "Type", get: (r) => esc(r.type) },
-        { label: "Project", get: (r) => esc(projLabel(r.project_id)) }, { label: "Amount", get: (r) => (r.amount ? money(r.amount) : "") },
+        { label: "Project", get: (r) => esc(repLabel(r)) }, { label: "Amount", get: (r) => (r.amount ? money(r.amount) : "") },
         { label: "Status", get: (r) => badge(r.status) }, { label: "Waiting for", get: (r) => (r.status === "Pending" ? esc(waitingOn(r)) + ` <small class="age">${Math.floor(daysSince((r.history || [])[r.history.length - 1]?.at || r.created_at))}d</small>` : "") }
       ], rows, openRequest)}`;
   };
@@ -2829,13 +2832,16 @@
   // v33: editRec = a report already sent (or waiting to send) by this person: everything can be changed except the
   // location, project, date, session and the time it was sent (the database keeps those too).
   function newSiteDaily(u, preset, editRec) {
-    const projects = editRec ? [[editRec.project_id, projLabel(editRec.project_id)]] : projectOptions(u);
-    if (!projects.length) { toast("You are not assigned to a project yet. Ask your PM.", true); return; }
-    if (editRec) preset = { project_id: editRec.project_id, session: editRec.session || "End of day", weather: editRec.weather || "Sunny", manpower: editRec.manpower != null ? String(editRec.manpower) : "",
+    // v57 (asked by Jack): like the design report, a site report can be for any company project, not only the ones you are assigned to
+    const own = editRec ? (editRec.project_id ? [[editRec.project_id, projLabel(editRec.project_id)]] : []) : projectOptions(u);
+    const others = editRec ? [] : allActiveProjects().filter(([id]) => !own.some(([o]) => o === id));
+    const projects = own.concat(others);
+    if (!projects.length && !editRec) projects.push([OTHER_PROJECT, "Other project"]); // no company project yet: only a typed name
+    if (editRec) preset = { project_id: editRec.project_id || OTHER_PROJECT, project_name: editRec.project_name || "", session: editRec.session || "End of day", weather: editRec.weather || "Sunny", manpower: editRec.manpower != null ? String(editRec.manpower) : "",
       work_done: editRec.work_done || "", issues: editRec.issues || "", plan: editRec.plan || "", safety_note: editRec.safety_note || "", ot_start: editRec.ot_start || "17:30", ot_end: editRec.ot_end || "",
       trades: (editRec.trades || []).length ? editRec.trades.map((t) => ({ trade: t.trade, workers: String(t.workers) })) : [{ trade: "GID site staff", workers: "" }],
       photos: reportPhotos(editRec).slice(), captions: (editRec.captions || []).slice(), times: [], loc_note: editRec.loc_note || "" };
-    const f = Object.assign({ project_id: state.project || projects[0][0], report_date: today(), session: defaultSession(), weather: "Sunny", manpower: "", work_done: "", issues: "", plan: "", safety_note: "",
+    const f = Object.assign({ project_id: state.project || projects[0][0], project_name: "", report_date: today(), session: defaultSession(), weather: "Sunny", manpower: "", work_done: "", issues: "", plan: "", safety_note: "",
       ot_start: "17:30", ot_end: "", trades: [{ trade: "GID site staff", workers: "" }], photos: [], captions: [], times: [], loc_note: "" }, preset || {});
     f.report_date = editRec ? editRec.report_date : today(); // a site report is always for today: the date cannot be changed
     f.tg = editRec ? false : tgPref(u);
@@ -2847,6 +2853,7 @@
       if (locBusy) return `<div class="locbar wait">${svgI("map")}<span><b>Checking your location…</b><small>Allow location when the phone asks. Reports must be sent within ${SITE_RADIUS} m of the site.</small></span></div>`;
       const c = locNow();
       if (c.loc_status === "On site") return `<div class="locbar ok">${svgI("map")}<span><b>On site · ${fmtDist(c.distance_m)} from the site pin</b><small>Location accurate to about ${pos.acc} m</small></span></div>`;
+      if (c.loc_status === "No site pin" && f.project_id === OTHER_PROJECT) return `<div class="locbar muted">${svgI("map")}<span><b>Other project: no site pin</b><small>Your location is still recorded with the report.</small></span></div>`;
       if (c.loc_status === "No site pin") return `<div class="locbar muted">${svgI("map")}<span><b>This project has no site pin yet</b><small>The PM sets it in Projects → Site location. Your location is still recorded.</small></span></div>`;
       if (c.loc_status === "No location") return `<div class="locbar bad">${svgI("map")}<span><b>Location is off: turn it on to send</b><small>${esc((pos && pos.error) || "Location not available.")} Site reports need your location.</small></span><button type="button" class="btn small" id="sd-relock">Try again</button></div>
         <button type="button" class="btn small" id="sd-lochelp">How to turn on location</button>`;
@@ -2862,7 +2869,10 @@
       const s = sess(), tradeTotal = sum(f.trades, (t) => Number(t.workers) || 0);
       const workLabel = s === "Morning" ? "Workers arrived" : s === "Overtime" ? "Workers on overtime" : "Workers on site";
       return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : "after overtime"}</small></button>`).join("")}</div>
-        <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${projects.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+        <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${(() => { const o = (list) => list.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("");
+          return (others.length && own.length ? `<optgroup label="My projects">${o(own)}</optgroup><optgroup label="Other company projects">${o(others)}</optgroup>` : o(projects))
+            + (editRec ? (editRec.project_id ? "" : `<option value="${OTHER_PROJECT}" selected>${esc(editRec.project_name || "Other project")}</option>`) : `<option value="${OTHER_PROJECT}" ${f.project_id === OTHER_PROJECT ? "selected" : ""}>Other project (type the name)</option>`); })()}</select>
+          <input class="sd-pn" data-f="project_name" value="${val("project_name")}" placeholder="Type the project name" ${f.project_id === OTHER_PROJECT && !editRec ? "" : "hidden"} aria-label="Project name"></label>
           <label class="field"><span>Date</span><input type="date" value="${val("report_date")}" readonly title="Site reports are always for today"><small>Today. The send time is recorded by the system.</small></label></div>
         <div id="sd-loc">${locBanner()}</div>
         ${s === "Overtime" ? `<div class="row2"><label class="field"><span>Overtime start *</span><input type="time" data-f="ot_start" value="${val("ot_start")}"></label><label class="field"><span>Overtime end *</span><input type="time" data-f="ot_end" value="${val("ot_end")}"></label></div>` : ""}
@@ -2886,7 +2896,7 @@
       const m = $("#modal .modal-body"); m.innerHTML = body();
       m.querySelectorAll("[data-sess]").forEach((b) => b.onclick = () => { f.session = b.dataset.sess; paint(); });
       m.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("input", () => { f[el.dataset.f] = el.value; if (el.dataset.f === "project_id") repaintLoc(); }));
-      m.querySelectorAll('select[data-f="project_id"]').forEach((el) => el.addEventListener("change", () => { f.project_id = el.value; repaintLoc(); }));
+      m.querySelectorAll('select[data-f="project_id"]').forEach((el) => el.addEventListener("change", () => { f.project_id = el.value; const pn = m.querySelector(".sd-pn"); if (pn) { pn.hidden = el.value !== OTHER_PROJECT; if (!pn.hidden) pn.focus(); } repaintLoc(); }));
       wireLoc();
       m.querySelectorAll("[data-t]").forEach((el) => el.addEventListener("input", () => { f.trades[el.dataset.t][el.dataset.tk] = el.value; const t = sum(f.trades, (x) => Number(x.workers) || 0); if (f.manpower === "") { const w = m.querySelector('[data-f="manpower"]'); w.placeholder = t || ""; w.value = t || ""; } $("#sd-tt", m).textContent = t ? "Total from trades: " + t : ""; }));
       m.querySelectorAll("[data-trm]").forEach((b) => b.onclick = () => { f.trades.splice(Number(b.dataset.trm), 1); paint(); });
@@ -2920,12 +2930,14 @@
         const workers = f.manpower !== "" ? Number(f.manpower) : sum(trades, (t) => t.workers);
         const need = (ok, msg) => { if (!ok) throw new Error(msg); };
         try {
-          need(f.project_id && f.report_date, "Choose the project and date.");
+          const isOther = f.project_id === OTHER_PROJECT, pid = isOther ? "" : f.project_id, pname = isOther ? String(f.project_name || "").trim() : "";
+          need((pid || pname) && f.report_date, isOther ? "Type the project name." : "Choose the project and date.");
+          const plabel = pid ? projLabel(pid) : pname;
           need(workers > 0 || s === "Overtime" && workers >= 0 && trades.length, "Enter the number of workers.");
           if (s === "Morning") need(f.plan.trim(), "Write the plan for today.");
           else { need(f.work_done.trim(), "Write the work done."); need(f.photos.length, "Add at least one photo."); }
           if (s === "Overtime") { need(f.ot_start && f.ot_end, "Enter the overtime start and end time."); need(f.plan.trim(), "Write the reason for overtime."); }
-          const dup = db.daily_reports.find((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === f.project_id && d.report_date === f.report_date && (d.session || "End of day") === s);
+          const dup = db.daily_reports.find((d) => d.kind !== "Design" && d.author_id === u.id && (d.project_id || "") === pid && (pid || String(d.project_name || "").trim().toLowerCase() === pname.toLowerCase()) && d.report_date === f.report_date && (d.session || "End of day") === s);
           need(!dup, dup && dup._pending ? "Your " + s.toLowerCase() + " report is waiting to send. Open it in Daily report and press Edit report to change it." : "You already sent the " + s.toLowerCase() + " report for this project and date. Open it and press Edit report to change it.");
           need(!locBusy, "Still checking your location. Wait a moment.");
           const lc = locNow();
@@ -2934,13 +2946,13 @@
           lock(true); e.target.textContent = "Sending…";
           const sentAt = nowIso(), li = lateInfo(sentAt, s);
           const caps = f.photos.map((_, i) => (f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));
-          const base = { kind: "Site", session: s, project_id: f.project_id, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
+          const base = { kind: "Site", session: s, project_id: pid, project_name: pname, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
             work_done: f.work_done.trim(), issues: s === "End of day" ? f.issues.trim() : "", plan: f.plan.trim(), safety_note: f.safety_note.trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "",
             captions: caps, photo: "", entries: [], status: "Submitted", reviewed_by: "", submitted_at: sentAt,
             lat: pos && !pos.error ? pos.lat : null, lng: pos && !pos.error ? pos.lng : null, loc_acc: pos && !pos.error ? pos.acc : null, distance_m: lc.distance_m, loc_status: lc.loc_status,
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(), late: li.late, late_minutes: li.late_minutes };
-          const summ = projLabel(f.project_id) + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
-          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + projLabel(f.project_id); ob[ob.length - 1].tg = !!(f.tg && canTg(u)); setOutbox(ob);
+          const summ = plabel + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
+          const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + plabel; ob[ob.length - 1].tg = !!(f.tg && canTg(u)); setOutbox(ob);
             try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
             render(); closeAllModals(); toast("No internet. The report is saved on this phone and will send by itself.", false); };
           if (offlineNow()) { goOffline(); return; }
@@ -2949,19 +2961,19 @@
           catch (netE) { if (isNetErr(netE)) { goOffline(netE.partial); return; } throw netE; }
           e.target.textContent = "Sending…";
           let rec;
-          try { rec = await save("daily_reports", { kind: "Site", session: s, project_id: f.project_id, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
+          try { rec = await save("daily_reports", { kind: "Site", session: s, project_id: pid, project_name: pname, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
             work_done: f.work_done.trim(), issues: s === "End of day" ? f.issues.trim() : "", plan: f.plan.trim(), safety_note: f.safety_note.trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "",
             photos, captions: f.photos.map((_, i) => (f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : "")), photo: "", entries: [], status: "Submitted", reviewed_by: "", submitted_at: sentAt,
             lat: pos && !pos.error ? pos.lat : null, lng: pos && !pos.error ? pos.lng : null, loc_acc: pos && !pos.error ? pos.acc : null, distance_m: lc.distance_m, loc_status: lc.loc_status,
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(),
             // With the shared database the server sets the send time and the late flag, so a wrong phone clock cannot change them
             late: Store.mode === "supabase" ? null : li.late, late_minutes: Store.mode === "supabase" ? -1 : li.late_minutes },
-            (r) => projLabel(f.project_id) + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
+            (r) => plabel + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
           } catch (netE) { if (isNetErr(netE)) { goOffline(photos); return; } throw netE; }
           try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
           if (f.tg && canTg(u)) reportToTelegram(rec.id); // v34: a copy to his own Telegram, in the background
           render(); dropModal(); // the sent form is finished: Report sent takes its place
-          openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(projLabel(rec.project_id))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
+          openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(repLabel(rec))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
             <p class="quick" style="justify-content:center">${locChip(rec)}${lateChip(rec)}</p>${rec.late ? `<p class="muted small">Morning reports are due before ${LATE_AT}. Your PM and the MD have been told.</p>` : ""}
             <p class="muted">Download the photo report as a PDF to share with the client or the office.</p>
             <div class="quick" style="justify-content:center">${btn("PDF in English", () => reportPdf(rec, "en"), "primary")}${btn("PDF ជាភាសាខ្មែរ", () => reportPdf(rec, "km"), "primary")}${btn("Close", closeAllModals)}</div></div>`);
@@ -3184,7 +3196,7 @@
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
         + (canEditReport(u, d) ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the sender; v37: also QS and the MD (never the location)
         + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : ""); // v37: anyone who opens it gets the client-group copy
-      detail(projLabel(d.project_id) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
+      detail(repLabel(d) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],
         ss === "Morning" ? ["Plan for today", `<span class="pre">${esc(d.plan)}</span>`] : ["Work done", `<span class="pre">${esc(d.work_done)}</span>`],
@@ -3220,13 +3232,13 @@
           { label: "Status", get: (d) => (d._pending ? '<span class="chip w">Waiting to send</span>' : badge(d.status)) + (reportPhotos(d).length ? " 📷" : "") }], rows, openDaily)}`;
     }
     const exp = siteExpected(u).filter((x) => !state.project || x.m.project_id === state.project);
-    const rows = db.daily_reports.filter((d) => d.kind !== "Design" && inScope(u, d.project_id)).filter(byProjectFilter).filter((d) => matchSearch(d, ["work_done", "issues"]))
+    const rows = db.daily_reports.filter((d) => d.kind !== "Design" && (inScope(u, d.project_id) || d.author_id === u.id)).filter(byProjectFilter).filter((d) => matchSearch(d, ["work_done", "issues"]))
       .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)) || String(b.submitted_at || "").localeCompare(String(a.submitted_at || "")));
     return `<h1>Daily Reports</h1><p class="muted">Site engineers report up to three times a day per project: Morning, End of day (5 PM) and Overtime. Each report can be downloaded as a PDF photo report in English or Khmer.</p>${T.html}
       ${todayStrip("Site reports today", exp.map((x) => ({ done: x.done, late: x.rs.some((r) => r.late), label: staffName(x.m.staff_id), proj: projLabel(x.m.project_id),
         sub: x.rs.length ? x.rs.map((r) => (r.session || "End of day") + (r.late ? " (late)" : "")).join(" + ") : "not sent yet" })))}
       ${toolbar(u, { buttons: btns })}
-      ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) + `<br><small>sent ${rTime(d.submitted_at || d.created_at)}</small>` + (d.late ? `<br>${lateChip(d)}` : "") }, { label: "Session", get: (d) => badge(d.session || "End of day") }, { label: "Project", get: (d) => esc(projLabel(d.project_id)) }, { label: "By", get: (d) => esc(staffName(d.author_id)) },
+      ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) + `<br><small>sent ${rTime(d.submitted_at || d.created_at)}</small>` + (d.late ? `<br>${lateChip(d)}` : "") }, { label: "Session", get: (d) => badge(d.session || "End of day") }, { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "By", get: (d) => esc(staffName(d.author_id)) },
         { label: "Workers", get: (d) => esc(d.manpower) }, { label: "Work done", get: (d) => esc(String((d.session === "Morning" ? d.plan : d.work_done) || "").replace(/\n/g, " · ").slice(0, 80)) },
         { label: "Photos", get: (d) => { const ph = reportPhotos(d); return ph.length ? `<span class="thumbs">${ph.slice(0, 3).map((p) => `<img src="${esc(p)}" alt="" loading="lazy">`).join("")}${ph.length > 3 ? `<b>+${ph.length - 3}</b>` : ""}</span>` : ""; } },
         { label: "Location", get: (d) => locChip(d) || '<span class="muted small">not recorded</span>' },
@@ -3271,7 +3283,7 @@
         toast("Revision " + (Number(d.revision) + 1) + " created as Draft");
       })));
     const href = fileHref(d.file_url);
-    detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(projLabel(d.project_id))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
+    detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(repLabel(d))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
       ["Owner", esc(staffName(d.owner_id))], ["Due", fmtDate(d.due_date)], ["Progress", bar(d.progress) + " " + esc(d.progress || 0) + "%"], ["Status", badge(d.status)], ["Comments", esc(d.notes)],
       ["File", href ? `<a href="${esc(href)}" target="_blank" rel="noopener">📄 ${esc(d.file_name || "Open PDF")}</a>` : '<span class="muted small">No PDF yet</span>']], acts.join(""),
       href && !isPhoneView() ? `<iframe class="pdf" src="${esc(href)}" title="PDF preview"></iframe>` : "");
@@ -3298,7 +3310,7 @@
         await save("documents", Object.assign(v, { revision: 0, status: "Draft", owner_id: u.id, notes: "", file_url: url, progress: url ? 50 : 10 }), "New document " + v.doc_no);
       }), "primary") : "" })}
       ${table([{ label: "No.", get: (d) => `<b>${esc(d.doc_no)}</b>` + (d.file_url ? ' <span title="PDF attached">📄</span>' : "") }, { label: "Rev", get: (d) => esc(d.revision) }, { label: "Title", get: (d) => esc(d.title) },
-        { label: "Project", get: (d) => esc(projLabel(d.project_id)) }, { label: "Owner", get: (d) => esc(staffName(d.owner_id)) },
+        { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "Owner", get: (d) => esc(staffName(d.owner_id)) },
         { label: "Progress", get: (d) => bar(d.progress || 0) + `<small>${esc(d.progress || 0)}%</small>` },
         { label: "Due", get: (d) => fmtDate(d.due_date) + (["Draft", "In review"].includes(d.status) && d.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Status", get: (d) => badge(d.status) }], rows, openDoc)}`;
   };
@@ -5376,7 +5388,7 @@
     const stCls = (r) => (r.status === "Pending" ? "st-wait" : r.status === "Approved" ? (db.purchase_orders.some((p) => p.request_id === r.id) ? "st-po" : "st-ok") : "st-bad");
     const stTxt = (r) => (r.status === "Pending" ? "Waiting · " + stepWho((r.steps || [])[r.step_index]) : r.status === "Approved" && db.purchase_orders.some((p) => p.request_id === r.id) ? "PO " + db.purchase_orders.find((p) => p.request_id === r.id).status.toLowerCase() : r.status);
     const reqIcon = (t) => (["Material", "Purchase"].includes(t) ? "stock" : ["Payment", "Petty cash"].includes(t) ? "money" : "clock");
-    const recentHtml = `<ul class="ship">${recent.map((r) => `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.ref_no)} ${esc(r.title)}</b><small><span class="st ${stCls(r)}">${esc(stTxt(r))}</span> · ${esc(projLabel(r.project_id) || "Office")} · ${fmtDate(r.created_at)}</small></span></li>`).join("")}</ul>`;
+    const recentHtml = `<ul class="ship">${recent.map((r) => `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.ref_no)} ${esc(r.title)}</b><small><span class="st ${stCls(r)}">${esc(stTxt(r))}</span> · ${esc(repLabel(r) || "Office")} · ${fmtDate(r.created_at)}</small></span></li>`).join("")}</ul>`;
 
     // Spend by category donut (top three cost lines, the rest grouped)
     const lines = [...pids].flatMap((id) => costLinesOf(id));
@@ -5421,7 +5433,7 @@
     const lateBy = {}; monthSite.filter((d) => d.late).forEach((d) => { lateBy[d.author_id] = (lateBy[d.author_id] || []).concat([d]); });
     const awayN = monthSite.filter((d) => d.loc_status === "Away from site" || d.loc_status === "No location");
     const lateHtml = `<h4 style="margin-top:0">Late morning reports this month <small class="muted">(after ${LATE_AT})</small></h4>${Object.keys(lateBy).length ? `<ul class="todo">${Object.entries(lateBy).sort((a, b) => b[1].length - a[1].length).map(([id, list]) => `<li data-act="${act(() => openDaily(list[0]))}"><span class="kind late-k">${list.length}×</span><b>${esc(staffName(id))}</b><small>last: ${fmtDate(list[0].report_date)} sent ${esc(timeOf(list[0].submitted_at))}</small></li>`).join("")}</ul>` : '<p class="muted small">None. Everyone reported on time.</p>'}
-      <h4>Reports not sent from site this month</h4>${awayN.length ? `<ul class="todo">${awayN.map((d) => `<li data-act="${act(() => openDaily(d))}"><span class="kind late-k">GPS</span><b>${esc(staffName(d.author_id))} · ${esc(projLabel(d.project_id))}</b><small>${esc(d.loc_status)}${d.distance_m ? " · " + fmtDist(d.distance_m) : ""}${d.loc_note ? " · " + esc(d.loc_note) : ""}</small></li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
+      <h4>Reports not sent from site this month</h4>${awayN.length ? `<ul class="todo">${awayN.map((d) => `<li data-act="${act(() => openDaily(d))}"><span class="kind late-k">GPS</span><b>${esc(staffName(d.author_id))} · ${esc(repLabel(d))}</b><small>${esc(d.loc_status)}${d.distance_m ? " · " + fmtDist(d.distance_m) : ""}${d.loc_note ? " · " + esc(d.loc_note) : ""}</small></li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
     const checks = lateHtml + `<h4>Possible split orders</h4>${flagged.length ? `<ul class="todo">${flagged.map((p) => `<li data-act="${act(() => openPO(p))}"><span class="kind">PO</span><b>${esc(p.po_no + " " + p.description)}</b><small>${esc(supplierName(p.supplier_id))} · ${money(p.amount)}</small></li>`).join("")}</ul>` : '<p class="muted small">None flagged.</p>'}
       <h4>Permission changes</h4>${adminActs.length ? `<ul class="hist">${adminActs.map((a) => `<li><small>${fmtDate(a.at)} · ${esc(staffName(a.actor_id))}</small><br>${esc(a.summary)}</li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
 

@@ -142,7 +142,8 @@ create table public.daily_reports (
   late_minutes int,
   edited_at timestamptz,
   edited_by text,
-  design_meta jsonb
+  design_meta jsonb,
+  project_name text
 );
 
 create table public.requests (

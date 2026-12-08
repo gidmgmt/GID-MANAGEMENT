@@ -1185,3 +1185,7 @@ Object.assign(window.GID_KM, {
   );
 })();
 Object.assign(window.GID_KM, { "MANAGING DIRECTOR": "នាយកគ្រប់គ្រង", "PROJECT MANAGER": "អ្នកគ្រប់គ្រងគម្រោង", "QUANTITY SURVEYOR": "អ្នកវាស់វែងបរិមាណ", "ADMINISTRATION": "រដ្ឋបាល" });
+// v57 site report: any company project
+Object.assign(window.GID_KM, { "Other company projects": "គម្រោងផ្សេងទៀតរបស់ក្រុមហ៊ុន", "There is no active project to report on yet.": "មិនទាន់មានគម្រោងសកម្មសម្រាប់រាយការណ៍នៅឡើយទេ។" });
+Object.assign(window.GID_KM, { "Other project (type the name)": "គម្រោងផ្សេង (វាយឈ្មោះ)", "Type the project name": "វាយឈ្មោះគម្រោង", "Type the project name.": "សូមវាយឈ្មោះគម្រោង។", "Other project": "គម្រោងផ្សេង" });
+Object.assign(window.GID_KM, { "Other project: no site pin": "គម្រោងផ្សេង៖ មិនមានទីតាំងការដ្ឋាន", "Your location is still recorded with the report.": "ទីតាំងរបស់អ្នកនៅតែត្រូវបានកត់ត្រាជាមួយរបាយការណ៍។" });

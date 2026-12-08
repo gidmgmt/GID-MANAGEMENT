@@ -14,7 +14,7 @@ const pax = (n) => String(Math.max(0, Number(n) || 0)).padStart(2, "0") + " pax"
 export function reportText(r, p, author) {
   const s = r.session || "End of day";
   const out = [];
-  out.push(`Project: ${p.name || p.code || ""}`);
+  out.push(`Project: ${p.name || p.code || r.project_name || ""}`);
   out.push(`Subject: Daily Report (${s})`);
   if (p.start_date && p.end_date) {
     const total = dayNo(p.end_date) - dayNo(p.start_date) + 1, now = dayNo(r.report_date) - dayNo(p.start_date) + 1;
