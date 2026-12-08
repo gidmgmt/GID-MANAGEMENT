@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 58
+- **Weekly progress report for the client (approved by Jack):** Daily report → Weekly (client). After each week the PM and the project's site engineers see "Weekly report ready to check": the system has written the draft from Monday to Saturday's site reports (summary, work done, next week, issues, workers and weather, toolbox talks, inspections). They check it, type this week's % per work package (this also updates the project progress) and make the PDF in English or Khmer, then Mark sent to client.
+- **Planned progress:** set once per project with "Set planned dates" (planned start and finish of each work package), in the weekly report or on the project page.
+- **Photos:** always the 6 newest photos of that week. **MD review:** only the MD sees the review status; the sheet shows "Approved by" only after the MD presses Mark reviewed. No generated date on the sheet.
+- Database: supabase/update-v58.sql (weekly_reports table).
+
 ## Version 57
 - **Site report for any project (asked by Jack):** the project list in Site report now shows My projects first, then Other company projects, and at the bottom **Other project (type the name)**, which opens a box to type a project that is not in the system yet. The typed name shows on the report, the list, the PDF and the Telegram copy. A typed project has no site pin, so only the location is recorded.
 - Database: supabase/update-v57.sql (daily_reports.project_name). The gid-files helper prints the typed name in the Telegram copy.

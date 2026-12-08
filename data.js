@@ -77,6 +77,9 @@
     holidays: { date: "date", name: "text", name_km: "text", year: "int" },
     // v55 report medals: one row per medal won (id = md-<staff>-<tier>-<first day of the streak>, so a medal is never given twice for one streak);
     // seen_at = when the winner saw the pop-up
+    // v58 weekly progress report for the client (one per project and week, Monday to Saturday)
+    weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
+      planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz" },
     medal_awards: { staff_id: "text", tier: "text", streak_start: "date", days: "int", awarded_on: "date", seen_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
@@ -621,7 +624,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [] };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [] };
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });

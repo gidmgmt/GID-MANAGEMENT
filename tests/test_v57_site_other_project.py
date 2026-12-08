@@ -66,7 +66,11 @@ async def main():
         await pg.keyboard.press("Escape")
 
         # Khmer: group names translated
-        await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))"); await pg.reload(); await pg.wait_for_timeout(800)
+        await login(pg, "s11", "daily"); await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))")
+        for _ in range(2):
+            try: await pg.goto("http://localhost/index.html?km=1#daily"); break
+            except Exception: await pg.wait_for_timeout(600)
+        await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(800)
         await pg.evaluate("() => { const b = [...document.querySelectorAll('.main .btn.primary')][0]; b && b.click(); }"); await pg.wait_for_timeout(1500)
         labels = await pg.evaluate("[...document.querySelectorAll('#modal select[data-f=project_id] optgroup')].map(g => g.label)")
         check("គម្រោងផ្សេងទៀតរបស់ក្រុមហ៊ុន" in labels, f"Khmer group names {labels}")

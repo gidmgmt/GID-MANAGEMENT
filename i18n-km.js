@@ -1189,3 +1189,31 @@ Object.assign(window.GID_KM, { "MANAGING DIRECTOR": "នាយកគ្រប់
 Object.assign(window.GID_KM, { "Other company projects": "គម្រោងផ្សេងទៀតរបស់ក្រុមហ៊ុន", "There is no active project to report on yet.": "មិនទាន់មានគម្រោងសកម្មសម្រាប់រាយការណ៍នៅឡើយទេ។" });
 Object.assign(window.GID_KM, { "Other project (type the name)": "គម្រោងផ្សេង (វាយឈ្មោះ)", "Type the project name": "វាយឈ្មោះគម្រោង", "Type the project name.": "សូមវាយឈ្មោះគម្រោង។", "Other project": "គម្រោងផ្សេង" });
 Object.assign(window.GID_KM, { "Other project: no site pin": "គម្រោងផ្សេង៖ មិនមានទីតាំងការដ្ឋាន", "Your location is still recorded with the report.": "ទីតាំងរបស់អ្នកនៅតែត្រូវបានកត់ត្រាជាមួយរបាយការណ៍។" });
+// v58 weekly progress report for the client
+Object.assign(window.GID_KM, {
+  "Weekly (client)": "ប្រចាំសប្តាហ៍ (ម្ចាស់គម្រោង)", "Weekly report ready to check": "របាយការណ៍ប្រចាំសប្តាហ៍រួចរាល់សម្រាប់ពិនិត្យ", "New weekly report": "របាយការណ៍ប្រចាំសប្តាហ៍ថ្មី",
+  "Weekly progress report for the client: written by the system from the week's daily reports (Monday to Saturday), checked by the PM or a site engineer, PDF in English or Khmer.": "របាយការណ៍វឌ្ឍនភាពប្រចាំសប្តាហ៍សម្រាប់ម្ចាស់គម្រោង៖ ប្រព័ន្ធសរសេរពីរបាយការណ៍ប្រចាំថ្ងៃ (ច័ន្ទ ដល់ សៅរ៍) PM ឬវិស្វករការដ្ឋានពិនិត្យ PDF ជាភាសាអង់គ្លេស ឬខ្មែរ។",
+  "MD review": "ការពិនិត្យរបស់ MD", "Reviewed": "បានពិនិត្យ", "Not yet": "មិនទាន់", "Ready": "រួចរាល់", "Sent to client": "បានផ្ញើទៅម្ចាស់គម្រោង",
+  "1. Executive summary *": "១. សេចក្តីសង្ខេប *", "Written by the system from the daily reports. Change it as you like.": "ប្រព័ន្ធសរសេរពីរបាយការណ៍ប្រចាំថ្ងៃ។ អ្នកអាចកែបាន។",
+  "2. Progress this week": "២. វឌ្ឍនភាពសប្តាហ៍នេះ", "Work package": "ផ្នែកការងារ", "Weight": "ទម្ងន់", "Last week": "សប្តាហ៍មុន", "This week %": "សប្តាហ៍នេះ %", "Planned": "ផែនការ",
+  "Planned progress is not set for this project yet. Tap “Set planned dates” to add the planned start and finish of each work package (once per project).": "មិនទាន់កំណត់វឌ្ឍនភាពតាមផែនការសម្រាប់គម្រោងនេះទេ។ ចុច “កំណត់កាលបរិច្ឆេទផែនការ” ដើម្បីបញ្ចូលថ្ងៃចាប់ផ្តើម និងបញ្ចប់នៃផ្នែកការងារនីមួយៗ (ម្តងក្នុងមួយគម្រោង)។",
+  "No work packages yet. Tap “Set planned dates” to choose them.": "មិនទាន់មានផ្នែកការងារ។ ចុច “កំណត់កាលបរិច្ឆេទផែនការ”។", "Set planned dates": "កំណត់កាលបរិច្ឆេទផែនការ",
+  "3. Works completed this week": "៣. ការងារបានបញ្ចប់សប្តាហ៍នេះ", "4. Look-ahead: next week": "៤. ផែនការសប្តាហ៍ក្រោយ", "5. Health and safety": "៥. សុខភាព និងសុវត្ថិភាព",
+  "Toolbox talks": "ការណែនាំសុវត្ថិភាព", "Lost-time incidents": "គ្រោះថ្នាក់បាត់បង់ពេលការងារ", "Near misses": "ករណីជិតកើតគ្រោះថ្នាក់",
+  "6. Issues and actions required": "៦. បញ្ហា និងសកម្មភាពដែលត្រូវការ", "Issue or decision needed": "បញ្ហា ឬការសម្រេចចិត្តដែលត្រូវការ", "Client": "ម្ចាស់គម្រោង", "Consultant": "អ្នកប្រឹក្សា",
+  "+ Add issue": "+ បន្ថែមបញ្ហា", "7. Progress photos (the 6 newest photos of the week)": "៧. រូបថតវឌ្ឍនភាព (រូបថតថ្មីបំផុត ៦ សន្លឹកនៃសប្តាហ៍)", "No photos in this week's site reports.": "មិនមានរូបថតក្នុងរបាយការណ៍ការដ្ឋានសប្តាហ៍នេះទេ។",
+  "Save draft": "រក្សាទុកសេចក្តីព្រាង", "Save and preview": "រក្សាទុក និងមើល", "Planned dates": "កាលបរិច្ឆេទផែនការ", "Planned start": "ថ្ងៃចាប់ផ្តើមតាមផែនការ", "Planned finish": "ថ្ងៃបញ្ចប់តាមផែនការ", "Save planned dates": "រក្សាទុកកាលបរិច្ឆេទផែនការ",
+  "Planned start and finish of each work package. The planned progress of every week is worked out from these dates. Set them once; change them if the programme changes.": "ថ្ងៃចាប់ផ្តើម និងបញ្ចប់តាមផែនការនៃផ្នែកការងារនីមួយៗ។ វឌ្ឍនភាពតាមផែនការរៀងរាល់សប្តាហ៍ត្រូវគណនាពីកាលបរិច្ឆេទទាំងនេះ។ កំណត់ម្តង ហើយកែបើកម្មវិធីការងារផ្លាស់ប្តូរ។",
+  "Mark reviewed": "សម្គាល់ថាបានពិនិត្យ", "Mark sent to client": "សម្គាល់ថាបានផ្ញើទៅម្ចាស់គម្រោង", "Waiting for your review": "កំពុងរង់ចាំការពិនិត្យរបស់អ្នក", "Progress photographs": "រូបថតវឌ្ឍនភាព",
+  "Week (any day of it)": "សប្តាហ៍ (ថ្ងៃណាមួយក្នុងសប្តាហ៍)", "Write the executive summary.": "សូមសរសេរសេចក្តីសង្ខេប។", "Weekly report saved": "បានរក្សាទុករបាយការណ៍ប្រចាំសប្តាហ៍", "Draft saved": "បានរក្សាទុកសេចក្តីព្រាង",
+  "Planned dates saved": "បានរក្សាទុកកាលបរិច្ឆេទផែនការ", "Marked reviewed: the sheet now shows Approved by": "បានសម្គាល់ថាបានពិនិត្យ៖ របាយការណ៍បង្ហាញ “អនុម័តដោយ”", "Marked as sent to the client": "បានសម្គាល់ថាបានផ្ញើទៅម្ចាស់គម្រោង",
+  "Set the project's work packages first: Projects → Update progress.": "សូមកំណត់ផ្នែកការងាររបស់គម្រោងជាមុនសិន៖ គម្រោង → ធ្វើបច្ចុប្បន្នភាពវឌ្ឍនភាព។"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^The system has written the draft for week (\d+) \((.+)\) from the daily reports\. Check it and send it to the client\.$/, (m) => "ប្រព័ន្ធបានសរសេរសេចក្តីព្រាងសប្តាហ៍ទី " + m[1] + " (" + m[2] + ") ពីរបាយការណ៍ប្រចាំថ្ងៃ។ សូមពិនិត្យ ហើយផ្ញើទៅម្ចាស់គម្រោង។"],
+  [/^(.+) · check draft$/, (m) => m[1] + " · ពិនិត្យសេចក្តីព្រាង"],
+  [/^Overall: (\d+)%( · planned (\d+)%)?$/, (m) => "សរុប៖ " + m[1] + "%" + (m[2] ? " · ផែនការ " + m[3] + "%" : "")],
+  [/^Week (\d+) · (.+) · (\d+) daily reports$/, (m) => "សប្តាហ៍ទី " + m[1] + " · " + m[2] + " · របាយការណ៍ប្រចាំថ្ងៃ " + m[3]],
+  [/^Reviewed by you (.+)$/, (m) => "អ្នកបានពិនិត្យ " + m[1]],
+  [/^Check the dates of (.+): the finish must be after the start\.$/, (m) => "សូមពិនិត្យកាលបរិច្ឆេទរបស់ " + m[1] + "៖ ថ្ងៃបញ្ចប់ត្រូវនៅក្រោយថ្ងៃចាប់ផ្តើម។"]
+);

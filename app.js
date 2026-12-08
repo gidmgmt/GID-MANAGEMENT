@@ -104,7 +104,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -1019,6 +1019,259 @@
       mini: (t) => `<div class="rp-mini"><span><b>${t}</b> · ${esc(p.code)} ${esc(p.name)} · ${esc(rDate(d.report_date, lang))} · ${esc(L.sessions[s])}</span><span>${esc(no)}</span></div>`,
       contTitle: L.title + " (" + L.cont + ")", photoTitle: L.sitePhotos, blocks: reportBlocks(d, L, lang),
       photos: ph.map((src, i) => ({ src, cap: caps[i] || "" })), footLeft: L.generated + " " + esc(pdfGenerated(lang)), pageLabel: L.page });
+  }
+
+  // ================= v58 weekly progress report for the client (approved by Jack) =================
+  // One report per project and week (Monday to Saturday). The system writes the draft from the week's site reports,
+  // inspections, safety records and photos; the PM or a site engineer of the project checks it and sends the PDF to the client.
+  // Planned progress comes from the planned start and finish of each scope (set once per project in Update progress).
+  // The MD may review it: only then the sheet shows "Approved by"; the review status is shown in the system to the MD only.
+  const weekMon = (iso) => isoAdd(iso, -((dOf(iso).getDay() + 6) % 7));
+  const weekNo = (iso) => { const d = dOf(isoAdd(weekMon(iso), 3)), y0 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y0) / 86400000 - 3 + ((y0.getDay() + 6) % 7)) / 7); };
+  const dayIdx = (iso) => Math.floor(dOf(iso).getTime() / 86400000);
+  // planned % of one scope on a date: straight line from its planned start to its planned finish
+  function plannedOf(x, iso) {
+    if (!x.plan_start || !x.plan_end) return null;
+    const a = dayIdx(x.plan_start), b = dayIdx(x.plan_end), t = dayIdx(iso);
+    if (b < a) return null; if (t < a) return 0; if (t >= b) return 100;
+    return Math.round((t - a + 1) * 100 / (b - a + 1));
+  }
+  function plannedProject(list, iso) {
+    const ok = list.filter((x) => plannedOf(x, iso) != null), tw = ok.reduce((a, x) => a + (Number(x.weight) || 0), 0);
+    if (!ok.length || ok.length < list.length || !tw) return null;
+    return Math.round(ok.reduce((a, x) => a + (Number(x.weight) || 0) * plannedOf(x, iso), 0) / tw);
+  }
+  const canWeekly = (u, p) => !!(u && p && (canUpdateProgress(u, p) || boss(u)));
+  const wLines = (t) => String(t || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim()).filter(Boolean);
+  const wUniq = (arr) => { const seen = new Set(); return arr.filter((x) => { const k = x.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }); };
+  // everything the sheet needs for one project and week, worked out from the records (nothing is saved here)
+  function weeklyFacts(p, ws) {
+    const days = [0, 1, 2, 3, 4, 5].map((k) => isoAdd(ws, k)), we = days[5];
+    const reps = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id && !d._pending && d.report_date >= ws && d.report_date <= we);
+    const byDay = days.map((d) => { const rs = reps.filter((r) => r.report_date === d), eod = rs.find((r) => (r.session || "End of day") === "End of day"), mo = rs.find((r) => r.session === "Morning");
+      return { date: d, workers: Math.max(0, ...rs.filter((r) => r.session !== "Overtime").map((r) => Number(r.manpower) || 0)), weather: (eod || mo || {}).weather || "", reported: rs.length > 0 }; });
+    const eods = reps.filter((r) => (r.session || "End of day") === "End of day").sort((a, b) => String(a.report_date).localeCompare(String(b.report_date)));
+    const prev = db.weekly_reports.filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    const scopes = scopesOf(p);
+    const sat = db.safety.filter((s) => s.project_id === p.id && s.rec_date >= ws && s.rec_date <= we);
+    const insp = db.inspections.filter((i) => i.project_id === p.id && i.insp_date >= ws && i.insp_date <= we);
+    const inWeek = (iso) => { const d = iso ? dateInPP(iso) : ""; return d >= ws && d <= we; };
+    // photos: the 6 newest photos of the week (end of day first, then the others), newest first
+    const photos = [];
+    reps.slice().sort((a, b) => String(b.submitted_at || b.report_date).localeCompare(String(a.submitted_at || a.report_date))).forEach((r) => {
+      reportPhotos(r).forEach((src, i) => photos.push({ src, cap: (r.captions || [])[i] || "", date: r.report_date, at: r.submitted_at || r.report_date, k: i })); });
+    photos.sort((a, b) => String(b.at).localeCompare(String(a.at)) || b.k - a.k);
+    return {
+      days: byDay, reports: reps.length, eods: eods.length,
+      manDays: byDay.reduce((a, d) => a + d.workers, 0), avg: Math.round(byDay.filter((d) => d.workers).reduce((a, d) => a + d.workers, 0) / Math.max(1, byDay.filter((d) => d.workers).length)),
+      overtime: reps.filter((r) => r.session === "Overtime").length,
+      works: wUniq(eods.flatMap((r) => wLines(r.work_done))).slice(0, 14),
+      lookahead: wUniq(wLines((eods[eods.length - 1] || {}).plan)).slice(0, 8),
+      issues: wUniq(eods.flatMap((r) => wLines(r.issues))).slice(0, 8),
+      prevIssues: prev ? (prev.issues || []).filter((x) => x.status !== "Closed") : [],
+      prevScopes: prev ? (prev.packages || []) : [],
+      scopes, actual: overallProgress(scopes), planned: plannedProject(scopes, we),
+      toolbox: reps.filter((r) => r.session === "Morning" && String(r.safety_note || "").trim()).length + sat.filter((s) => s.rec_type === "Toolbox talk").length,
+      incidents: sat.filter((s) => s.rec_type === "Incident").length, nearMiss: sat.filter((s) => s.rec_type === "Near miss").length,
+      inspections: insp.length, inspPassed: insp.filter((i) => /pass/i.test(i.result || "")).length,
+      defectsRaised: db.defects.filter((d) => d.project_id === p.id && inWeek(d.created_at)).length, defectsClosed: db.defects.filter((d) => d.project_id === p.id && inWeek(d.closed_at)).length,
+      photos: photos.slice(0, 6), weekEnd: we,
+    };
+  }
+  function weeklyDraft(p, ws) {
+    const F = weeklyFacts(p, ws), prevBy = (s) => (F.prevScopes.find((x) => x.scope === s) || {}).progress;
+    const packages = F.scopes.map((x) => ({ scope: x.scope, weight: Number(x.weight) || 0, last: prevBy(x.scope) != null ? prevBy(x.scope) : Number(x.progress) || 0, progress: Number(x.progress) || 0, planned: plannedOf(x, F.weekEnd) }));
+    const gap = F.planned == null ? ` Overall progress is ${F.actual}%.` : ` Overall progress is ${F.actual}% against a planned ${F.planned}%.`;
+    const trim = (x) => x.replace(/[.;\s]+$/, ""), list = (arr) => arr.map(trim).join("; ");
+    const summary = (F.works.length ? "Works progressed this week: " + list(F.works.slice(0, 3)) + "." : "Works continued on site this week.") + gap
+      + (F.issues.length ? " Open points: " + list(F.issues.slice(0, 2)) + "." : "");
+    const issues = F.prevIssues.map((x) => Object.assign({}, x)).concat(F.issues.filter((t) => !F.prevIssues.some((x) => x.desc.toLowerCase() === t.toLowerCase())).map((t) => ({ desc: t, by: "GID", needed: "", status: "Open" })));
+    return { project_id: p.id, week_start: ws, week_no: weekNo(ws), status: "Draft", summary, works: F.works.join("\n"), lookahead: F.lookahead.join("\n"), issues, packages,
+      planned: F.planned, actual: F.actual, safety: { toolbox: F.toolbox, incidents: F.incidents, near_miss: F.nearMiss } };
+  }
+  const weeklyNo = (w) => { const p = byId("projects", w.project_id) || {}; return "WPR-" + (String(p.code || "").replace(/\D/g, "") || "X") + "-W" + String(w.week_no || weekNo(w.week_start)).padStart(2, "0"); };
+  const wDate = (iso, lang) => (iso ? rDate(iso, lang) : "");
+  const WL = {
+    en: { title: "WEEKLY PROGRESS REPORT", no: "Report No.", project: "Project", client: "Client", location: "Location", period: "Report period", week: "Week", contract: "Contract period", elapsed: "Time elapsed",
+      day: (a, b, c) => `Day ${a} of ${b} (${c}%)`, prepared: "Prepared by", approved: "Approved by", s1: "Executive summary", s2: "Progress overview", planned: "Planned progress", actual: "Actual progress", variance: "Variance",
+      thisWeek: "Progress this week", overall: "Overall progress", pkg: "Work package", weight: "Weight", lastW: "Last week", thisW: "This week", status: "Status", s3: "Manpower and weather", dayH: "Day", workers: "Workers", weather: "Weather",
+      avg: "Average workers", manDays: "Total man-days", ot: "Overtime", s4: "Works completed this week", s5: "Look-ahead: next week", s6: "Health and safety", toolbox: "Toolbox talks held", lti: "Lost-time incidents", near: "Near misses reported",
+      s7: "Quality", insp: "Inspections held", passed: "passed", defects: "Defects raised / closed", s8: "Issues and actions required", desc: "Description", by: "Action by", needed: "Needed by", s9: "Sign-off",
+      prepGID: "Prepared by (GID)", appGID: "Approved by (GID)", recv: "Received by (Client)", sig: "Name · Signature · Date", photos: "Progress photographs", photo: "Photo", none: "None this week.",
+      noPlan: "Planned dates not set", st: { done: "Completed", ok: "On track", behind: "Behind plan", start: "Not started" }, perDay: "/ day", evenings: (n) => n + (n === 1 ? " evening" : " evenings"),
+      page: (a, b) => "Page " + a + " of " + b, cont: "continued", foot: "Green In Design Co., Ltd · Structure · Architecture · MEP · ELV" },
+    km: { title: "របាយការណ៍វឌ្ឍនភាពប្រចាំសប្តាហ៍", no: "លេខរបាយការណ៍", project: "គម្រោង", client: "ម្ចាស់គម្រោង", location: "ទីតាំង", period: "រយៈពេលរបាយការណ៍", week: "សប្តាហ៍", contract: "រយៈពេលកិច្ចសន្យា", elapsed: "ពេលវេលាបានកន្លង",
+      day: (a, b, c) => `ថ្ងៃទី ${a} នៃ ${b} (${c}%)`, prepared: "រៀបចំដោយ", approved: "អនុម័តដោយ", s1: "សេចក្តីសង្ខេប", s2: "ទិដ្ឋភាពវឌ្ឍនភាព", planned: "វឌ្ឍនភាពតាមផែនការ", actual: "វឌ្ឍនភាពជាក់ស្តែង", variance: "គម្លាត",
+      thisWeek: "វឌ្ឍនភាពសប្តាហ៍នេះ", overall: "វឌ្ឍនភាពសរុប", pkg: "ផ្នែកការងារ", weight: "ទម្ងន់", lastW: "សប្តាហ៍មុន", thisW: "សប្តាហ៍នេះ", status: "ស្ថានភាព", s3: "កម្លាំងពលកម្ម និងអាកាសធាតុ", dayH: "ថ្ងៃ", workers: "កម្មករ", weather: "អាកាសធាតុ",
+      avg: "កម្មករជាមធ្យម", manDays: "ថ្ងៃពលកម្មសរុប", ot: "ថែមម៉ោង", s4: "ការងារបានបញ្ចប់សប្តាហ៍នេះ", s5: "ផែនការសប្តាហ៍ក្រោយ", s6: "សុខភាព និងសុវត្ថិភាព", toolbox: "ការណែនាំសុវត្ថិភាព", lti: "គ្រោះថ្នាក់បាត់បង់ពេលការងារ", near: "ករណីជិតកើតគ្រោះថ្នាក់",
+      s7: "គុណភាព", insp: "ការត្រួតពិនិត្យ", passed: "ឆ្លងកាត់", defects: "កំហុសបានរកឃើញ / បានបិទ", s8: "បញ្ហា និងសកម្មភាពដែលត្រូវការ", desc: "ការពិពណ៌នា", by: "អ្នកទទួលខុសត្រូវ", needed: "ត្រូវការនៅ", s9: "ហត្ថលេខា",
+      prepGID: "រៀបចំដោយ (GID)", appGID: "អនុម័តដោយ (GID)", recv: "ទទួលដោយ (ម្ចាស់គម្រោង)", sig: "ឈ្មោះ · ហត្ថលេខា · កាលបរិច្ឆេទ", photos: "រូបថតវឌ្ឍនភាព", photo: "រូបថត", none: "មិនមានសប្តាហ៍នេះ។",
+      noPlan: "មិនទាន់កំណត់កាលបរិច្ឆេទផែនការ", st: { done: "បានបញ្ចប់", ok: "តាមផែនការ", behind: "យឺតជាងផែនការ", start: "មិនទាន់ចាប់ផ្តើម" }, perDay: "/ ថ្ងៃ", evenings: (n) => n + " ល្ងាច",
+      page: (a, b) => "ទំព័រ " + a + "/" + b, cont: "បន្ត", foot: "Green In Design Co., Ltd · Structure · Architecture · MEP · ELV" },
+  };
+  const WKM = { "Open": "បើក", "In progress": "កំពុងដំណើរការ", "Closed": "បានបិទ", "Client": "ម្ចាស់គម្រោង", "GID": "GID", "Consultant": "អ្នកប្រឹក្សា" };
+  function weeklyBlocks(w, lang) {
+    const L = WL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), km = lang === "km", T = (x) => (km && WKM[x]) || x;
+    const pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {}, md = w.md_reviewed_by ? byId("staff", w.md_reviewed_by) : null;
+    const tot = p.start_date && p.end_date ? dayIdx(p.end_date) - dayIdx(p.start_date) + 1 : 0, now = p.start_date ? Math.min(tot, dayIdx(F.weekEnd) - dayIdx(p.start_date) + 1) : 0;
+    const pkgs = w.packages || [], planned = w.planned, actual = w.actual, lastAct = overallProgress(pkgs.map((x) => ({ weight: x.weight, progress: x.last })));
+    const stOf = (x) => x.progress >= 100 ? ["ok", L.st.done] : !x.progress ? ["", L.st.start] : x.planned != null && x.progress < x.planned - 5 ? ["wr", L.st.behind] : ["ok", L.st.ok];
+    const kp = (k, v, cls) => `<div><small>${k}</small><b class="${cls || ""}">${v}</b></div>`;
+    const info = `<div class="wr-info">${[[L.project, `${esc(p.name || "")} (${esc(p.code || "")})`], [L.client, esc(p.client || "")], [L.location, esc(p.location || "")],
+      [L.period, `${L.week} ${w.week_no || weekNo(w.week_start)} · ${esc(wDate(w.week_start, lang))} – ${esc(wDate(F.weekEnd, lang))}`],
+      [L.contract, p.start_date && p.end_date ? `${esc(wDate(p.start_date, lang))} – ${esc(wDate(p.end_date, lang))}` : "—"], [L.elapsed, tot > 0 && now > 0 ? L.day(now, tot, Math.round(now * 100 / tot)) : "—"],
+      [L.prepared, esc((pm.name || "") + (pm.title ? ", " + pm.title : ""))], md ? [L.approved, esc(md.name + (md.title ? ", " + md.title : ""))] : null].filter(Boolean)
+      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</div>`;
+    const h = (n, t) => `<h2 class="wr-h"><i>${n}</i>${t}</h2>`;
+    const blocks = [info, h(1, L.s1) + `<p class="wr-p">${esc(w.summary || "").replace(/\n/g, "<br>")}</p>`];
+    blocks.push(h(2, L.s2) + `<div class="wr-kp">${kp(L.planned, planned == null ? "—" : planned + "%")}${kp(L.actual, actual + "%")}${kp(L.variance, planned == null ? "—" : (actual - planned > 0 ? "+" : actual - planned < 0 ? "−" : "") + Math.abs(actual - planned) + "%", planned != null && actual < planned ? "wr-warn" : "")}${kp(L.thisWeek, (actual - lastAct >= 0 ? "+" : "−") + Math.abs(actual - lastAct) + "%")}</div>
+      <div class="wr-bar"><i style="width:${Math.min(100, planned || 0)}%" class="pl"></i><i style="width:${Math.min(100, actual)}%" class="ac"></i></div><div class="wr-leg"><span>■ ${L.actual} ${actual}%</span><span>${planned == null ? L.noPlan : "□ " + L.planned + " " + planned + "%"}</span></div>
+      ${pkgs.length ? `<table class="wr-t"><thead><tr><th>${L.pkg}</th><th>${L.weight}</th><th>${L.lastW}</th><th>${L.thisW}</th><th>${L.planned}</th><th>${L.status}</th></tr></thead><tbody>${pkgs.map((x) => { const s = stOf(x);
+        return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><b>${x.progress}%</b></td><td>${x.planned == null ? "—" : x.planned + "%"}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}`);
+    blocks.push(h(3, L.s3) + `<div class="wr-two"><table class="wr-t"><thead><tr><th>${L.dayH}</th><th>${L.workers}</th><th>${L.weather}</th></tr></thead><tbody>${F.days.map((d) => `<tr><td>${esc(lang === "km" ? wDate(d.date, lang) : wDate(d.date, lang).replace(/ \d{4}$/, ""))}</td><td>${d.workers || "—"}</td><td>${esc(km ? kmText(d.weather) : d.weather) || "—"}</td></tr>`).join("")}</tbody></table>
+      <div class="wr-kp two">${kp(L.avg, F.avg + " " + L.perDay)}${kp(L.manDays, F.manDays)}${kp(L.ot, L.evenings(F.overtime))}</div></div>`);
+    const ul = (t) => { const l = wLines(t); return l.length ? `<ul class="wr-ul">${l.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="wr-p">${L.none}</p>`; };
+    blocks.push(h(4, L.s4) + ul(w.works));
+    blocks.push(h(5, L.s5) + ul(w.lookahead));
+    const sf = w.safety || {};
+    blocks.push(`<div class="wr-two"><div>${h(6, L.s6)}<table class="wr-t"><tbody><tr><td>${L.toolbox}</td><td><b>${Number(sf.toolbox) || 0}</b></td></tr><tr><td>${L.lti}</td><td><b>${Number(sf.incidents) || 0}</b></td></tr><tr><td>${L.near}</td><td><b>${Number(sf.near_miss) || 0}</b></td></tr></tbody></table></div>
+      <div>${h(7, L.s7)}<table class="wr-t"><tbody><tr><td>${L.insp}</td><td><b>${F.inspections}</b>${F.inspections ? " · " + F.inspPassed + " " + L.passed : ""}</td></tr><tr><td>${L.defects}</td><td><b>${F.defectsRaised} / ${F.defectsClosed}</b></td></tr></tbody></table></div></div>`);
+    const iss = (w.issues || []).filter((x) => String(x.desc || "").trim());
+    blocks.push(h(8, L.s8) + (iss.length ? `<table class="wr-t"><thead><tr><th>No.</th><th>${L.desc}</th><th>${L.by}</th><th>${L.needed}</th><th>${L.status}</th></tr></thead><tbody>${iss.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.desc)}</td><td>${x.by === "Client" ? "<b>" + T(x.by) + "</b>" : esc(T(x.by || "GID"))}</td><td>${x.needed ? esc(wDate(x.needed, lang)) : "—"}</td><td><span class="wr-st ${x.status === "Closed" ? "ok" : x.status === "Open" ? "bd" : "wr"}">${esc(T(x.status || "Open"))}</span></td></tr>`).join("")}</tbody></table>` : `<p class="wr-p">${L.none}</p>`));
+    blocks.push(h(9, L.s9) + `<div class="wr-sign rp-sign"><div><small>${L.prepGID}</small><span>${esc(pm.name || "")}${pm.title ? " · " + esc(pm.title) : ""}</span></div>${md ? `<div><small>${L.appGID}</small><span>${esc(md.name)}${md.title ? " · " + esc(md.title) : ""}</span></div>` : ""}<div><small>${L.recv}</small><span>${L.sig}</span></div></div>`);
+    return blocks;
+  }
+  const WR_CSS = `<style>.wr-info{display:grid;grid-template-columns:1fr 1fr;border:1px solid #d6e0d8;border-radius:6px;overflow:hidden;margin-bottom:4px}.wr-info>div{display:flex;border-bottom:1px solid #e3eae4}.wr-info>div:nth-child(odd){border-right:1px solid #e3eae4}
+    .wr-info dt{width:30%;flex:none;background:#f2f6f2;color:#4d5f53;font-weight:700;padding:5px 8px;font-size:9px;text-transform:uppercase}.wr-info dd{margin:0;padding:5px 8px;font-weight:600;font-size:10px}
+    .wr-h{font-size:11.5px;color:#1f5133;margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em;display:flex;align-items:center;gap:7px}.wr-h i{font-style:normal;min-width:18px;height:18px;border-radius:5px;background:#1f6b3a;color:#fff;display:inline-grid;place-items:center;font-size:10px}
+    .wr-p{margin:0 0 4px;font-size:10px;line-height:1.5}.wr-ul{margin:0;padding-left:16px;font-size:10px;line-height:1.5}
+    .wr-kp{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.wr-kp.two{grid-template-columns:1fr 1fr}.wr-kp>div{border:1px solid #d6e0d8;border-radius:6px;padding:6px 9px}.wr-kp small{display:block;font-size:8px;color:#5d6e63;font-weight:700;text-transform:uppercase}.wr-kp b{font-size:16px;color:#1f5133}.wr-kp b.wr-warn{color:#9a6a00}
+    .wr-bar{position:relative;height:13px;border-radius:3px;background:#e8eee9;margin:9px 0 3px;overflow:hidden}.wr-bar i{position:absolute;left:0;top:0;bottom:0}.wr-bar .pl{background:#cfe0d3}.wr-bar .ac{background:#1f6b3a}
+    .wr-leg{display:flex;justify-content:space-between;font-size:8.5px;color:#5d6e63;margin-bottom:6px}
+    .wr-t{width:100%;border-collapse:collapse;font-size:9.5px}.wr-t th{background:#1f6b3a!important;color:#fff!important;text-align:left;padding:4px 6px;font-size:9px}.wr-t td{padding:4px 6px;border-bottom:1px solid #e3eae4}
+    .wr-st{display:inline-block;padding:1px 6px;border-radius:9px;font-size:8.5px;font-weight:700;background:#eef2ee}.wr-st.ok{background:#dff1e3;color:#1f6b38}.wr-st.wr{background:#fff1d2;color:#8a5a00}.wr-st.bd{background:#fbe1df;color:#a3302b}
+    .wr-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.wr-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.wr-sign>div{border:1px solid #d6e0d8;border-radius:6px;padding:7px 9px;height:64px;display:flex;flex-direction:column;justify-content:space-between}
+    .wr-sign small{font-size:8px;color:#5d6e63;font-weight:700;text-transform:uppercase}.wr-sign span{border-top:1px dotted #9aa;padding-top:3px;font-size:8.5px}</style>`;
+  const ensureWrCss = () => { if (document.getElementById("wr-css")) return; const d = document.createElement("div"); d.innerHTML = WR_CSS; const st = d.firstElementChild; st.id = "wr-css"; document.head.appendChild(st); };
+  async function weeklyPdf(w, lang) {
+    ensureWrCss(); // in the page head, so every PDF page has the styles (not only the first)
+    const L = WL[lang], p = byId("projects", w.project_id) || {}, no = weeklyNo(w), F = weeklyFacts(p, w.week_start);
+    const ph = F.photos.slice(0, 6); // always the newest 6 photos of that week
+    await makePdf({ lang, no, fileName: no + "-" + (lang === "km" ? "KH" : "EN") + ".pdf",
+      head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1>${kmTitle(L.title, lang)}</h1><small>${L.no} ${esc(no)}</small></div></div>`,
+      mini: (t) => `<div class="rp-mini"><span><b>${t}</b> · ${esc(p.code || "")} ${esc(p.name || "")} · ${L.week} ${w.week_no || weekNo(w.week_start)}</span><span>${esc(no)}</span></div>`,
+      contTitle: L.title + " (" + L.cont + ")", photoTitle: L.photos, blocks: weeklyBlocks(w, lang),
+      photos: ph.map((x) => ({ src: x.src, cap: (x.cap ? x.cap + " · " : "") + wDate(x.date, lang) })), footLeft: L.foot, pageLabel: L.page });
+  }
+  // the latest 6 photos are taken again whenever the report is saved, so the sheet always shows the newest photos of that week
+  const weeklyPhotos = (w) => weeklyFacts(byId("projects", w.project_id) || {}, w.week_start).photos.map((x) => ({ src: x.src, cap: x.cap, date: x.date }));
+  function weeklyEditor(u, p, rec, wsIn) {
+    const ws = rec ? rec.week_start : wsIn || weekMon(isoAdd(today(), -7)), base = rec ? JSON.parse(JSON.stringify(rec)) : weeklyDraft(p, ws);
+    const f = Object.assign({}, base, { issues: (base.issues || []).map((x) => Object.assign({}, x)), packages: (base.packages || []).map((x) => Object.assign({}, x)), safety: Object.assign({ toolbox: 0, incidents: 0, near_miss: 0 }, base.safety || {}) });
+    const F = weeklyFacts(p, ws), photos = F.photos;
+    const val = (k) => esc(f[k] == null ? "" : f[k]);
+    const body = () => `<div class="wk-head"><b>${esc(p.code)} ${esc(p.name)}</b><span>Week ${f.week_no} · ${esc(fmtDate(ws))} – ${esc(fmtDate(F.weekEnd))} · ${F.reports} daily reports</span></div>
+      <label class="field"><span>1. Executive summary *</span><textarea rows="4" data-f="summary">${val("summary")}</textarea><small>Written by the system from the daily reports. Change it as you like.</small></label>
+      <div class="field"><span>2. Progress this week</span>${f.packages.length ? `<div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Last week</th><th>This week %</th><th>Planned</th></tr></thead><tbody>${f.packages.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><input class="num wk-p" data-i="${i}" type="number" min="0" max="100" inputmode="numeric" value="${x.progress}" aria-label="Progress % ${esc(x.scope)}"></td><td>${x.planned == null ? "—" : x.planned + "%"}</td></tr>`).join("")}</tbody></table></div>
+        <small id="wk-tot"></small>${f.planned == null ? '<small class="warn-t">Planned progress is not set for this project yet. Tap “Set planned dates” to add the planned start and finish of each work package (once per project).</small>' : ""}` : '<small>No work packages yet. Tap “Set planned dates” to choose them.</small>'}
+        <button type="button" class="btn small" id="wk-plan">Set planned dates</button></div>
+      <label class="field"><span>3. Works completed this week</span><textarea rows="5" data-f="works" placeholder="One line per item">${val("works")}</textarea></label>
+      <label class="field"><span>4. Look-ahead: next week</span><textarea rows="3" data-f="lookahead" placeholder="One line per item">${val("lookahead")}</textarea></label>
+      <div class="field"><span>5. Health and safety</span><div class="row3"><label><small>Toolbox talks</small><input type="number" min="0" data-s="toolbox" value="${esc(f.safety.toolbox)}"></label><label><small>Lost-time incidents</small><input type="number" min="0" data-s="incidents" value="${esc(f.safety.incidents)}"></label><label><small>Near misses</small><input type="number" min="0" data-s="near_miss" value="${esc(f.safety.near_miss)}"></label></div></div>
+      <div class="field"><span>6. Issues and actions required</span><div class="wk-iss">${f.issues.map((x, i) => `<div class="wk-ir" data-i="${i}"><textarea rows="2" class="wk-id" placeholder="Issue or decision needed">${esc(x.desc)}</textarea>
+        <select class="wk-ib" aria-label="Action by">${["Client", "GID", "Consultant"].map((o) => `<option ${o === (x.by || "GID") ? "selected" : ""}>${o}</option>`).join("")}</select>
+        <input type="date" class="wk-in" value="${esc(x.needed || "")}" aria-label="Needed by"><select class="wk-is" aria-label="Status">${["Open", "In progress", "Closed"].map((o) => `<option ${o === (x.status || "Open") ? "selected" : ""}>${o}</option>`).join("")}</select>
+        <button type="button" class="btn small wk-ix" data-x="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button type="button" class="btn small" id="wk-addi">+ Add issue</button></div>
+      <div class="field"><span>7. Progress photos (the 6 newest photos of the week)</span><div class="wk-ph">${photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("") || '<small>No photos in this week\'s site reports.</small>'}</div></div>
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn" id="wk-save">Save draft</button><button type="button" class="btn primary" id="wk-ready">Save and preview</button></div>`;
+    const read = (m) => {
+      m.querySelectorAll("[data-f]").forEach((el) => { f[el.dataset.f] = el.value; });
+      m.querySelectorAll("[data-s]").forEach((el) => { f.safety[el.dataset.s] = Math.max(0, Number(el.value) || 0); });
+      m.querySelectorAll(".wk-p").forEach((el) => { f.packages[el.dataset.i].progress = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0))); });
+      f.issues = [...m.querySelectorAll(".wk-ir")].map((r) => ({ desc: r.querySelector(".wk-id").value.trim(), by: r.querySelector(".wk-ib").value, needed: r.querySelector(".wk-in").value, status: r.querySelector(".wk-is").value }));
+      f.actual = overallProgress(f.packages.map((x) => ({ weight: x.weight, progress: x.progress }))) || (f.packages.length ? 0 : Number(p.progress) || 0);
+    };
+    const paint = (m) => {
+      m.querySelector(".modal-body").innerHTML = body(); if (typeof translateNow === "function") translateNow(m);
+      const tot = () => { read(m); const t = m.querySelector("#wk-tot"); if (t) t.textContent = "Overall: " + f.actual + "%" + (f.planned != null ? " · planned " + f.planned + "%" : ""); };
+      m.addEventListener("input", tot); tot();
+      m.querySelector("#wk-addi").onclick = () => { read(m); f.issues.push({ desc: "", by: "GID", needed: "", status: "Open" }); paint(m); };
+      m.querySelectorAll(".wk-ix").forEach((b) => b.onclick = () => { read(m); f.issues.splice(Number(b.dataset.x), 1); paint(m); });
+      m.querySelector("#wk-plan").onclick = () => { read(m); planDates(p, () => { const d = weeklyDraft(byId("projects", p.id), ws); f.packages = d.packages.map((x) => Object.assign(x, { progress: (f.packages.find((o) => o.scope === x.scope) || x).progress })); f.planned = d.planned; paint(m); }); };
+      const go = async (preview, btnEl) => {
+        read(m);
+        if (!String(f.summary || "").trim()) { toast("Write the executive summary.", true); return; }
+        btnEl.disabled = true;
+        const v = { project_id: p.id, week_start: ws, week_no: f.week_no, summary: f.summary.trim(), works: f.works.trim(), lookahead: f.lookahead.trim(), issues: f.issues.filter((x) => x.desc),
+          packages: f.packages, planned: f.planned, actual: f.actual, safety: f.safety, photos: weeklyPhotos({ project_id: p.id, week_start: ws }), prepared_by: (rec && rec.prepared_by) || u.id, prepared_at: nowIso(),
+          status: rec && rec.status !== "Draft" ? rec.status : preview ? "Ready" : "Draft" };
+        try {
+          // the progress typed here is the project's progress too (one number everywhere)
+          const old = scopesOf(p);
+          if (f.packages.length && f.packages.some((x) => { const o = old.find((y) => y.scope === x.scope); return o && Number(o.progress) !== x.progress; })) {
+            const now = nowIso(), out = old.map((o) => { const x = f.packages.find((y) => y.scope === o.scope); return x && Number(o.progress) !== x.progress ? Object.assign({}, o, { progress: x.progress, by: u.id, at: now }) : o; });
+            await patch("projects", p.id, { scopes: out, progress: overallProgress(out) }, p.code + " progress " + overallProgress(out) + "% (weekly report)");
+          }
+          let saved;
+          if (rec) { await patch("weekly_reports", rec.id, v, weeklyNo(v) + " updated"); saved = byId("weekly_reports", rec.id); }
+          else saved = await save("weekly_reports", v, weeklyNo(v) + " " + p.code + " week " + v.week_no);
+          closeModal(); render(); toast(preview ? "Weekly report saved" : "Draft saved");
+          if (preview && saved) openWeekly(saved);
+        } catch (e) { btnEl.disabled = false; toast(e.message, true); }
+      };
+      m.querySelector("#wk-save").onclick = (e) => go(false, e.target);
+      m.querySelector("#wk-ready").onclick = (e) => go(true, e.target);
+    };
+    openModal("Weekly report · " + p.code, "", (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); paint(m); });
+  }
+  // planned start and finish of each work package (scope), set once per project by the PM or a site engineer
+  function planDates(p, after) {
+    const list = scopesOf(p).map((x) => Object.assign({}, x));
+    if (!list.length) { toast("Set the project's work packages first: Projects → Update progress.", true); return; }
+    openModal("Planned dates · " + p.code, `<p class="muted small">Planned start and finish of each work package. The planned progress of every week is worked out from these dates. Set them once; change them if the programme changes.</p>
+      <div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Planned start</th><th>Planned finish</th></tr></thead><tbody>${list.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${esc(x.weight)}%</td>
+      <td><input type="date" class="pd-s" data-i="${i}" value="${esc(x.plan_start || p.start_date || "")}"></td><td><input type="date" class="pd-e" data-i="${i}" value="${esc(x.plan_end || p.end_date || "")}"></td></tr>`).join("")}</tbody></table></div>
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pd-go">Save planned dates</button></div>`, (m) => {
+      m.querySelector("#pd-go").onclick = async (e) => {
+        m.querySelectorAll(".pd-s").forEach((el) => { list[el.dataset.i].plan_start = el.value; });
+        m.querySelectorAll(".pd-e").forEach((el) => { list[el.dataset.i].plan_end = el.value; });
+        const bad = list.find((x) => !x.plan_start || !x.plan_end || x.plan_end < x.plan_start);
+        if (bad) { toast("Check the dates of " + bad.scope + ": the finish must be after the start.", true); return; }
+        e.target.disabled = true;
+        try { await patch("projects", p.id, { scopes: list }, p.code + " planned dates set"); closeModal(); render(); toast("Planned dates saved"); if (after) after(); }
+        catch (err) { e.target.disabled = false; toast(err.message, true); }
+      };
+    });
+  }
+  function openWeekly(w) {
+    const u = me(), p = byId("projects", w.project_id) || {}, no = weeklyNo(w), edit = canWeekly(u, p), md = boss(u);
+    const sheet = `<div class="wk-sheet rp-host-inline">${WR_CSS}${weeklyBlocks(w, "en").map((b) => `<div class="rp-blk">${b}</div>`).join("")}
+      <h2 class="wr-h">Progress photographs</h2><div class="wk-ph">${weeklyFacts(p, w.week_start).photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("")}</div></div>`;
+    const st = `<p class="quick">${badge(w.status || "Draft")}${md ? (w.md_reviewed_by ? `<span class="tag ok">Reviewed by you ${esc(fmtDate(String(w.md_reviewed_at || "").slice(0, 10)))}</span>` : '<span class="tag warn">Waiting for your review</span>') : ""}</p>`;
+    const acts = (edit ? btn("Edit", () => { closeModal(); weeklyEditor(u, p, w); }) : "") + btn("PDF English", () => weeklyPdf(w, "en")) + btn("PDF ខ្មែរ", () => weeklyPdf(w, "km"))
+      + (md && !w.md_reviewed_by ? btn("Mark reviewed", async () => { await patch("weekly_reports", w.id, { md_reviewed_by: u.id, md_reviewed_at: nowIso() }, no + " reviewed by the MD"); closeModal(); render(); toast("Marked reviewed: the sheet now shows Approved by"); }, "primary") : "")
+      + (edit && w.status !== "Sent to client" ? btn("Mark sent to client", async () => { await patch("weekly_reports", w.id, { status: "Sent to client", sent_at: nowIso() }, no + " sent to the client"); closeModal(); render(); toast("Marked as sent to the client"); }) : "");
+    openModal(no + " · " + (p.code || ""), st + sheet + `<div class="form-actions">${acts}</div>`, (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); });
+  }
+  function weeklyTab(u) {
+    const projs = myProjects(u).filter((p) => p.status !== "Completed" || db.weekly_reports.some((w) => w.project_id === p.id));
+    const lastWs = weekMon(isoAdd(today(), -7)), md = boss(u);
+    const due = projs.filter((p) => canWeekly(u, p) && !db.weekly_reports.some((w) => w.project_id === p.id && w.week_start === lastWs) && db.daily_reports.some((d) => d.project_id === p.id && d.report_date >= lastWs && d.report_date <= isoAdd(lastWs, 5)));
+    const rows = db.weekly_reports.filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
+    const newBtn = projs.some((p) => canWeekly(u, p)) ? btn("New weekly report", () => {
+      const list = projs.filter((p) => canWeekly(u, p)); if (list.length === 1) return weeklyEditor(u, list[0]);
+      formModal("New weekly report", [{ name: "project_id", label: "Project", type: "select", options: list.map((p) => [p.id, p.code + " " + p.name]), required: true },
+        { name: "week", label: "Week (any day of it)", type: "date", value: lastWs, required: true }], async (v) => {
+          const p = byId("projects", v.project_id), ws = weekMon(v.week), ex = db.weekly_reports.find((w) => w.project_id === p.id && w.week_start === ws);
+          closeModal(); if (ex) openWeekly(ex); else weeklyEditor(u, p, null, ws);
+        }, "Start");
+    }, "primary") : "";
+    return `${due.length ? `<div class="card wk-due"><b>Weekly report ready to check</b><p class="muted small">The system has written the draft for week ${weekNo(lastWs)} (${esc(fmtDate(lastWs))} – ${esc(fmtDate(isoAdd(lastWs, 5)))}) from the daily reports. Check it and send it to the client.</p>
+      <div class="quick">${due.map((p) => btn(p.code + " · check draft", () => weeklyEditor(u, p))).join("")}</div></div>` : ""}
+      ${toolbar(u, { buttons: newBtn })}
+      ${table([{ label: "Week", get: (w) => `<b>W${esc(w.week_no)}</b><br><small>${esc(fmtDate(w.week_start))}</small>` }, { label: "Project", get: (w) => esc(repLabel(w)) }, { label: "Report", get: (w) => `<small>${esc(weeklyNo(w))}</small>` },
+        { label: "Progress", get: (w) => `${esc(w.actual)}%${w.planned != null && w.planned !== "" ? ` <small class="muted">plan ${esc(w.planned)}%</small>` : ""}` }, { label: "Prepared by", get: (w) => esc(staffName(w.prepared_by)) },
+        { label: "Status", get: (w) => badge(w.status || "Draft") }].concat(md ? [{ label: "MD review", get: (w) => w.md_reviewed_by ? '<span class="tag ok">Reviewed</span>' : '<span class="tag warn">Not yet</span>' }] : []), rows, openWeekly)}`;
   }
 
   // ================= notifications =================
@@ -2263,7 +2516,7 @@
         const tw = list.reduce((a, x) => a + x.weight, 0);
         if (tw !== 100) { toast("The shares must add up to 100% (now " + tw + "%).", true); return; }
         const old = scopesOf(p), now = nowIso();
-        const out = list.map((x) => { const o = old.find((y) => y.scope === x.scope) || {}; const changed = o.progress !== x.progress || o.weight !== x.weight; return { scope: x.scope, weight: x.weight, progress: x.progress, by: changed ? u.id : (o.by || u.id), at: changed ? now : (o.at || now) }; });
+        const out = list.map((x) => { const o = old.find((y) => y.scope === x.scope) || {}; const changed = o.progress !== x.progress || o.weight !== x.weight; return Object.assign({ scope: x.scope, weight: x.weight, progress: x.progress, by: changed ? u.id : (o.by || u.id), at: changed ? now : (o.at || now) }, o.plan_start ? { plan_start: o.plan_start, plan_end: o.plan_end } : {}); }); // v58: keep the planned dates
         const v = { scopes: out, progress: overallProgress(out) }; const st = f.querySelector('select[name="status"]'); if (st) v.status = st.value;
         const b = f.querySelector("button[type=submit]"); b.disabled = true;
         try { await patch("projects", p.id, v, p.code + " progress " + v.progress + "% (" + out.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")"); closeModal(); render(); toast("Progress saved: " + v.progress + "%"); }
@@ -2281,7 +2534,7 @@
   function openProjectModal(p) {
     const u = me();
     const canEdit = canManageProject(u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "")
+    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Planned dates", () => planDates(p)) : "")
       + (canEdit ? btn("Manage team", () => manageTeam(p), "primary") + btn("Project settings", () => projectSettings(p)) : btn("Org chart", () => openProjectOrg(p)));
     const li = (m) => `<li>${esc(staffName(m.staff_id))} · <small>${esc(m.role)}</small></li>`;
     const last = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)))[0];
@@ -3217,7 +3470,8 @@
       <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}"><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) + " · " : ""}${esc(x.sub)}</small></span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
   }
   SCREENS.daily = (u) => {
-    const T = tabs("daily", [["site", "Site reports"]].concat(seesDesignReports(u) ? [["design", "Design reports"]] : []));
+    const T = tabs("daily", [["site", "Site reports"]].concat(seesDesignReports(u) ? [["design", "Design reports"]] : [], !isDesigner(u) || boss(u) ? [["weekly", "Weekly (client)"]] : []));
+    if (T.cur === "weekly") return `<h1>Daily Reports</h1><p class="muted">Weekly progress report for the client: written by the system from the week's daily reports (Monday to Saturday), checked by the PM or a site engineer, PDF in English or Khmer.</p>${T.html}${weeklyTab(u)}`;
     const btns = (isSiteEng(u) || boss(u) || groupsOf(u).includes("QS") ? btn("Site report", () => newSiteDaily(u), "primary") : "") /* v38: QS and the MD too */ + (isDesigner(u) ? btn("My daily work", () => newDesignDaily(u), "primary") : "");
     if (T.cur === "design") {
       const allDesign = (hasTag(u, "HEAD") && isDesigner(u)) || !isDesigner(u);
@@ -4674,7 +4928,7 @@
       body = (canAssignSubs(u, p.id) ? `<div class="sec-h"><span></span>${btn("Assign subcontractor", () => assignSub(u, p), "primary")}</div>` : "") + (list.length ? subTable(list, p.id) : empty("No subcontractors on this project yet.")) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
     else if (cur === "handover") body = handoverBody(u, new Set([p.id]), p.id);
     else body = embedScreen(cur, u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
+    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Planned dates", () => planDates(p)) : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
       + schedBtn(u, "projects", p, { type: "Site visit", title: "Site visit · " + p.code, location: p.name });
     return `<h1>Projects</h1><p class="muted">${esc(p.code)} · everything about this job in one place</p>
       <a class="backlink" href="#projects">‹ All projects</a>
