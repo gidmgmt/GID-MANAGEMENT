@@ -266,6 +266,12 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 63
+- **Client claims (asked by Jack):** Cost & Claims → **Client claims** → **New claim** with two payment terms: **Progress claim (IPC)** (period + amount) or **Milestone claim** (milestone name + % of the contract value; the app works out the amount and stops the total going over 100%).
+- **QS sends straight to Finance** (no PM or MD step): Draft → Sent to Finance → Finance **Raise invoice** (client invoice, due in 30 days) → **Mark received**. Claims already at QS checked / PM verified / MD approved can be invoiced by Finance as they are.
+- **Receivable and payable** on the dashboard: one project at a time (picker like the S-curve), or All projects.
+- Database: supabase/update-v63.sql (claims.claim_type, milestone, pct).
+
 ## Version 62 (includes 61)
 - **Role badge removed (asked by Jack):** the GID logo badge no longer shows for anyone (after names, on the staff ID card, on the phone photo at the top right, on the org chart).
 - **Report streak only for site staff (asked by Jack):** designers and architects have no streak card and no medal.

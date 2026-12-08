@@ -233,7 +233,10 @@ create table public.claims (
   claimed numeric,
   certified numeric,
   status text,
-  history jsonb
+  history jsonb,
+  claim_type text,
+  milestone text,
+  pct numeric
 );
 
 create table public.invoices (

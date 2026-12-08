@@ -161,7 +161,7 @@ async def main():
         await click_btn("Approve"); await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(500)
         check(await req_st() == "Pending:1", "3 the project's PM approves the PM step")
         # IPC 'PM verified' (ipc2 on p1 is waiting for the PM)
-        await as_user("s04", "cost"); await pg.click(".tabs .tab >> text=IPC claims"); await pg.wait_for_timeout(250)
+        await as_user("s04", "cost"); await pg.click(".tabs .tab >> text=Client claims"); await pg.wait_for_timeout(250)
         check(await pg.locator("table.list tbody tr", has_text="DEMO-101").count() == 0, "3 PM of another project does not see its IPCs")
         # deliveries
         await as_user("s04", "procurement")

@@ -1269,3 +1269,13 @@ Object.assign(window.GID_KM, { "The limit is 500 MB.": "កំណត់ត្រ
   "The upload did not finish. Try again.": "ការផ្ទុកឡើងមិនទាន់ចប់។ សូមព្យាយាមម្តងទៀត។", "The file was not found. Choose it again.": "រកឯកសារមិនឃើញ។ សូមជ្រើសម្តងទៀត។" });
 window.GID_KM_PATTERNS.unshift([/^Uploading (.+) · (\d+)%(?: \(([\d.]+) of ([\d.]+) MB\))?$/, (m) => "កំពុងផ្ទុកឡើង " + m[1] + " · " + m[2] + "%" + (m[3] ? " (" + m[3] + " នៃ " + m[4] + " MB)" : "")],
   [/^PDF, up to (\d+) MB$/, (m) => "PDF រហូតដល់ " + m[1] + " MB"], [/^This PDF is (\d+) MB\. The limit is 500 MB\.$/, (m) => "PDF នេះមាន " + m[1] + " MB។ កំណត់ត្រឹម 500 MB។"]);
+// v63 client claims: IPC or milestone; QS → Finance
+Object.assign(window.GID_KM, { "Client claims": "ការទាមទារពីម្ចាស់គម្រោង", "New claim": "ការទាមទារថ្មី", "Payment term": "លក្ខខណ្ឌបង់ប្រាក់", "Progress claim (IPC)": "ការទាមទារតាមវឌ្ឍនភាព (IPC)",
+  "Milestone claim (% of contract)": "ការទាមទារតាមដំណាក់កាល (% នៃកិច្ចសន្យា)", "Milestone claim": "ការទាមទារតាមដំណាក់កាល", "Milestone": "ដំណាក់កាល", "Percentage of the contract value (%)": "ភាគរយនៃតម្លៃកិច្ចសន្យា (%)",
+  "Example: Advance payment / Structure complete / Handover": "ឧទាហរណ៍៖ ប្រាក់កក់ / បញ្ចប់រចនាសម្ព័ន្ធ / ប្រគល់", "Send to Finance now (Finance raises the invoice)": "ផ្ញើទៅហិរញ្ញវត្ថុឥឡូវ (ហិរញ្ញវត្ថុចេញវិក្កយបត្រ)",
+  "Save claim": "រក្សាទុកការទាមទារ", "Send to Finance": "ផ្ញើទៅហិរញ្ញវត្ថុ", "Sent to Finance": "បានផ្ញើទៅហិរញ្ញវត្ថុ", "Claim sent to Finance": "បានផ្ញើការទាមទារទៅហិរញ្ញវត្ថុ", "Claim saved as draft": "បានរក្សាទុកជាសេចក្តីព្រាង",
+  "Claim": "ការទាមទារ", "Period / milestone": "រយៈពេល / ដំណាក់កាល", "Type the milestone name.": "សូមវាយឈ្មោះដំណាក់កាល។", "Type a percentage between 0 and 100.": "សូមវាយភាគរយចន្លោះ 0 និង 100។",
+  "This project has no contract value. Set it first in the project's settings.": "គម្រោងនេះមិនទាន់មានតម្លៃកិច្ចសន្យា។ សូមកំណត់ក្នុងការកំណត់គម្រោងជាមុន។", "Type the period.": "សូមវាយរយៈពេល។", "Type the amount claimed.": "សូមវាយចំនួនទឹកប្រាក់ទាមទារ។",
+  "Client claim": "ការទាមទារពីម្ចាស់គម្រោង", "All projects": "គម្រោងទាំងអស់" });
+window.GID_KM_PATTERNS.unshift([/^Milestone (\d+)$/, (m) => "ដំណាក់កាល " + m[1]], [/^(.+) · ([\d.]+)% of contract$/, (m) => m[1] + " · " + m[2] + "% នៃកិច្ចសន្យា"], [/^([\d.]+)% of contract$/, (m) => m[1] + "% នៃកិច្ចសន្យា"],
+  [/^Milestones would pass 100% of the contract \(already ([\d.]+)%\)\.$/, (m) => "ដំណាក់កាលនឹងលើស 100% នៃកិច្ចសន្យា (មានរួច " + m[1] + "%)។"]);

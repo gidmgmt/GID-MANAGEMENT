@@ -28,7 +28,7 @@
     documents: { project_id: "text", doc_no: "text", title: "text", discipline: "text", doc_type: "text", revision: "int",
       status: "text", owner_id: "text", due_date: "date", notes: "text", file_url: "text", file_name: "text", progress: "numeric" },
     cost_lines: { project_id: "text", category: "text", budget: "numeric", actual: "numeric" },
-    claims: { project_id: "text", ipc_no: "int", period: "text", claimed: "numeric", certified: "numeric", status: "text", history: "jsonb" },
+    claims: { project_id: "text", ipc_no: "int", period: "text", claimed: "numeric", certified: "numeric", status: "text", history: "jsonb", claim_type: "text", milestone: "text", pct: "numeric" },
     invoices: { inv_no: "text", direction: "text", project_id: "text", party: "text", source_type: "text", source_id: "text",
       amount: "numeric", due_date: "date", status: "text", paid_at: "timestamptz",
       cost_category: "text", supplier_id: "text", sub_id: "text", note: "text", created_by: "text" },

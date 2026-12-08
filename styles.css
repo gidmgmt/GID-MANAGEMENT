@@ -2224,3 +2224,7 @@ html[data-theme="dark"] .availbox b, html[data-theme="dark"] .dnote { color: #9c
 #upbar b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #upbar span { height: 6px; border-radius: 6px; background: rgba(255,255,255,.18); overflow: hidden; }
 #upbar i { display: block; height: 100%; background: #6fd28c; border-radius: 6px; transition: width .3s; }
+/* v63 receivable and payable: project picker */
+.arap .arap-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.arap .arap-h .sc-p { max-width: 260px; }
+@media (max-width: 640px) { .arap .card-head { flex-wrap: wrap; } .arap .arap-h { width: 100%; justify-content: space-between; } .arap .arap-h .sc-p { max-width: 100%; flex: 1; } }

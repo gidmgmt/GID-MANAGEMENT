@@ -59,6 +59,7 @@ async def main():
         check(await pg.locator(".arap .bk").count() == 10, "bars for 5 ages × 2")
         txt = await pg.evaluate("[...document.querySelectorAll('.main svg text')].map(t => t.textContent).join(' ')")
         check("0000" not in txt, "no broken axis numbers like $0.6000001")
+        await pg.select_option(".arap select", "all"); await pg.wait_for_timeout(800)  # v63: one project at a time; All projects for the full list
         await pg.locator(".arap .bk").nth(1).click(); await pg.wait_for_timeout(500)
         check("We owe · Not due yet" in await pg.locator("#modal").inner_text() and await pg.locator("#modal tbody tr").count() >= 2, "tap a bar: list of bills (sheet rows and app bills)")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)

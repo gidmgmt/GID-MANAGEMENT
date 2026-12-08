@@ -1679,7 +1679,7 @@
       case "documents": return [r.owner_id, pm(pid)].concat(team(pid, "DESIGN"), r.status === "In review" ? inGroup("DESIGN").filter((s) => hasTag(s, "HEAD")).map((s) => s.id).concat(grp("ENG")) : [],
         r.status === "Approved" ? ids("DOC") : [], r.status === "Issued" ? team(pid, "SITE").concat(ids("SITEMGR")) : []);
       case "tasks": return [r.assignee_id, r.created_by, pm(pid)];
-      case "claims": return [pm(pid)].concat(grp("QS"), r.status === "PM verified" ? ids("MD") : [], ["MD approved", "Invoiced", "Paid"].includes(r.status) ? grp("FIN") : []);
+      case "claims": return [pm(pid)].concat(grp("QS"), r.status === "PM verified" ? ids("MD") : [], ["Sent to Finance", "MD approved", "Invoiced", "Paid"].includes(r.status) ? grp("FIN") : []);
       case "invoices": return grp("FIN").concat([pm(pid)], r.direction === "Receivable" ? ids("MD") : []);
       case "defects": return [r.assigned_to, r.raised_by, pm(pid)];
       case "inspections": return [r.inspector_id, pm(pid)].concat(team(pid, "SITE"));
@@ -1724,7 +1724,7 @@
     if (tbl === "purchase_orders") return r.po_no + " " + r.status.toLowerCase();
     if (tbl === "stock_moves") { const it = byId("stock_items", r.item_id) || {}, low = stockQty(it.id) < Number(it.min_qty); return "Stock " + r.move_type.toLowerCase() + ": " + it.name + (low ? " (below minimum)" : ""); }
     if (tbl === "documents") return r.doc_no + " rev " + r.revision + " · " + r.status.toLowerCase();
-    if (tbl === "claims") return repLabel(r) + " IPC " + r.ipc_no + " · " + r.status.toLowerCase();
+    if (tbl === "claims") return repLabel(r) + " " + claimRef(r) + " · " + r.status.toLowerCase();
     return summary;
   }
   function noteBody(tbl, r, summary) {
@@ -1889,20 +1889,20 @@
           : M({ title: `${staffName(r.staff_id)} added to ${P}`, title_km: `${staffName(r.staff_id)} ត្រូវបានបញ្ចូលក្នុងគម្រោង ${P}`, body: r.role || "" }));
       }
       case "claims": {
-        const P = projFull(r.project_id), ref = "IPC " + r.ipc_no, amount = money(r.certified || r.claimed);
-        if (isNew) return pick(() => M({ ref, amount: money(r.claimed), title: `${P} IPC ${r.ipc_no} started`, title_km: `${P} · បានបង្កើត IPC ${r.ipc_no}`, body: r.period || "" }));
+        const P = projFull(r.project_id), ref = claimRef(r), amount = money(r.certified || r.claimed);
+        if (isNew) return pick(() => M({ ref, amount: money(r.claimed), title: `${P} ${ref} started`, title_km: `${P} · បានបង្កើត ${claimRefKm(r)}`, body: r.period || "" }));
         if (!changed(b, r, "status")) return null;
-        if (r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${P} IPC ${r.ipc_no} paid by the client`, title_km: `${P} · ម្ចាស់គម្រោងបានបង់ប្រាក់ IPC ${r.ipc_no}` }));
-        const nx = { "QS checked": [[(byId("projects", r.project_id) || {}).pm_id], "verification", "ការផ្ទៀងផ្ទាត់"], "PM verified": [ids_("MD"), "approval", "ការអនុម័ត"], "MD approved": [grp_("FIN"), "invoice", "ការចេញវិក្កយបត្រ"], Invoiced: [grp_("FIN"), "payment collection", "ការប្រមូលប្រាក់"] }[r.status];
+        if (r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${P} ${ref} paid by the client`, title_km: `${P} · ម្ចាស់គម្រោងបានបង់ប្រាក់ ${claimRefKm(r)}` }));
+        const nx = { "Sent to Finance": [grp_("FIN"), "invoice", "ការចេញវិក្កយបត្រ"], "QS checked": [[(byId("projects", r.project_id) || {}).pm_id], "verification", "ការផ្ទៀងផ្ទាត់"], "PM verified": [ids_("MD"), "approval", "ការអនុម័ត"], "MD approved": [grp_("FIN"), "invoice", "ការចេញវិក្កយបត្រ"], Invoiced: [grp_("FIN"), "payment collection", "ការប្រមូលប្រាក់"] }[r.status];
         const by = `${r.status} by ${actor}`, byKm = `${KMW(r.status)} ដោយ ${actor}`;
         return pick((to) => nx && nx[0].includes(to)
-          ? M({ ref, amount, kind: "action", title: `${P} IPC ${r.ipc_no} waiting for your ${nx[1]}`, title_km: `${P} IPC ${r.ipc_no} រង់ចាំ${nx[2]}របស់អ្នក`, body: by, body_km: byKm })
-          : M({ ref, amount, title: `${P} IPC ${r.ipc_no}: ${by}`, title_km: `${P} IPC ${r.ipc_no}៖ ${byKm}`, body: (lastHist(r) || {}).note || "" }));
+          ? M({ ref, amount, kind: "action", title: `${P} ${ref} waiting for your ${nx[1]}`, title_km: `${P} ${claimRefKm(r)} រង់ចាំ${nx[2]}របស់អ្នក`, body: by, body_km: byKm })
+          : M({ ref, amount, title: `${P} ${ref}: ${by}`, title_km: `${P} ${claimRefKm(r)}៖ ${byKm}`, body: (lastHist(r) || {}).note || "" }));
       }
       case "invoices": {
         const ref = r.inv_no, amount = money(r.amount), due = r.due_date && r.status !== "Paid" ? "due " + dLong(r.due_date) : "";
         if (r.direction === "Receivable") {
-          if (isNew) { const c = r.source_type === "claim" ? byId("claims", r.source_id) : null; return pick(() => M({ ref, amount, due, title: `${ref} · Client invoice${c ? " for IPC " + c.ipc_no : ""}`, title_km: `${ref} · វិក្កយបត្រម្ចាស់គម្រោង${c ? " សម្រាប់ IPC " + c.ipc_no : ""}`, body: r.party || "" })); }
+          if (isNew) { const c = r.source_type === "claim" ? byId("claims", r.source_id) : null; return pick(() => M({ ref, amount, due, title: `${ref} · Client invoice${c ? " for " + claimRef(c) : ""}`, title_km: `${ref} · វិក្កយបត្រម្ចាស់គម្រោង${c ? " សម្រាប់ IPC " + c.ipc_no : ""}`, body: r.party || "" })); }
           if (changed(b, r, "status") && r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${ref} · Received from ${r.party}`, title_km: `${ref} · បានទទួលពី ${r.party}` }));
           return null;
         }
@@ -2538,7 +2538,7 @@
     db.purchase_orders.filter((p) => p.status === "Ordered" && groupsOf(u).includes("SITE") && inScope(u, p.project_id))
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u)).forEach((d) => todo.push({ kind: "Review document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
-    db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "IPC claim", text: `${projLabel(c.project_id)} IPC ${c.ipc_no}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
+    db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "Client claim", text: `${projLabel(c.project_id)} ${claimRef(c)}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · due " + fmtDate(i.due_date), go: () => openInvoice(i) }));
     db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · due " + fmtDate(t.due_date), go: () => openTask(t) }));
     // variations, subcontractor payments, warranties and insurance waiting for this person
@@ -3981,14 +3981,65 @@
   };
 
   // ---------- COST & CLAIMS ----------
-  const CLAIM_FLOW = ["Draft", "QS checked", "PM verified", "MD approved", "Invoiced", "Paid"];
+  // v63 (asked by Jack): two kinds of client claim, IPC (progress) and Milestone (a % of the contract value);
+  // QS sends the claim straight to Finance, who raises the invoice (no PM / MD steps). Claims already in the older steps
+  // (QS checked, PM verified, MD approved) can be invoiced by Finance as they are.
+  const CLAIM_FLOW = ["Draft", "Sent to Finance", "Invoiced", "Paid"];
+  const CLAIM_FLOW_OLD = ["Draft", "QS checked", "PM verified", "MD approved", "Invoiced", "Paid"];
+  const isMilestone = (c) => c && c.claim_type === "Milestone";
+  const claimRef = (c) => (isMilestone(c) ? "Milestone " : "IPC ") + ((c && c.ipc_no) || "");
+  const claimRefKm = (c) => (isMilestone(c) ? "ដំណាក់កាល " : "IPC ") + ((c && c.ipc_no) || "");
+  const claimWhat = (c) => isMilestone(c) ? [c.milestone, c.pct != null && c.pct !== "" ? Number(c.pct) + "% of contract" : ""].filter(Boolean).join(" · ") : c.period || "";
+  const milestonePctUsed = (pid, exceptId) => sum(db.claims.filter((c) => c.project_id === pid && isMilestone(c) && c.id !== exceptId && c.status !== "Cancelled"), (c) => Number(c.pct) || 0);
   function claimActionsFor(u, c) {
     const s = c.status;
-    if (s === "Draft" && (groupsOf(u).includes("QS") && hasTag(u, "HEAD") || boss(u))) return ["QS checked"];
-    if (s === "QS checked" && (isPMof(u, c.project_id) && groupsOf(u).includes("PM") || boss(u))) return ["PM verified"];
-    if (s === "PM verified" && hasTag(u, "MD")) return ["MD approved"];
-    if (s === "MD approved" && can(u, "finance", "admin")) return ["Invoiced"];
+    if (s === "Draft" && (groupsOf(u).includes("QS") || boss(u))) return ["Sent to Finance"];
+    if (["Sent to Finance", "QS checked", "PM verified", "MD approved"].includes(s) && can(u, "finance", "admin")) return ["Invoiced"];
     return [];
+  }
+  // v63: New claim: IPC (period + amount) or Milestone (name + % of the contract value → amount); QS can send it to Finance at once
+  function newClaim(u) {
+    const extra = `<div class="nc-info muted small" id="nc-info"></div><label class="chk" style="margin-top:6px"><input type="checkbox" id="nc-send" checked> Send to Finance now (Finance raises the invoice)</label>`;
+    formModal("New claim", [
+      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
+      { name: "claim_type", label: "Payment term", type: "select", options: [["IPC", "Progress claim (IPC)"], ["Milestone", "Milestone claim (% of contract)"]], value: "IPC" },
+      { name: "period", label: "Period", value: new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" }) },
+      { name: "milestone", label: "Milestone", placeholder: "Example: Advance payment / Structure complete / Handover" },
+      { name: "pct", label: "Percentage of the contract value (%)", type: "number" },
+      { name: "claimed", label: "Amount claimed (USD)", type: "number" }
+    ], async (v) => {
+      const ms = v.claim_type === "Milestone", p = byId("projects", v.project_id) || {}, cv = Number(p.contract_value) || 0;
+      if (ms) {
+        if (!String(v.milestone || "").trim()) throw new Error("Type the milestone name.");
+        const pct = Number(v.pct); if (!(pct > 0 && pct <= 100)) throw new Error("Type a percentage between 0 and 100.");
+        if (!cv) throw new Error("This project has no contract value. Set it first in the project's settings.");
+        const used = milestonePctUsed(v.project_id); if (used + pct > 100.0001) throw new Error("Milestones would pass 100% of the contract (already " + used + "%).");
+        v.pct = pct; v.claimed = Math.round(cv * pct) / 100; v.period = v.period || "";
+      } else {
+        if (!String(v.period || "").trim()) throw new Error("Type the period.");
+        if (!(Number(v.claimed) > 0)) throw new Error("Type the amount claimed.");
+        v.milestone = ""; v.pct = null;
+      }
+      const send = !!(document.getElementById("nc-send") || {}).checked, kind = ms ? "Milestone" : "IPC";
+      const n = Math.max(0, ...db.claims.filter((c) => c.project_id === v.project_id && (c.claim_type || "IPC") === kind).map((c) => Number(c.ipc_no) || 0)) + 1;
+      const hist = [{ at: nowIso(), by: u.id, action: "Created", note: "" }].concat(send ? [{ at: nowIso(), by: u.id, action: "Sent to Finance", note: "" }] : []);
+      await save("claims", Object.assign(v, { claim_type: kind, ipc_no: n, certified: 0, status: send ? "Sent to Finance" : "Draft", history: hist }), "New " + claimRef({ claim_type: kind, ipc_no: n }) + " " + projLabel(v.project_id));
+      toast(send ? "Claim sent to Finance" : "Claim saved as draft");
+    }, "Save claim", { extraHtml: extra, onReady: (m) => {
+      const f = (n) => m.querySelector(`[name="${n}"]`), box = (n) => f(n) && f(n).closest(".field");
+      const info = m.querySelector("#nc-info");
+      const upd = () => {
+        const ms = f("claim_type").value === "Milestone", p = byId("projects", f("project_id").value) || {}, cv = Number(p.contract_value) || 0;
+        box("period").style.display = ms ? "none" : ""; box("milestone").style.display = ms ? "" : "none"; box("pct").style.display = ms ? "" : "none";
+        f("claimed").readOnly = ms;
+        if (ms) { const used = milestonePctUsed(p.id), pct = Number(f("pct").value) || 0;
+          f("claimed").value = cv && pct ? Math.round(cv * pct) / 100 : "";
+          info.innerHTML = cv ? `Contract value <b>${money(cv)}</b> · milestones claimed so far <b>${used}%</b> · left <b>${Math.max(0, 100 - used)}%</b>` : '<span style="color:var(--bad)">This project has no contract value yet. Set it in the project\'s settings.</span>'; }
+        else info.innerHTML = cv ? `Contract value <b>${money(cv)}</b>` : "";
+        if (typeof translateNow === "function") translateNow(info);
+      };
+      ["claim_type", "project_id", "pct"].forEach((n) => { f(n).addEventListener("change", upd); f(n).addEventListener("input", upd); }); upd();
+    } });
   }
   function openClaim(c) {
     const u = me(); const next = claimActionsFor(u, c)[0];
@@ -4000,15 +4051,16 @@
         p.certified = v.certified;
         const proj = byId("projects", c.project_id);
         await save("invoices", { inv_no: nextNo("invoices", "inv_no", "AR-"), direction: "Receivable", project_id: c.project_id, party: proj ? proj.client : "", source_type: "claim", source_id: c.id,
-          amount: v.certified, due_date: new Date(Date.now() + 30 * 86400000).toLocaleDateString("en-CA"), status: "Unpaid", paid_at: null }, "Invoice for IPC " + c.ipc_no);
+          amount: v.certified, due_date: new Date(Date.now() + 30 * 86400000).toLocaleDateString("en-CA"), status: "Unpaid", paid_at: null }, "Invoice for " + claimRef(c));
       }
-      await patch("claims", c.id, p, projLabel(c.project_id) + " IPC " + c.ipc_no + ": " + next);
+      await patch("claims", c.id, p, projLabel(c.project_id) + " " + claimRef(c) + ": " + next);
     };
     const fields = next === "Invoiced" ? [{ name: "certified", label: "Amount certified by client (USD)", type: "number", value: c.claimed, required: true }, { name: "note", label: "Comment", type: "textarea" }] : [{ name: "note", label: "Comment", type: "textarea" }];
     const vos = db.variations.filter((v) => v.claim_id === c.id);
-    detail(projLabel(c.project_id) + " · IPC " + c.ipc_no, [["Period", esc(c.period)], ["Claimed", money(c.claimed)], vos.length ? ["Variations included", vos.map((v) => `<a href="#" data-act="${act(() => openVO(v))}">${esc(v.vo_no)}</a> ${money(v.amount)}`).join(" · ") + " = <b>" + money(sum(vos, (v) => v.amount)) + "</b>"] : null, ["Certified", c.certified ? money(c.certified) : ""], ["Status", badge(c.status)]],
-      (next ? btn(next === "Invoiced" ? "Raise invoice" : "Mark " + next, () => confirmAction(next + " · IPC " + c.ipc_no, fields, run), "primary") : "") + schedBtn(u, "claims", c, { type: "Progress claim", title: "Submit IPC " + c.ipc_no + " · " + projLabel(c.project_id), all_day: true, start_time: "", end_time: "" }),
-      `<h4>Route</h4><ol class="steps">${CLAIM_FLOW.map((s, i) => `<li class="${i <= CLAIM_FLOW.indexOf(c.status) ? "done" : ""}"><b>${esc(s)}</b></li>`).join("")}</ol>${historyHtml(c.history)}`);
+    const flow = ["QS checked", "PM verified", "MD approved"].includes(c.status) || (c.history || []).some((h) => ["QS checked", "PM verified"].includes(h.action)) ? CLAIM_FLOW_OLD : CLAIM_FLOW;
+    detail(projLabel(c.project_id) + " · " + claimRef(c), [["Type", isMilestone(c) ? "Milestone claim" : "Progress claim (IPC)"], isMilestone(c) ? ["Milestone", esc(claimWhat(c))] : ["Period", esc(c.period)], ["Claimed", money(c.claimed)], vos.length ? ["Variations included", vos.map((v) => `<a href="#" data-act="${act(() => openVO(v))}">${esc(v.vo_no)}</a> ${money(v.amount)}`).join(" · ") + " = <b>" + money(sum(vos, (v) => v.amount)) + "</b>"] : null, ["Certified", c.certified ? money(c.certified) : ""], ["Status", badge(c.status)]],
+      (next ? btn(next === "Invoiced" ? "Raise invoice" : next === "Sent to Finance" ? "Send to Finance" : "Mark " + next, () => confirmAction((next === "Sent to Finance" ? "Send to Finance" : next) + " · " + claimRef(c), fields, run), "primary") : "") + schedBtn(u, "claims", c, { type: "Progress claim", title: "Submit " + claimRef(c) + " · " + projLabel(c.project_id), all_day: true, start_time: "", end_time: "" }),
+      `<h4>Route</h4><ol class="steps">${flow.map((s, i) => `<li class="${i <= flow.indexOf(c.status) ? "done" : ""}"><b>${esc(s)}</b></li>`).join("")}</ol>${historyHtml(c.history)}`);
   }
 
   // v29: BOQ budget: pick sections from the standard list or type your own, enter the cost amount of each; update any time.
@@ -4091,7 +4143,7 @@
         { label: "Amount", get: (o) => money(o.amount) }, { label: "Status", get: (o) => badge(o.status) }], pos, openPO)}</div>` : ""}`);
   }
   SCREENS.cost = (u) => {
-    const T = tabs("cost", [["budget", "Budget vs actual"], ["claims", "IPC claims"]]);
+    const T = tabs("cost", [["budget", "Budget vs actual"], ["claims", "Client claims"]]);
     const projs = myProjects(u).filter((p) => !state.project || p.id === state.project);
     if (T.cur === "budget") {
       const blocks = projs.map((p) => {
@@ -4108,13 +4160,8 @@
       return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, {})}<p class="muted small">Actual comes from Finance: supplier and subcontractor bills, paid requests and expenses added by QS. Committed = orders issued but not billed yet. An orange bar means that section has used more than 15 points above the project's progress.</p>${blocks || empty("No projects.")}`;
     }
     const rows = db.claims.filter((c) => inScope(u, c.project_id)).filter(byProjectFilter).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-    return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, { buttons: can(u, "cost", "admin") ? btn("New IPC claim", () => formModal("New IPC claim", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
-      { name: "period", label: "Period", required: true, value: new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" }) },
-      { name: "claimed", label: "Amount claimed (USD)", type: "number", required: true }
-    ], async (v) => { const n = Math.max(0, ...db.claims.filter((c) => c.project_id === v.project_id).map((c) => c.ipc_no)) + 1;
-      await save("claims", Object.assign(v, { ipc_no: n, certified: 0, status: "Draft", history: [{ at: nowIso(), by: u.id, action: "Created", note: "" }] }), "New IPC " + n + " " + projLabel(v.project_id)); }), "primary") : "" })}
-      ${table([{ label: "Project", get: (c) => esc(projLabel(c.project_id)) }, { label: "IPC", get: (c) => esc(c.ipc_no) }, { label: "Period", get: (c) => esc(c.period) },
+    return `<h1>Cost & Claims</h1>${T.html}${toolbar(u, { buttons: can(u, "cost", "admin") ? btn("New claim", () => newClaim(u), "primary") : "" })}
+      ${table([{ label: "Project", get: (c) => esc(projLabel(c.project_id)) }, { label: "Claim", get: (c) => `<b>${esc(claimRef(c))}</b>` }, { label: "Period / milestone", get: (c) => esc(claimWhat(c)) },
         { label: "Claimed", get: (c) => money(c.claimed) }, { label: "Certified", get: (c) => (c.certified ? money(c.certified) : "") }, { label: "Status", get: (c) => badge(c.status) }], rows, openClaim)}`;
   };
 
@@ -4187,7 +4234,7 @@
     detail(i.inv_no + " · " + i.party, [["Type", esc(i.direction)], ["Project", esc(projLabel(i.project_id))], ["Amount", money(i.amount)], ["Due", fmtDate(i.due_date)],
       pt ? ["Paid to", esc(pt.name) + (pt.supplier_id ? " · supplier" : pt.sub_id ? " · subcontractor" : "")] : null, pt ? ["BOQ section", esc(billCat(i) || NO_SECTION)] : null,
       i.note ? ["Note", esc(i.note)] : null, i.source_type === "manual" ? ["Added by", esc(staffName(i.created_by) + " (QS)")] : null,
-      ["Status", badge(i.status)], ["Paid on", i.paid_at ? fmtDate(i.paid_at) : ""], ["Source", esc(i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no : i.source_type === "claim" ? "IPC claim" : i.source_type === "sub_payment" ? "Subcontractor payment " + ((byId("sub_payments", i.source_id) || {}).pc_no || "") : i.source_type === "retention" ? "Retention release" : i.source_type)]],
+      ["Status", badge(i.status)], ["Paid on", i.paid_at ? fmtDate(i.paid_at) : ""], ["Source", esc(i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no : i.source_type === "claim" ? (byId("claims", i.source_id) ? claimRef(byId("claims", i.source_id)) : "Client claim") : i.source_type === "sub_payment" ? "Subcontractor payment " + ((byId("sub_payments", i.source_id) || {}).pc_no || "") : i.source_type === "retention" ? "Retention release" : i.source_type)]],
       canPay ? btn(i.direction === "Payable" ? "Mark paid" : "Mark received", async () => {
         if (!canPayU(me())) return toast(RULE_MSG.finance, true);
         await patch("invoices", i.id, { status: "Paid", paid_at: nowIso() }, i.inv_no + (i.direction === "Payable" ? " paid" : " received"));
@@ -4904,7 +4951,7 @@
   function voToClaim(v) {
     const open = db.claims.filter((c) => c.project_id === v.project_id && c.status !== "Paid").sort((a, b) => b.ipc_no - a.ipc_no);
     if (!open.length) { toast("There is no open IPC claim for this project. Ask the QS to create the next IPC first.", true); return; }
-    formModal("Add to claim · " + v.vo_no, [{ name: "claim_id", label: "IPC claim", type: "select", options: open.map((c) => [c.id, "IPC " + c.ipc_no + " · " + c.period + " · " + c.status]), required: true }], async (x) => {
+    formModal("Add to claim · " + v.vo_no, [{ name: "claim_id", label: "IPC claim", type: "select", options: open.map((c) => [c.id, claimRef(c) + " · " + claimWhat(c) + " · " + c.status]), required: true }], async (x) => {
       const c = byId("claims", x.claim_id);
       await patch("variations", v.id, { status: "In claim", claim_id: c.id, history: (v.history || []).concat([{ at: nowIso(), by: me().id, action: "Added to claim", note: "IPC " + c.ipc_no }]) }, v.vo_no + " added to IPC " + c.ipc_no);
     }, "Add to claim");
@@ -5746,8 +5793,8 @@
   }
   const apAge = (due) => { if (!due || due >= today()) return 0; const d = Math.round((dOf(today()) - dOf(due)) / 864e5); return d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4; };
   const AGE_CATS = ["Not due yet", "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late"];
-  function arapData(u, pids) {
-    const scoped = !!projectScope(u), inP = (pid) => !pid ? !scoped : pids.has(pid);
+  function arapData(u, pids, only) {
+    const scoped = !!projectScope(u), inP = (pid) => only ? pid === only : !pid ? !scoped : pids.has(pid);
     const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status !== "Paid" && inP(i.project_id))
       .map((i) => ({ kind: "ar", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
     const sheet = (AP.rows || []).map((r) => { const p = r.project ? db.projects.find((x) => String(x.code || "").toLowerCase() === r.project.toLowerCase()) : null;
@@ -5762,7 +5809,11 @@
   }
   function arapBox(u, pids) {
     if (!AP.asked) setTimeout(() => apLoad(false), 0);
-    const D = arapData(u, pids), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
+    // v63 (asked by Jack): one project at a time, picked like the S-curve; "All projects" adds everything you may see
+    const plist = db.projects.filter((p) => pids.has(p.id) && p.status !== "Removed").sort((a, b) => (a.status === "Active" ? 0 : 1) - (b.status === "Active" ? 0 : 1) || String(a.code).localeCompare(String(b.code)));
+    const only = state.tab.arapP === "all" ? "" : plist.some((p) => p.id === state.tab.arapP) ? state.tab.arapP : (plist[0] || {}).id || "";
+    const psel = `<select class="sc-p" aria-label="Project" data-change-tab="arapP">${plist.map((x) => `<option value="${esc(x.id)}" ${x.id === only ? "selected" : ""}>${esc(projLabel(x.id))}</option>`).join("")}<option value="all" ${!only ? "selected" : ""}>All projects</option></select>`;
+    const D = arapData(u, pids, only), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
     const arT = sum(D.ar, (x) => x.bal), apT = sum(D.ap, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
     const apWeek = sum(D.ap.filter((x) => x.due && x.due <= wk), (x) => x.bal), net = arT - apT;
     const seg = (k, l) => `<button class="${v === k ? "on" : ""}" data-act="${act(() => { state.tab.arap = k; render(); })}">${esc(l)}</button>`;
@@ -5770,7 +5821,7 @@
     const tools = sh && sh.demo ? `<span class="muted small">Demo: sample sheet rows</span>`
       : sh && sh.url ? `${fm ? `<a class="btn small" href="${esc(sh.url)}" target="_blank" rel="noopener">Open payables sheet</a>` : ""}<button class="btn small" data-act="${act(() => apLoad(true))}">${AP.busy ? "Reading…" : "Refresh"}</button>`
       : AP.canMake ? `<button class="btn small primary" data-act="${act(apMakeSheet)}">Make the payables Google Sheet</button>` : "";
-    const kp = (label, val, sub, cls) => `<div class="apk ${cls}"><small>${esc(label)}</small><b>${money(val)}</b><span>${sub}</span></div>`;
+    const kp = (label, val, sub, cls) => `<div class="apk ${cls}"><small>${esc(label)}</small><b>${val < 0 ? "−" + money(-val) : money(val)}</b><span>${sub}</span></div>`;
     AFTER.push(() => {
       const el = $("#arapfig"); if (!el) return;
       if (v === "age") {
@@ -5780,11 +5831,11 @@
       } else {
         const ks = Array.from({ length: 6 }, (_, i) => isoAddMonths(today().slice(0, 7) + "-01", i - 5).slice(0, 7));
         const per = (list) => ks.map((k) => sum(list.filter((x) => String(x.date || "").slice(0, 7) === k), (x) => x.amount));
-        const arAll = db.invoices.filter((i) => i.direction === "Receivable" && (!projectScope(u) || pids.has(i.project_id))).map((i) => ({ date: i.created_at ? dateInPP(i.created_at) : i.due_date, amount: Number(i.amount) || 0 }));
+        const arAll = db.invoices.filter((i) => i.direction === "Receivable" && (only ? i.project_id === only : !projectScope(u) || pids.has(i.project_id))).map((i) => ({ date: i.created_at ? dateInPP(i.created_at) : i.due_date, amount: Number(i.amount) || 0 }));
         lineChart(el, ks.map(monthLabel), [{ name: "Billed to clients", color: "var(--s2)", values: per(arAll) }, { name: "Bills received", color: "#e0a100", values: per(D.apAll) }], money);
       }
     });
-    return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div>
+    return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="arap-h">${psel}<div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div></div>
       <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} due within 7 days</span>` : "nothing due this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
       <div class="legend-row"><span><i style="background:var(--s2)"></i>${v === "age" ? "Clients owe us" : "Billed to clients"}</span><span><i style="background:#e0a100"></i>${v === "age" ? "We owe" : "Bills received"}</span><span class="aptools">${tools}</span></div>
       <div class="fig" id="arapfig"><svg role="img" aria-label="Receivable and payable"></svg><div class="tip"></div></div>
@@ -6381,7 +6432,7 @@
     }
     db.tasks.filter((t) => t.status !== "Done").forEach((t) => { const w = [t.assignee_id, t.created_by]; if (ok("projects", t.project_id, w) || isPMof(u, t.project_id) && navVisible(u, "projects") && inScope(u, t.project_id)) L("projects", "m-task", "Deadline", "Task due", t.title, t.project_id, [t.assignee_id], () => openTask(t), t.due_date, { tbl: "tasks", rid: t.id }); });
     db.documents.filter((x) => ["Draft", "In review"].includes(x.status)).forEach((x) => { if (ok("docs", x.project_id, [x.owner_id])) L("docs", "m-docs", "Deadline", "Drawing due", x.doc_no + " " + x.title, x.project_id, [x.owner_id], () => openDoc(x), x.due_date, { tbl: "documents", rid: x.id }); });
-    db.claims.forEach((c) => { if (!ok("cost", c.project_id, [])) return; (c.history || []).forEach((h) => L("cost", "m-cost", "Progress claim", "IPC " + c.ipc_no + " · " + h.action, projFull(c.project_id) + " · " + (c.period || ""), c.project_id, [h.by], () => openClaim(c), dateInPP(h.at), { tbl: "claims", rid: c.id })); });
+    db.claims.forEach((c) => { if (!ok("cost", c.project_id, [])) return; (c.history || []).forEach((h) => L("cost", "m-cost", "Progress claim", claimRef(c) + " · " + h.action, projFull(c.project_id) + " · " + (c.period || ""), c.project_id, [h.by], () => openClaim(c), dateInPP(h.at), { tbl: "claims", rid: c.id })); });
     db.invoices.filter((i) => i.status !== "Paid").forEach((i) => { if (ok("finance", i.project_id, [])) L("finance", "m-fin", "Deadline", i.direction === "Receivable" ? "Client payment due" : "Bill due", i.inv_no + " " + i.party, i.project_id, [], () => openInvoice(i), i.due_date); });
     db.inspections.forEach((i) => { if (ok("qaqc", i.project_id, [i.inspector_id])) L("qaqc", "m-qa", "Inspection", "QA/QC inspection", i.title, i.project_id, [i.inspector_id], () => openInspection(i), i.insp_date, { done: i.result !== "Open", tbl: "inspections", rid: i.id }); });
     db.defects.filter((f) => f.status === "Open").forEach((f) => { if (ok("qaqc", f.project_id, [f.assigned_to, f.raised_by])) L("qaqc", "m-qa", "Deadline", "Defect fix by", f.description, f.project_id, [f.assigned_to], () => openDefect(f), f.due_date, { tbl: "defects", rid: f.id }); });
@@ -6589,7 +6640,7 @@
   }
   function linkLabel(tbl, r) {
     if (!r) return "";
-    const m = { claims: () => projFull(r.project_id) + " IPC " + r.ipc_no, variations: () => r.vo_no + " " + r.title, inspections: () => r.title, projects: () => projFull(r.id), tasks: () => r.title, documents: () => r.doc_no + " " + r.title,
+    const m = { claims: () => projFull(r.project_id) + " " + claimRef(r), variations: () => r.vo_no + " " + r.title, inspections: () => r.title, projects: () => projFull(r.id), tasks: () => r.title, documents: () => r.doc_no + " " + r.title,
       tests: () => r.test_no, sub_payments: () => r.pc_no, site_visits: () => r.svr_no, defects: () => r.description, requests: () => r.ref_no + " " + r.title };
     return (m[tbl] || (() => r.title || r.name || r.id))();
   }
