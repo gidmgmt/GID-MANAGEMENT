@@ -1287,7 +1287,11 @@ window.GID_KM_PATTERNS.unshift([/^(\d+) tasks here$/, (m) => "ការងារ
 // v66 documents: client answer, revisions, transmittals, design quality
 Object.assign(window.GID_KM, {
   "Drawing register": "បញ្ជីគំនូរ", "Transmittals": "លិខិតបញ្ជូន", "Design quality": "គុណភាពរចនា", "Internal": "ផ្ទៃក្នុង", "With client": "នៅម្ចាស់គម្រោង", "Needs revision": "ត្រូវកែប្រែ", "Approved": "បានអនុម័ត",
-  "Internal check": "ពិនិត្យផ្ទៃក្នុង", "Checked, ready for client": "បានពិនិត្យ រួចរាល់ផ្ញើម្ចាស់គម្រោង", "Superseded": "លែងប្រើ", "Upload for client": "បញ្ចូលសម្រាប់ម្ចាស់គម្រោង",
+  "Internal check": "ពិនិត្យផ្ទៃក្នុង", "Send for approval": "ផ្ញើឱ្យអនុម័ត", "Approve document": "អនុម័តឯកសារ", "Upload the PDF before sending for approval.": "សូមផ្ទុក PDF ឡើងមុនផ្ញើឱ្យអនុម័ត។",
+  "Waiting approval (PM / QS / MD)": "រង់ចាំការអនុម័ត (PM / QS / MD)", "Approved, ready for client": "បានអនុម័ត រួចរាល់ផ្ញើម្ចាស់គម្រោង",
+  "Drawings for the projects you are assigned to. Upload the checked PDF, then send it for approval.": "ប្លង់សម្រាប់គម្រោងដែលអ្នកទទួលខុសត្រូវ។ ផ្ទុក PDF ដែលបានពិនិត្យឡើង រួចផ្ញើឱ្យអនុម័ត។",
+  "The latest drawings uploaded by the Document Controller. Build only from drawings marked Approved for construction.": "ប្លង់ចុងក្រោយដែលអ្នកគ្រប់គ្រងឯកសារបានបញ្ចូល។ សាងសង់តែតាមប្លង់ដែលមានសញ្ញា អនុម័តសម្រាប់សាងសង់ ប៉ុណ្ណោះ។",
+  "Designer / DC uploads the checked drawing → PM, QS or MD approves → the Document Controller uploads it for the client → the client's answer A–D → revise until approved. Every revision is kept and counted.": "អ្នករចនា / DC បញ្ចូលប្លង់ដែលបានពិនិត្យ → PM, QS ឬ MD អនុម័ត → អ្នកគ្រប់គ្រងឯកសារបញ្ចូលសម្រាប់ម្ចាស់គម្រោង → ចម្លើយម្ចាស់គម្រោង A–D → កែរហូតដល់អនុម័ត។ កំណែនីមួយៗត្រូវបានរក្សាទុក និងរាប់។", "Checked, ready for client": "បានពិនិត្យ រួចរាល់ផ្ញើម្ចាស់គម្រោង", "Superseded": "លែងប្រើ", "Upload for client": "បញ្ចូលសម្រាប់ម្ចាស់គម្រោង",
   "Client answer": "ចម្លើយម្ចាស់គម្រោង", "Change client answer": "កែចម្លើយម្ចាស់គម្រោង", "Client status": "ស្ថានភាពពីម្ចាស់គម្រោង", "Date of the client's answer": "កាលបរិច្ឆេទចម្លើយ",
   "Client comments": "មតិម្ចាស់គម្រោង", "Why it must be revised": "មូលហេតុត្រូវកែប្រែ", "Client change": "ម្ចាស់គម្រោងផ្លាស់ប្តូរ", "GID mistake": "កំហុស GID", "Client's marked-up PDF (optional)": "PDF មានកំណត់សម្គាល់ពីម្ចាស់គម្រោង (ស្រេចចិត្ត)",
   "Save client answer": "រក្សាទុកចម្លើយ", "Client answer saved": "បានរក្សាទុកចម្លើយ", "Revised drawing PDF": "PDF គំនូរដែលបានកែ", "What changed": "អ្វីដែលបានផ្លាស់ប្តូរ", "Upload revision": "បញ្ចូលកំណែថ្មី",

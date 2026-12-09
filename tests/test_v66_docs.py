@@ -82,7 +82,10 @@ async def main():
         await pg.locator(".main .btn", has_text="New transmittal").click(); await pg.wait_for_timeout(400)
         await pg.select_option('#modal [name="project_id"]', "p1"); await pg.wait_for_timeout(200); await pg.fill('#modal [name="to_name"]', "Demo Client A")
         boxes = await pg.locator("#tr-docs input").count()
-        await pg.locator("#modal button[type=submit]").click(); await pg.wait_for_timeout(1500)
+        async with pg.expect_download(timeout=30000) as trdl:
+            await pg.locator("#modal button[type=submit]").click()
+        trp = open(await (await trdl.value).path(), "rb").read()
+        check(trp[:4] == b"%PDF" and len(trp) > 5000, "transmittal PDF letter is made")
         t = await pg.evaluate(f"{DB}.transmittals[0]")
         st = await pg.evaluate(f"{DB}.documents.filter(x => ['zd2','zd3'].includes(x.id)).map(x => [x.status, x.transmittal_no])")
         check(boxes == 2 and t and len(t["doc_ids"]) == 2 and all(s == ["Issued", t["no"]] for s in st), f"transmittal {t and t['no']} sends 2 drawings {st}")

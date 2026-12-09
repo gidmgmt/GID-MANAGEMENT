@@ -2250,3 +2250,5 @@ html[data-theme="dark"] .dst.cI, html[data-theme="dark"] .dst.cR, html[data-them
 .rdots { display: inline-flex; gap: 3px; vertical-align: middle; } .rdots i { width: 8px; height: 8px; border-radius: 50%; background: #e0a100; display: inline-block; } .rdots i.hi { background: var(--bad); }
 .dseg { margin: 0 0 10px; flex-wrap: wrap; }
 .trdocs { display: grid; gap: 6px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.trdocs .chk { display: flex !important; justify-content: flex-start; align-items: flex-start; gap: 10px; text-align: left; width: 100%; }
+.trdocs .chk input { width: 18px !important; flex: none; margin: 2px 0 0; }

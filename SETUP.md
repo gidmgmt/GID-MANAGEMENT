@@ -266,6 +266,11 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 68
+- **Documents: new approval step (asked by Jack):** the designer, Head of Design or DC checks the drawing first, uploads it and presses **Send for approval**. Then the **PM of that project, any QS or the MD** presses **Approve** (or Return with comments). The Head of Design no longer approves at this step. Nobody approves their own drawing (except the MD). The approvers get the alert and a "to do" item.
+- **No progress % on documents:** the Progress bar and Update progress button are gone from the document window (designers still report progress in My daily work).
+- **Transmittal fixes:** the transmittal PDF letter was failing; it now downloads, with a tidy info box. The drawing list in New transmittal is lined up.
+
 ## Version 67
 - **Documents → New document (asked by Jack):** Type and Discipline can be typed: choose "Other (type your own)…" and write it (e.g. Shop drawing, Landscape design). A typed one is in the list next time. More standard choices added (Shop drawing, Material approval, Specification, BOQ, Report; Landscape, Civil).
 
