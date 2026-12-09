@@ -1279,3 +1279,27 @@ Object.assign(window.GID_KM, { "Client claims": "ការទាមទារព�
   "Client claim": "ការទាមទារពីម្ចាស់គម្រោង", "All projects": "គម្រោងទាំងអស់" });
 window.GID_KM_PATTERNS.unshift([/^Milestone (\d+)$/, (m) => "ដំណាក់កាល " + m[1]], [/^(.+) · ([\d.]+)% of contract$/, (m) => m[1] + " · " + m[2] + "% នៃកិច្ចសន្យា"], [/^([\d.]+)% of contract$/, (m) => m[1] + "% នៃកិច្ចសន្យា"],
   [/^Milestones would pass 100% of the contract \(already ([\d.]+)%\)\.$/, (m) => "ដំណាក់កាលនឹងលើស 100% នៃកិច្ចសន្យា (មានរួច " + m[1] + "%)។"]);
+// v65 project page → Design reports for that project only
+Object.assign(window.GID_KM, { "Design reports for this project.": "របាយការណ៍រចនាសម្រាប់គម្រោងនេះ។", "Sent for this project": "បានផ្ញើសម្រាប់គម្រោងនេះ", "Sent, other projects only": "បានផ្ញើ តែគម្រោងផ្សេង",
+  "sent, other projects": "បានផ្ញើ គម្រោងផ្សេង", "No task here": "គ្មានការងារនៅទីនេះ", "1 task here": "ការងារ 1 នៅទីនេះ", "Worked on (this project)": "បានធ្វើ (គម្រោងនេះ)",
+  "No designer on this project yet. Add designers in the Team tab, or give one a task on this project.": "មិនទាន់មានអ្នករចនាក្នុងគម្រោងនេះ។ បន្ថែមអ្នករចនាក្នុងផ្ទាំងក្រុម ឬផ្តល់ការងារលើគម្រោងនេះ។" });
+window.GID_KM_PATTERNS.unshift([/^(\d+) tasks here$/, (m) => "ការងារ " + m[1] + " នៅទីនេះ"], [/^Designers on (.+) today: (\d+) of (\d+) sent$/, (m) => "អ្នករចនាលើ " + m[1] + " ថ្ងៃនេះ៖ ផ្ញើ " + m[2] + " នៃ " + m[3]]);
+// v66 documents: client answer, revisions, transmittals, design quality
+Object.assign(window.GID_KM, {
+  "Drawing register": "បញ្ជីគំនូរ", "Transmittals": "លិខិតបញ្ជូន", "Design quality": "គុណភាពរចនា", "Internal": "ផ្ទៃក្នុង", "With client": "នៅម្ចាស់គម្រោង", "Needs revision": "ត្រូវកែប្រែ", "Approved": "បានអនុម័ត",
+  "Internal check": "ពិនិត្យផ្ទៃក្នុង", "Checked, ready for client": "បានពិនិត្យ រួចរាល់ផ្ញើម្ចាស់គម្រោង", "Superseded": "លែងប្រើ", "Upload for client": "បញ្ចូលសម្រាប់ម្ចាស់គម្រោង",
+  "Client answer": "ចម្លើយម្ចាស់គម្រោង", "Change client answer": "កែចម្លើយម្ចាស់គម្រោង", "Client status": "ស្ថានភាពពីម្ចាស់គម្រោង", "Date of the client's answer": "កាលបរិច្ឆេទចម្លើយ",
+  "Client comments": "មតិម្ចាស់គម្រោង", "Why it must be revised": "មូលហេតុត្រូវកែប្រែ", "Client change": "ម្ចាស់គម្រោងផ្លាស់ប្តូរ", "GID mistake": "កំហុស GID", "Client's marked-up PDF (optional)": "PDF មានកំណត់សម្គាល់ពីម្ចាស់គម្រោង (ស្រេចចិត្ត)",
+  "Save client answer": "រក្សាទុកចម្លើយ", "Client answer saved": "បានរក្សាទុកចម្លើយ", "Revised drawing PDF": "PDF គំនូរដែលបានកែ", "What changed": "អ្វីដែលបានផ្លាស់ប្តូរ", "Upload revision": "បញ្ចូលកំណែថ្មី",
+  "Times revised": "ចំនួនដងកែប្រែ", "With the client": "នៅម្ចាស់គម្រោង", "chase the client": "តាមដានម្ចាស់គម្រោង", "late": "យឺត", "Use on site": "ប្រើនៅការដ្ឋាន",
+  "✓ Approved for construction": "✓ អនុម័តសម្រាប់សាងសង់", "✗ Not approved yet": "✗ មិនទាន់អនុម័ត", "Latest uploaded revisions only": "តែកំណែចុងក្រោយដែលបានបញ្ចូល",
+  "Download register (Excel)": "ទាញយកបញ្ជី (Excel)", "New transmittal": "លិខិតបញ្ជូនថ្មី", "To (client / consultant)": "ជូន (ម្ចាស់គម្រោង / ទីប្រឹក្សា)", "Purpose": "គោលបំណង",
+  "For approval": "សម្រាប់អនុម័ត", "For construction": "សម្រាប់សាងសង់", "For information": "សម្រាប់ព័ត៌មាន", "For comment": "សម្រាប់ផ្តល់មតិ", "Send and make PDF": "ផ្ញើ និងបង្កើត PDF",
+  "Drawings checked and ready for the client": "គំនូរដែលបានពិនិត្យ និងរួចរាល់សម្រាប់ម្ចាស់គម្រោង", "Tick at least one drawing.": "សូមធីកយ៉ាងហោចណាស់គំនូរមួយ។", "Drawings": "គំនូរ", "To": "ជូន",
+  "No drawing is checked and ready on this project. The Head of Design approves drawings first.": "មិនមានគំនូរដែលបានពិនិត្យនៅគម្រោងនេះ។ ប្រធានផ្នែករចនាត្រូវអនុម័តជាមុន។",
+  "First-time approval": "អនុម័តលើកដំបូង", "approved at the first submission": "អនុម័តនៅការដាក់លើកដំបូង", "Avg. revisions": "កំណែជាមធ្យម", "per drawing": "ក្នុងមួយគំនូរ", "Avg. client time": "ពេលម្ចាស់គម្រោងជាមធ្យម",
+  "from upload to answer": "ពីការបញ្ចូលដល់ចម្លើយ", "GID mistakes": "កំហុស GID", "revisions caused by GID": "កំណែដោយសារ GID", "Drawings answered": "គំនូរមានចម្លើយ", "First-time approved": "អនុម័តលើកដំបូង", "Client changes": "ការផ្លាស់ប្តូរពីម្ចាស់គម្រោង",
+  "Opening with the SUPERSEDED mark…": "កំពុងបើកជាមួយសញ្ញាលែងប្រើ…", "📄 Open PDF (marked SUPERSEDED)": "📄 បើក PDF (សម្គាល់លែងប្រើ)" });
+window.GID_KM_PATTERNS.unshift([/^A · Approved$/, () => "A · អនុម័ត"], [/^B · Approved with comments$/, () => "B · អនុម័តជាមួយមតិ"], [/^C · Revise & resubmit$/, () => "C · កែប្រែ ហើយដាក់ម្តងទៀត"], [/^D · Rejected$/, () => "D · បដិសេធ"],
+  [/^Revisions \(revised (\d+) times?\)$/, (m) => "កំណែ (កែ " + m[1] + " ដង)"], [/^Upload revision \(rev (\d+)\)$/, (m) => "បញ្ចូលកំណែថ្មី (កំណែ " + m[1] + ")"], [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"],
+  [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);

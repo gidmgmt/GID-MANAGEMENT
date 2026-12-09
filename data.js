@@ -26,7 +26,11 @@
       amount: "numeric", status: "text", delivered_note: "text", delivered_photo: "text", delivered_by: "text",
       delivered_at: "timestamptz", split_flag: "boolean", items: "jsonb", cost_category: "text" },
     documents: { project_id: "text", doc_no: "text", title: "text", discipline: "text", doc_type: "text", revision: "int",
-      status: "text", owner_id: "text", due_date: "date", notes: "text", file_url: "text", file_name: "text", progress: "numeric" },
+      status: "text", owner_id: "text", due_date: "date", notes: "text", file_url: "text", file_name: "text", progress: "numeric",
+      // v66 client answer, set by the Document Controller (asked by Jack): A Approved · B Approved with comments · C Revise · D Rejected
+      sent_at: "date", sent_by: "text", client_status: "text", client_date: "date", client_comment: "text", client_file: "text", client_by: "text", revise_reason: "text", transmittal_no: "text", reminded_at: "date" },
+    // v66 transmittals: several drawings sent to the client at once (TR-<project>-001), with a PDF letter
+    transmittals: { project_id: "text", no: "text", sent_on: "date", to_name: "text", purpose: "text", doc_ids: "jsonb", note: "text", created_by: "text" },
     cost_lines: { project_id: "text", category: "text", budget: "numeric", actual: "numeric" },
     claims: { project_id: "text", ipc_no: "int", period: "text", claimed: "numeric", certified: "numeric", status: "text", history: "jsonb", claim_type: "text", milestone: "text", pct: "numeric" },
     invoices: { inv_no: "text", direction: "text", project_id: "text", party: "text", source_type: "text", source_id: "text",
@@ -383,6 +387,11 @@
       DOC("p3", "E-401", "As-built electrical", "Electrical", "Drawing", 0, "Draft", "s30", ahead(14)),
       DOC("p3", "SUB-012", "Paint colour samples", "Interior", "Submittal", 0, "Issued", "s23", ago(25))
     ];
+    // v66 sample client answers (A–D) and upload dates, so the register, history and design quality have something to show
+    Object.assign(documents[0], { sent_at: ago(28), sent_by: "s30", client_status: "C", client_date: ago(25), client_comment: "Move the meeting room door 600 mm east", client_by: "s30", revise_reason: "Client change" });
+    Object.assign(documents[1], { sent_at: ago(9), sent_by: "s30", client_status: "A", client_date: ago(6), client_comment: "", client_by: "s30" });
+    Object.assign(documents[3], { sent_at: ago(9), sent_by: "s30" });
+    Object.assign(documents[8], { sent_at: ago(20), sent_by: "s30", client_status: "B", client_date: ago(17), client_comment: "Use colour sample 2 for the lobby", client_by: "s30" });
 
     let c = 0;
     const CL = (project_id, category, budget, actual) => ({ id: "c" + (++c), project_id, category, budget, actual });
@@ -627,7 +636,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], work_status: [] };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], work_status: [], transmittals: [] };
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });

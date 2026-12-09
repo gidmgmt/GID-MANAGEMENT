@@ -266,6 +266,13 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 66 (includes 65)
+- **Project page → Daily reports → Design reports (asked by Jack):** only the designers of that project (team, open task on it, or reported on it) and only that project's work. The Daily report module still shows the whole design team.
+- **Documents (asked by Jack):** designer → internal check (Head of Design) → the Document Controller presses **Upload for client** (site, PM, MD see it, "With client") → **Client answer** A Approved / B Approved with comments / C Revise & resubmit / D Rejected (date, comments, client mark-up, reason Client change / GID mistake) → **Upload revision** (number goes up by itself, old one superseded). Only the DC (and the MD / System Admin) sets the answer and uploads revisions.
+- Register: filters, Rev, times revised (flag at 3+), days with the client; full history per drawing; old revisions open with a SUPERSEDED mark; site sees only the latest with "Approved for construction" or "Not approved yet".
+- Reminder to the DC and PM after 7 days with the client; **Transmittals** (several drawings at once + PDF letter); **Download register (Excel)**; **Design quality** for the Head of Design, MD and DC.
+- Database: supabase/update-v66.sql (documents client columns, transmittals).
+
 ## Version 64
 - Fixed: a person added to a project team twice showed twice in "Site reports today" (and the team list). Now counted once, and the app never adds the same person twice.
 - Designers' panel (asked by Jack): the Head of Design is included too (sent / not sent, open tasks, Available).

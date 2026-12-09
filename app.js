@@ -104,7 +104,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "work_status"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "work_status", "transmittals"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -1679,7 +1679,8 @@
       case "daily_reports": return r.kind === "Design" ? inGroup("DESIGN").filter((s) => hasTag(s, "HEAD")).map((s) => s.id).concat((r.entries || []).map((e) => pm(e.project_id)))
         : [pm(pid), r.author_id].concat(ids("SITEMGR"), r.late || r.loc_status === "Away from site" || r.loc_status === "No location" ? ids("MD") : [], r.issues ? team(pid, "SITE") : []);
       case "documents": return [r.owner_id, pm(pid)].concat(team(pid, "DESIGN"), r.status === "In review" ? inGroup("DESIGN").filter((s) => hasTag(s, "HEAD")).map((s) => s.id).concat(grp("ENG")) : [],
-        r.status === "Approved" ? ids("DOC") : [], r.status === "Issued" ? team(pid, "SITE").concat(ids("SITEMGR")) : []);
+        r.status === "Approved" ? ids("DOC") : [], r.status === "Issued" ? team(pid, "SITE").concat(ids("SITEMGR")) : [],
+        r.status === "Issued" && r.client_status ? inGroup("DESIGN").filter((s) => hasTag(s, "HEAD")).map((s) => s.id).concat(ids("DOC")) : [], r.status === "Issued" && r.reminded_at ? ids("DOC") : []);
       case "tasks": return [r.assignee_id, r.created_by, pm(pid)];
       case "claims": return [pm(pid)].concat(grp("QS"), r.status === "PM verified" ? ids("MD") : [], ["Sent to Finance", "MD approved", "Invoiced", "Paid"].includes(r.status) ? grp("FIN") : []);
       case "invoices": return grp("FIN").concat([pm(pid)], r.direction === "Receivable" ? ids("MD") : []);
@@ -1849,6 +1850,17 @@
         if (r.status === "Superseded") return null;
         if (isNew) return pick(() => M({ ref, title: `${ref} · ${Number(r.revision) > 0 ? "New revision" : "New drawing"}: ${t}`, title_km: `${ref} · ${Number(r.revision) > 0 ? "កំណែថ្មី" : "ប្លង់ថ្មី"}៖ ${t}`, body: r.discipline || "", body_km: KMW(r.discipline) }));
         if (!changed(b, r, "status")) {
+          // v66: the client's answer, set by the DC
+          if (changed(b, r, "client_status") && r.client_status) {
+            const ok = r.client_status === "A" || r.client_status === "B", site = db.project_members.filter((m) => m.project_id === pid && groupsOf(byId("staff", m.staff_id) || {}).includes("SITE")).map((m) => m.staff_id).concat(ids_("SITEMGR"));
+            const lbl = r.client_status + " · " + (CLIENT_CODES[r.client_status] || ""), lblKm = { A: "A · អនុម័ត", B: "B · អនុម័តជាមួយមតិ", C: "C · កែប្រែ ហើយដាក់ម្តងទៀត", D: "D · បដិសេធ" }[r.client_status] || r.client_status;
+            return pick((to) => ok
+              ? M({ ref, kind: "approved", title: `${ref} · Client ${lbl}: approved for construction`, title_km: `${ref} · ម្ចាស់គម្រោង ${lblKm}៖ អនុម័តសម្រាប់សាងសង់`, body: [t, r.client_comment ? "Comments: " + cut(r.client_comment, 300) : ""].filter(Boolean).join(" · ") })
+              : site.includes(to) ? null
+              : M({ ref, kind: owner(to) ? "rejected" : "info", title: `${ref} · Client ${lbl}: ${owner(to) ? "please revise" : "revision needed"}`, title_km: `${ref} · ម្ចាស់គម្រោង ${lblKm}៖ ត្រូវកែប្រែ`, body: [r.client_comment ? "Client: " + cut(r.client_comment, 300) : "", r.revise_reason ? "Reason: " + r.revise_reason : "", t].filter(Boolean).join(" · ") }));
+          }
+          if (changed(b, r, "reminded_at") && r.reminded_at) { const n = r.sent_at ? dayIdx(today()) - dayIdx(r.sent_at) : 0;
+            return pick(() => M({ ref, kind: "action", title: `${ref} · ${n} days with the client: please chase the answer`, title_km: `${ref} · ${n} ថ្ងៃនៅម្ចាស់គម្រោង៖ សូមតាមដានចម្លើយ`, body: t })); }
           if (changed(b, r, "file_url")) return pick(() => M({ ref, silent: true, title: `${ref} · PDF added`, title_km: `${ref} · បានបន្ថែម PDF`, body: t }));
           if (changed(b, r, "progress")) return pick(() => M({ ref, silent: true, title: `${ref} · progress ${r.progress}%`, title_km: `${ref} · វឌ្ឍនភាព ${r.progress}%`, body: t }));
           return null;
@@ -1864,7 +1876,7 @@
         if (r.status === "Approved") { const doc = ids_("DOC"); return pick((to) => doc.includes(to)
           ? M({ ref, kind: "action", title: `${ref} · Approved: please issue`, title_km: `${ref} · បានអនុម័ត៖ សូមចេញឯកសារ`, body: t })
           : M({ ref, kind: owner(to) ? "approved" : "info", title: `${ref} · Approved by ${actor}`, title_km: `${ref} · បានអនុម័តដោយ ${actor}`, body: t })); }
-        if (r.status === "Issued") return pick((to) => M({ ref, kind: owner(to) ? "approved" : "info", title: `${ref} · Issued for construction: ${t}`, title_km: `${ref} · បានចេញសម្រាប់សាងសង់៖ ${t}`,
+        if (r.status === "Issued") return pick((to) => M({ ref, kind: owner(to) ? "approved" : "info", title: `${ref} · Uploaded for the client (not approved yet): ${t}`, title_km: `${ref} · បានបញ្ចូលសម្រាប់ម្ចាស់គម្រោង (មិនទាន់អនុម័ត)៖ ${t}`,
           body: Number(r.revision) > 0 ? "Replaces rev " + (Number(r.revision) - 1) : "", body_km: Number(r.revision) > 0 ? "ជំនួសកំណែ " + (Number(r.revision) - 1) : "" }));
         return pick(() => M({ ref, title: `${ref} · ${r.status}`, title_km: `${ref} · ${KMW(r.status)}`, body: t }));
       }
@@ -3884,10 +3896,49 @@
     return `<section class="card mystat"><div><b>You have no open task today.</b><small>${w ? "The team sees: " + esc(wsText(w)) : "Tell the team so the Head of Design, a PM, QS or the MD can give you work."}</small></div>
       <div class="mystat-b">${btn("I'm available", () => setWorkStatus(u, "available", ""), w && w.status === "available" ? "primary" : "")}${btn("Helping on…", () => formModal("What are you helping on?", [{ name: "note", label: "Helping on", value: (w && w.note) || "", required: true, placeholder: "Example: Helping Sakvita with DEMO-103 details" }], async (v) => { await setWorkStatus(u, "helping", String(v.note || "").trim()); }, "Save"), w && w.status === "helping" ? "primary" : "")}${w ? btn("Clear", () => setWorkStatus(u, "", "")) : ""}</div></section>`;
   }
+  // ================= v65 project page → Design reports: only this project's designers and work (asked by Jack) =================
+  // The Daily report module keeps the whole company. Inside a project: the designers on the project team, with an open task on it,
+  // or who wrote about it; "sent" = today's report has an entry for this project; the list shows only reports with this project,
+  // and only this project's part of each report.
+  let PROJ_VIEW = "";
+  const repHasProj = (d, pid) => (d.entries || []).some((x) => x && x.project_id === pid) || (d.design_meta || []).some((m) => m && m.project_id === pid);
+  function projectDesigners(pid) {
+    const ids = new Set();
+    db.project_members.forEach((m) => { if (m.project_id === pid) { const s = byId("staff", m.staff_id); if (s && !s.left_on && isDesigner(s)) ids.add(s.id); } });
+    db.tasks.forEach((t) => { if (t.project_id === pid && t.status !== "Done" && t.status !== "Cancelled") { const s = byId("staff", t.assignee_id); if (s && !s.left_on && isDesigner(s)) ids.add(s.id); } });
+    db.daily_reports.forEach((d) => { if (d.kind === "Design" && repHasProj(d, pid)) { const s = byId("staff", d.author_id); if (s && !s.left_on && d.report_date >= isoAdd(today(), -30)) ids.add(s.id); } });
+    return [...ids].map((id) => byId("staff", id)).sort((a, b) => (hasTag(b, "HEAD") ? 1 : 0) - (hasTag(a, "HEAD") ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
+  }
+  function designProjectView(u, pid, T, btns) {
+    const p = byId("projects", pid) || {}, people = projectDesigners(pid);
+    const list = people.map((s) => {
+      const rep = db.daily_reports.find((d) => d.kind === "Design" && d.author_id === s.id && d.report_date === today());
+      const here = rep && repHasProj(rep, pid), d = designerNow(s), ts = (d.ts || []).filter((t) => t.project_id === pid);
+      const late = ts.filter((t) => t.due_date && t.due_date < today()).length;
+      const chip = d.k === "leave" ? '<span class="dchip lv">On leave</span>' : ts.length ? `<span class="dchip ${late ? "od" : "tk"}">${esc(late ? (late === 1 ? "1 task overdue" : late + " tasks overdue") : (ts.length === 1 ? "1 task here" : ts.length + " tasks here"))}</span>`
+        : d.k === "free" ? '<span class="dchip avl">● Available</span>' : '<span class="dchip tk">No task here</span>';
+      return { s, done: !!here, other: !!rep && !here, label: s.name, sub: here ? "sent" : rep ? "sent, other projects" : "not sent yet", chip, go: () => designerTasksWin(u, s) };
+    });
+    const sent = list.filter((x) => x.done).length;
+    const rows = db.daily_reports.filter((d) => d.kind === "Design" && repHasProj(d, pid)).filter((d) => matchSearch(Object.assign({ who: staffName(d.author_id) }, d), ["who", "work_done"]))
+      .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)));
+    const mine = (d) => (d.entries || []).filter((x) => x && x.project_id === pid);
+    const strip = list.length ? `<section class="card today-card"><div class="card-head"><h2>${esc("Designers on " + (p.code || p.name || "this project") + " today: " + sent + " of " + list.length + " sent")}</h2>
+        <div class="klegend"><span><i class="kdot ok"></i>Sent for this project</span><span><i class="kdot other"></i>Sent, other projects only</span><span><i class="kdot no"></i>Not sent yet</span></div></div>
+        ${bar(list.length ? Math.round(sent / list.length * 100) : 0)}
+        <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? "ok" : x.other ? "other" : "no"} tap" role="button" tabindex="0" data-act="${act(x.go)}"><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${esc(x.sub)}</small>${x.chip}</span>`).join("")}</div></section>`
+      : `<section class="card"><p class="muted">No designer on this project yet. Add designers in the Team tab, or give one a task on this project.</p></section>`;
+    return `<h1>Daily Reports</h1><p class="muted">Design reports for this project.</p>${T.html}${strip}
+      ${toolbar(u, { project: false, buttons: btns })}
+      ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) }, { label: "Designer", get: (d) => `<b>${esc(staffName(d.author_id))}</b>` },
+        { label: "Worked on (this project)", get: (d) => esc(mine(d).map((x) => (x.disc ? x.disc + " " : "") + x.label + (x.progress != null && x.progress !== "" ? " = " + x.progress + "%" : "")).join(" · ").slice(0, 120) || "—") },
+        { label: "Status", get: (d) => (d._pending ? '<span class="chip w">Waiting to send</span>' : badge(d.status)) + (reportPhotos(d).length ? " 📷" : "") }], rows, openDaily)}`;
+  }
   SCREENS.daily = (u) => {
     const T = tabs("daily", [["site", "Site reports"]].concat(seesDesignReports(u) ? [["design", "Design reports"]] : [], !isDesigner(u) || boss(u) ? [["weekly", "Weekly (client)"]] : []));
     if (T.cur === "weekly") return `<h1>Daily Reports</h1><p class="muted">Weekly progress report for the client: written by the system from the week's daily reports (Monday to Saturday), checked by the PM or a site engineer, PDF in English or Khmer.</p>${T.html}${weeklyTab(u)}`;
     const btns = (isSiteEng(u) || boss(u) || groupsOf(u).includes("QS") ? btn("Site report", () => newSiteDaily(u), "primary") : "") /* v38: QS and the MD too */ + (isDesigner(u) ? btn("My daily work", () => newDesignDaily(u), "primary") : "");
+    if (T.cur === "design" && PROJ_VIEW) return designProjectView(u, PROJ_VIEW, T, btns);
     if (T.cur === "design") {
       const allDesign = (hasTag(u, "HEAD") && isDesigner(u)) || !isDesigner(u);
       const exp = designExpected();
@@ -3921,6 +3972,156 @@
   const siteOnly = (u) => !can(u, "docs", "edit") && groupsOf(u).some((g) => ["SITE"].includes(g));
   const canEditDoc = (u, d) => can(u, "docs", "edit") && inScope(u, d.project_id);
 
+  // ================= v66 documents: client answer, revision history, transmittals (asked by Jack) =================
+  // After the internal check, the Document Controller (DC) uploads the drawing (site, PM and MD can see it; it is "with the client").
+  // Only the DC (or the MD / System Admin) sets the client's answer A–D and uploads the next revision; revisions are counted.
+  const CLIENT_CODES = { A: "Approved", B: "Approved with comments", C: "Revise & resubmit", D: "Rejected" };
+  const DOC_WAIT_DAYS = 7, REVISE_REASONS = ["Client change", "GID mistake", "Other"];
+  const isDC = (u) => !!u && (canIssueDoc(u) || boss(u));
+  const docSiblings = (d) => db.documents.filter((x) => x.project_id === d.project_id && String(x.doc_no).toUpperCase() === String(d.doc_no).toUpperCase());
+  const docMaxRev = (d) => Math.max(0, ...docSiblings(d).map((x) => Number(x.revision) || 0));
+  const clientOk = (d) => d.client_status === "A" || d.client_status === "B";
+  const docDaysWithClient = (d) => d.status === "Issued" && !d.client_status && d.sent_at ? Math.max(0, dayIdx(today()) - dayIdx(d.sent_at)) : null;
+  function docStage(d) {
+    if (d.status === "Superseded") return ["Superseded", "sup"];
+    if (d.status === "Issued") return d.client_status ? [d.client_status + " · " + CLIENT_CODES[d.client_status], "c" + d.client_status] : ["With client", "cW"];
+    if (d.status === "In review") return ["Internal check", "cI"];
+    if (d.status === "Approved") return ["Checked, ready for client", "cR"];
+    return [d.status || "Draft", "cI"];
+  }
+  const docStageBadge = (d) => { const [t, c] = docStage(d); return `<span class="dst ${c}">${esc(t)}</span>`; };
+  const docSiteBanner = (d) => d.status !== "Issued" ? "" : clientOk(d)
+    ? `<div class="dban ok">✓ Approved for construction (${esc(d.client_status)} · ${esc(CLIENT_CODES[d.client_status])})${d.client_status === "B" && d.client_comment ? " · follow the client's comments" : ""}</div>`
+    : `<div class="dban no">✗ Not approved by the client yet${d.client_status ? " (" + esc(d.client_status) + " · " + esc(CLIENT_CODES[d.client_status]) + ")" : ""}: do not build from this drawing</div>`;
+  async function supersedeOlder(d, keepId) {
+    for (const o of docSiblings(d).filter((x) => x.id !== keepId && x.status === "Issued")) await patch("documents", o.id, { status: "Superseded" }, o.doc_no + " rev " + o.revision + " superseded");
+  }
+  function clientAnswer(d) {
+    formModal("Client answer · " + d.doc_no + " rev " + d.revision, [
+      { name: "client_status", label: "Client status", type: "select", required: true, value: d.client_status || "", options: [["", "Choose…"]].concat(Object.keys(CLIENT_CODES).map((k) => [k, k + " · " + CLIENT_CODES[k]])) },
+      { name: "client_date", label: "Date of the client's answer", type: "date", value: d.client_date || today(), required: true },
+      { name: "client_comment", label: "Client comments", type: "textarea", value: d.client_comment || "" },
+      { name: "revise_reason", label: "Why it must be revised", type: "select", options: REVISE_REASONS, value: d.revise_reason || "Client change", help: "Client change = the client changed their mind (can support a VO). GID mistake = counted in design quality." },
+      { name: "client_file", label: "Client's marked-up PDF (optional)", type: "pdf" }
+    ], async (v) => {
+      if (!CLIENT_CODES[v.client_status]) throw new Error("Choose the client status.");
+      const url = v.client_file ? await storeFile(v.client_file, v.client_file_name || d.doc_no + "-client.pdf") : d.client_file || "";
+      await patch("documents", d.id, { client_status: v.client_status, client_date: v.client_date, client_comment: v.client_comment || "", client_file: url, client_by: me().id,
+        revise_reason: ["C", "D"].includes(v.client_status) ? v.revise_reason || "Other" : "" }, d.doc_no + " rev " + d.revision + " client: " + v.client_status + " · " + CLIENT_CODES[v.client_status]);
+      toast("Client answer saved");
+    }, "Save client answer", { onReady: (m) => { const s = m.querySelector('[name="client_status"]'), r = m.querySelector('[name="revise_reason"]'), box = r && r.closest(".field");
+      const upd = () => { if (box) box.style.display = ["C", "D"].includes(s.value) ? "" : "none"; }; s.addEventListener("change", upd); upd(); } });
+  }
+  function uploadRevision(d) {
+    const next = docMaxRev(d) + 1;
+    formModal("Upload revision · " + d.doc_no + " rev " + next, [{ name: "file", label: "Revised drawing PDF", type: "pdf", required: true }, { name: "notes", label: "What changed", type: "textarea" }],
+      async (v) => {
+        if (docSiblings(d).some((x) => Number(x.revision) >= next)) throw new Error("Rev " + next + " already exists. Open the newest revision.");
+        const url = await storeFile(v.file, v.file_name || d.doc_no + "-rev" + next + ".pdf");
+        const row = await save("documents", { project_id: d.project_id, doc_no: d.doc_no, title: d.title, discipline: d.discipline, doc_type: d.doc_type, revision: next, status: "Issued", owner_id: d.owner_id || me().id,
+          due_date: d.due_date, notes: v.notes || "", file_url: url, file_name: v.file_name || "", progress: 100, sent_at: today(), sent_by: me().id }, d.doc_no + " rev " + next + " uploaded for the client");
+        await supersedeOlder(d, (row && row.id) || "");
+        toast("Rev " + next + " uploaded · with the client");
+      }, "Upload revision");
+  }
+  // old revisions open with a big SUPERSEDED mark (pdf-lib, up to 80 MB; bigger files open with the mark on the preview only)
+  const PDFLIB = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";
+  async function openSuperseded(d) {
+    try {
+      toast("Opening with the SUPERSEDED mark…"); await loadScript(PDFLIB);
+      const href = await resolveRef(d.file_url), r = await fetch(href); if (!r.ok) throw new Error("file " + r.status);
+      if (Number(r.headers.get("content-length") || 0) > 80 * 1048576) { window.open(href, "_blank", "noopener"); return; }
+      const P = window.PDFLib, doc = await P.PDFDocument.load(await r.arrayBuffer(), { ignoreEncryption: true }), font = await doc.embedFont(P.StandardFonts.HelveticaBold);
+      for (const pg of doc.getPages()) { const { width: W, height: H } = pg.getSize(), size = Math.min(W, H) / 7;
+        pg.drawText("SUPERSEDED", { x: W * 0.12, y: H * 0.3, size, font, color: P.rgb(0.78, 0.14, 0.12), opacity: 0.28, rotate: P.degrees(Math.atan2(H, W) * 180 / Math.PI) });
+        pg.drawText("SUPERSEDED · rev " + d.revision + " · do not use", { x: 24, y: H - 30, size: 13, font, color: P.rgb(0.78, 0.14, 0.12) }); }
+      const blob = new Blob([await doc.save()], { type: "application/pdf" });
+      pdfDeliver(blob, d.doc_no + "-rev" + d.revision + "-SUPERSEDED.pdf");
+    } catch (e) { toast("Could not add the mark: " + ((e && e.message) || e) + ". Opening the file.", true); const h = fileHref(d.file_url); if (h) window.open(h, "_blank", "noopener"); }
+  }
+  function docHistoryHtml(d) {
+    const sib = docSiblings(d).sort((a, b) => Number(b.revision) - Number(a.revision));
+    return `<h4>Revisions (revised ${docMaxRev(d)} ${docMaxRev(d) === 1 ? "time" : "times"})</h4><ul class="dhist">${sib.map((x) => {
+      const h = fileHref(x.file_url), ch = x.client_file ? fileHref(x.client_file) : "";
+      return `<li class="${x.id === d.id ? "on" : ""}"><div class="r">Rev ${esc(x.revision)}<small>${x.status === "Superseded" ? "superseded" : x.id === sib[0].id ? "latest" : esc(String(x.status).toLowerCase())}</small></div><div class="ev">
+        ${x.sent_at ? `<b>${esc(fmtDate(x.sent_at))}</b> uploaded by ${esc(staffName(x.sent_by) || "DC")}${x.transmittal_no ? " · " + esc(x.transmittal_no) : ""}` : `<span class="muted">${esc(docStage(x)[0])}</span>`}
+        ${x.client_status ? `<br><b>${esc(fmtDate(x.client_date))}</b> client: <span class="dst c${esc(x.client_status)}">${esc(x.client_status + " · " + CLIENT_CODES[x.client_status])}</span>${x.client_comment ? ` "${esc(x.client_comment)}"` : ""}${x.revise_reason ? ` <span class="muted small">(${esc(x.revise_reason)})</span>` : ""}` : x.status === "Issued" ? `<br><span class="muted">waiting for the client · ${docDaysWithClient(x)} days</span>` : ""}
+        ${x.notes ? `<br><span class="muted small">${esc(x.notes)}</span>` : ""}
+        <br>${h ? (x.status === "Superseded" ? `<button type="button" class="f sup" data-act="${act(() => openSuperseded(x))}">📄 Rev ${esc(x.revision)} PDF (SUPERSEDED)</button>` : `<a class="f" href="${esc(h)}" target="_blank" rel="noopener">📄 ${esc(x.file_name || "Rev " + x.revision + " PDF")}</a>`) : ""}${ch ? `<a class="f" href="${esc(ch)}" target="_blank" rel="noopener">📎 client mark-up</a>` : ""}</div></li>`; }).join("")}</ul>`;
+  }
+  // reminder: a drawing with the client for 7 days or more without an answer → alert to the DC and the PM (once a week per drawing)
+  async function docReminders() {
+    const u = me(); if (!u || !(isDC(u) || groupsOf(u).includes("PM"))) return;
+    for (const d of db.documents.filter((x) => x.status === "Issued" && !x.client_status && x.sent_at && inScope(u, x.project_id))) {
+      const days = docDaysWithClient(d);
+      if (days >= DOC_WAIT_DAYS && (!d.reminded_at || dayIdx(today()) - dayIdx(d.reminded_at) >= DOC_WAIT_DAYS)) {
+        try { await patch("documents", d.id, { reminded_at: today() }, d.doc_no + " rev " + d.revision + ": " + days + " days with the client"); } catch (e) { /* next time */ }
+      }
+    }
+  }
+  // ----- transmittals -----
+  function newTransmittal(u) {
+    const ready = (pid) => db.documents.filter((x) => x.project_id === pid && x.status === "Approved").sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no)));
+    formModal("New transmittal", [
+      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
+      { name: "to_name", label: "To (client / consultant)", required: true }, { name: "purpose", label: "Purpose", type: "select", options: ["For approval", "For construction", "For information", "For comment"] },
+      { name: "note", label: "Note", type: "textarea" }
+    ], async (v) => {
+      const ids = [...document.querySelectorAll("#tr-docs input:checked")].map((c) => c.value);
+      if (!ids.length) throw new Error("Tick at least one drawing.");
+      const p = byId("projects", v.project_id) || {}, n = db.transmittals.filter((t) => t.project_id === v.project_id).length + 1;
+      const no = "TR-" + String(p.code || "GID").replace(/^GID-/, "") + "-" + String(n).padStart(3, "0");
+      const t = await save("transmittals", { project_id: v.project_id, no, sent_on: today(), to_name: v.to_name, purpose: v.purpose, doc_ids: ids, note: v.note || "", created_by: u.id }, "Transmittal " + no + " · " + ids.length + " drawings");
+      for (const id of ids) { const d = byId("documents", id); if (!d) continue;
+        await patch("documents", id, { status: "Issued", sent_at: today(), sent_by: u.id, transmittal_no: no }, d.doc_no + " rev " + d.revision + " sent to the client · " + no); await supersedeOlder(d, id); }
+      toast("Transmittal " + no + " made"); setTimeout(() => transmittalPdf(t || db.transmittals.find((x) => x.no === no)), 300);
+    }, "Send and make PDF", { extraHtml: '<div class="field"><span>Drawings checked and ready for the client</span><div id="tr-docs" class="trdocs"></div></div>', onReady: (m) => {
+      const sel = m.querySelector('[name="project_id"]'), box = m.querySelector("#tr-docs");
+      const fill = () => { const r = ready(sel.value); box.innerHTML = r.length ? r.map((d) => `<label class="chk"><input type="checkbox" value="${esc(d.id)}" checked> <b>${esc(d.doc_no)}</b> rev ${esc(d.revision)} · ${esc(d.title)}</label>`).join("") : '<span class="muted small">No drawing is checked and ready on this project. The Head of Design approves drawings first.</span>'; if (typeof translateNow === "function") translateNow(box); };
+      sel.addEventListener("change", fill); fill(); } });
+  }
+  async function transmittalPdf(t, lang) {
+    if (!t) return; lang = lang || "en"; ensureWrCss();
+    const p = byId("projects", t.project_id) || {}, docs = (t.doc_ids || []).map((id) => byId("documents", id)).filter(Boolean), by = byId("staff", t.created_by) || {};
+    const cell = "border:1px solid #d6e0d8;padding:6px 8px;font-size:11px;text-align:left";
+    await makePdf({ lang, no: t.no, fileName: t.no + ".pdf",
+      head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1>TRANSMITTAL</h1><small>No. ${esc(t.no)}</small></div></div>`,
+      mini: (x) => `<div class="rp-mini"><span><b>${x}</b> · ${esc(p.code || "")} ${esc(p.name || "")}</span><span>${esc(t.no)}</span></div>`, contTitle: "Transmittal (continued)", photoTitle: "", photos: [],
+      blocks: [`<div class="wr-info">${[["Project", esc((p.name || "") + " (" + (p.code || "") + ")")], ["To", esc(t.to_name)], ["Date", esc(fmtDate(t.sent_on))], ["Purpose", esc(t.purpose)], ["From", esc((by.name || "") + (by.title ? ", " + by.title : ""))], ["Drawings", String(docs.length)]].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("")}</div>`,
+        `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr>${["No.", "Drawing no.", "Title", "Discipline", "Rev", "Copies"].map((h) => `<th style="${cell};background:#1f6b3a;color:#fff">${h}</th>`).join("")}</tr></thead><tbody>${docs.map((d, i) => `<tr><td style="${cell}">${i + 1}</td><td style="${cell}"><b>${esc(d.doc_no)}</b></td><td style="${cell}">${esc(d.title)}</td><td style="${cell}">${esc(d.discipline || "")}</td><td style="${cell}">${esc(d.revision)}</td><td style="${cell}">PDF</td></tr>`).join("")}</tbody></table>`,
+        t.note ? `<p class="wr-p" style="margin-top:10px"><b>Note:</b> ${esc(t.note)}</p>` : "",
+        `<div style="display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:40px;font-size:11px"><div>Sent by (GID)<br><br><br>____________________________<br>${esc(by.name || "")}</div><div>Received by (client)<br><br><br>____________________________<br>Name, signature and date</div></div>`].filter(Boolean),
+      footLeft: "Green In Design Co., Ltd · Structure · Architecture · MEP · ELV", pageLabel: "Page" });
+  }
+  // ----- register export (Excel) -----
+  async function exportRegister(rows) {
+    try {
+      await loadScript(XLSX_LIB);
+      const aoa = [["Project", "Drawing no.", "Title", "Type", "Discipline", "Rev", "Times revised", "Client status", "Uploaded for client", "Client answer date", "Days with client", "Client comments", "Revise reason", "Transmittal", "Owner"]]
+        .concat(rows.map((d) => [repLabel(d), d.doc_no, d.title, d.doc_type || "", d.discipline || "", Number(d.revision) || 0, docMaxRev(d), docStage(d)[0], d.sent_at || "", d.client_date || "", docDaysWithClient(d) == null ? "" : docDaysWithClient(d), d.client_comment || "", d.revise_reason || "", d.transmittal_no || "", staffName(d.owner_id)]));
+      const ws = window.XLSX.utils.aoa_to_sheet(aoa), wb = window.XLSX.utils.book_new(); ws["!cols"] = aoa[0].map((h, i) => ({ wch: [18, 14, 34, 12, 14, 5, 8, 26, 12, 12, 8, 40, 14, 16, 20][i] }));
+      window.XLSX.utils.book_append_sheet(wb, ws, "Drawing register");
+      window.XLSX.writeFile(wb, "GID-drawing-register-" + today() + ".xlsx");
+    } catch (e) { toast("Could not make the Excel file: " + ((e && e.message) || e), true); }
+  }
+  // ----- design quality (Head of Design, MD, DC) -----
+  function docQuality(u) {
+    const groups = new Map(); db.documents.filter((d) => inScope(u, d.project_id)).forEach((d) => { const k = d.project_id + "|" + String(d.doc_no).toUpperCase(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); });
+    const G = [...groups.values()].map((s) => s.sort((a, b) => Number(a.revision) - Number(b.revision))).filter((s) => s.some((x) => x.client_status));
+    const first = (s) => s.find((x) => x.client_status); // the first answer the client gave
+    const ftOk = (s) => { const f = first(s); return f && Number(f.revision) === Number(s[0].revision) && (clientOk(f) || f.revise_reason === "Client change"); };
+    const mistakes = (s) => s.filter((x) => ["C", "D"].includes(x.client_status) && x.revise_reason === "GID mistake").length;
+    const days = G.flatMap((s) => s.filter((x) => x.client_status && x.sent_at && x.client_date).map((x) => Math.max(0, dayIdx(x.client_date) - dayIdx(x.sent_at))));
+    const pct = (a, b) => b ? Math.round(a * 100 / b) + "%" : "—";
+    const per = new Map(); G.forEach((s) => { const o = s[0].owner_id || "?"; if (!per.has(o)) per.set(o, []); per.get(o).push(s); });
+    const rows = [...per.entries()].map(([o, list]) => ({ o, n: list.length, ft: list.filter(ftOk).length, rev: list.reduce((a, s) => a + Math.max(0, ...s.map((x) => Number(x.revision) || 0)), 0) / list.length, mis: list.reduce((a, s) => a + mistakes(s), 0), cc: list.reduce((a, s) => a + s.filter((x) => x.revise_reason === "Client change").length, 0) })).sort((a, b) => b.n - a.n);
+    const kp = (l, v, s) => `<div class="apk"><small>${esc(l)}</small><b>${v}</b><span>${esc(s)}</span></div>`;
+    return `<section class="card"><h2>Design quality</h2><p class="muted small">From the client's answers. A revision the client asked for because they changed their mind ("Client change") is not counted against the designer.</p>
+      <div class="apks sc4" style="grid-template-columns:repeat(4,minmax(0,1fr))">${kp("First-time approval", pct(G.filter(ftOk).length, G.length), "approved at the first submission")}${kp("Avg. revisions", G.length ? (G.reduce((a, s) => a + Math.max(0, ...s.map((x) => Number(x.revision) || 0)), 0) / G.length).toFixed(1) : "—", "per drawing")}
+        ${kp("Avg. client time", days.length ? (days.reduce((a, b) => a + b, 0) / days.length).toFixed(1) + " d" : "—", "from upload to answer")}${kp("GID mistakes", String(G.reduce((a, s) => a + mistakes(s), 0)), "revisions caused by GID")}</div>
+      ${table([{ label: "Designer", get: (r) => `<b>${esc(staffName(r.o))}</b>` }, { label: "Drawings answered", get: (r) => esc(r.n) }, { label: "First-time approved", get: (r) => bar(Math.round(r.ft * 100 / r.n)) + `<small>${pct(r.ft, r.n)}</small>` },
+        { label: "Avg. revisions", get: (r) => esc(r.rev.toFixed(1)) }, { label: "Client changes", get: (r) => esc(r.cc) }, { label: "GID mistakes", get: (r) => r.mis ? `<b style="color:var(--bad)">${r.mis}</b>` : "0" }], rows, null)}</section>`;
+  }
   function openDoc(d) {
     const u = me(); const acts = []; const go2 = async (status, summary, extra) => { await patch("documents", d.id, Object.assign({ status }, extra || {}), summary); closeModal(); render(); toast("Saved"); };
     const edit = canEditDoc(u, d);
@@ -3938,14 +4139,20 @@
       if (docAuthor(d) === u.id && !boss(u)) acts.push(`<p class="muted small">${esc(RULE_MSG.ownDoc)}</p>`);
       else acts.push(btn("Approve", () => { const cur = byId("documents", d.id) || d; if (docAuthor(cur) === me().id && !boss(me())) return toast(RULE_MSG.ownDoc, true); if (!canReviewDoc(me())) return toast(RULE_MSG.notYours, true); go2("Approved", d.doc_no + " approved", { progress: 100 }); }, "primary"));
     }
-    if (d.status === "Approved" && canIssueDoc(u)) acts.push(btn("Issue to site", async () => {
+    if (d.status === "Approved" && isDC(u)) acts.push(btn("Upload for client", async () => {
       const newer = sameNo.find((x) => x.id !== d.id && x.status === "Issued" && Number(x.revision) > Number(d.revision));
       if (newer) return toast("Rev " + newer.revision + " of " + d.doc_no + " is already issued. An older revision cannot replace it.", true);
       for (const o of db.documents.filter((x) => x.project_id === d.project_id && x.doc_no === d.doc_no && x.id !== d.id && x.status === "Issued")) await patch("documents", o.id, { status: "Superseded" }, o.doc_no + " rev " + o.revision + " superseded");
-      await go2("Issued", d.doc_no + " rev " + d.revision + " issued");
+      await go2("Issued", d.doc_no + " rev " + d.revision + " uploaded for the client", { sent_at: today(), sent_by: u.id });
     }, "primary"));
+    // v66: on the newest uploaded revision the DC records the client's answer and uploads the next revision
+    const newestOpen = !sameNo.some((x) => x.id !== d.id && Number(x.revision) > Number(d.revision) && x.status !== "Superseded");
+    if (d.status === "Issued" && isDC(u) && newestOpen) {
+      acts.push(btn(d.client_status ? "Change client answer" : "Client answer", () => clientAnswer(d), d.client_status ? "" : "primary"));
+      if (d.client_status !== "A") acts.push(btn("Upload revision (rev " + (maxRev + 1) + ")", () => uploadRevision(d), ["C", "D"].includes(d.client_status) ? "primary" : ""));
+    }
     const openNewer = sameNo.some((x) => x.id !== d.id && Number(x.revision) > Number(d.revision) && x.status !== "Superseded");
-    if (d.status === "Issued" && edit && Number(d.revision) === maxRev && !openNewer) acts.push(btn("Start new revision", () => formModal("New revision · " + d.doc_no + " rev " + (Number(d.revision) + 1), [{ name: "file", label: "Revised drawing PDF (can add later)", type: "pdf" }, { name: "notes", label: "What changed", type: "textarea" }],
+    if (d.status === "Issued" && edit && !isDC(u) && d.client_status !== "A" && Number(d.revision) === maxRev && !openNewer) acts.push(btn("Start new revision", () => formModal("New revision · " + d.doc_no + " rev " + (Number(d.revision) + 1), [{ name: "file", label: "Revised drawing PDF (can add later)", type: "pdf" }, { name: "notes", label: "What changed", type: "textarea" }],
       async (v) => {
         const url = v.file ? await storeFile(v.file, v.file_name || d.doc_no + ".pdf") : "";
         await save("documents", { project_id: d.project_id, doc_no: d.doc_no, title: d.title, discipline: d.discipline, doc_type: d.doc_type, revision: Number(d.revision) + 1, status: "Draft", owner_id: u.id, due_date: today(), notes: v.notes || "", file_url: url, file_name: v.file_name || "", progress: url ? 60 : 20 }, d.doc_no + " new revision");
@@ -3953,20 +4160,36 @@
       })));
     const href = fileHref(d.file_url);
     detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(repLabel(d))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
-      ["Owner", esc(staffName(d.owner_id))], ["Due", fmtDate(d.due_date)], ["Progress", bar(d.progress) + " " + esc(d.progress || 0) + "%"], ["Status", badge(d.status)], ["Comments", esc(d.notes)],
-      ["File", href ? `<a href="${esc(href)}" target="_blank" rel="noopener">📄 ${esc(d.file_name || "Open PDF")}</a>` : '<span class="muted small">No PDF yet</span>']], acts.join(""),
-      href && !isPhoneView() ? `<iframe class="pdf" src="${esc(href)}" title="PDF preview"></iframe>` : "");
+      ["Owner", esc(staffName(d.owner_id))], ["Due", fmtDate(d.due_date)], ["Progress", bar(d.progress) + " " + esc(d.progress || 0) + "%"], ["Status", docStageBadge(d)],
+      d.status === "Issued" && !d.client_status ? ["With the client", esc(docDaysWithClient(d)) + " days" + (docDaysWithClient(d) >= DOC_WAIT_DAYS ? ' <span class="late">chase the client</span>' : "")] : null,
+      d.client_comment ? ["Client comments", esc(d.client_comment)] : null, ["Comments", esc(d.notes)],
+      ["File", href ? (d.status === "Superseded" ? `<button type="button" class="link" data-act="${act(() => openSuperseded(d))}">📄 Open PDF (marked SUPERSEDED)</button>` : `<a href="${esc(href)}" target="_blank" rel="noopener">📄 ${esc(d.file_name || "Open PDF")}</a>`) : '<span class="muted small">No PDF yet</span>']].filter(Boolean), acts.join(""),
+      docSiteBanner(d) + (href && !isPhoneView() ? `<div class="pdfwrap${d.status === "Superseded" ? " sup" : ""}"><iframe class="pdf" src="${esc(href)}" title="PDF preview"></iframe></div>` : "") + (d.status === "Issued" || d.status === "Superseded" || sameNo.length > 1 ? docHistoryHtml(d) : ""));
   }
 
   SCREENS.docs = (u) => {
-    const site = siteOnly(u);
-    let rows = db.documents.filter((d) => inScope(u, d.project_id)).filter(byProjectFilter).filter((d) => matchSearch(d, ["doc_no", "title", "discipline"]));
-    if (site) rows = rows.filter((d) => d.status === "Issued");
+    const site = siteOnly(u), dc = isDC(u), seesQ = dc || hasTag(u, "MD") || (hasTag(u, "HEAD") && isDesigner(u));
+    const T = site ? { cur: "register", html: "" } : tabs("docs", [["register", "Drawing register"], ["transmittals", "Transmittals"]].concat(seesQ ? [["quality", "Design quality"]] : []));
+    const intro = isDesigner(u) && !hasTag(u, "HEAD") ? "Drawings for the projects you are assigned to. Upload the PDF, keep progress up to date, then send for the internal check."
+      : site ? "The latest drawings uploaded by the Document Controller. Build only from drawings marked Approved for construction." : "Designer → internal check (Head of Design) → the Document Controller uploads it for the client → the client's answer A–D → revise until approved. Every revision is kept and counted.";
+    if (T.cur === "transmittals") {
+      const tr = db.transmittals.filter((t) => inScope(u, t.project_id)).filter(byProjectFilter).sort((a, b) => String(b.sent_on).localeCompare(String(a.sent_on)) || String(b.no).localeCompare(String(a.no)));
+      return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${toolbar(u, { buttons: dc ? btn("New transmittal", () => newTransmittal(u), "primary") : "" })}
+        ${table([{ label: "No.", get: (t) => `<b>${esc(t.no)}</b>` }, { label: "Date", get: (t) => fmtDate(t.sent_on) }, { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "To", get: (t) => esc(t.to_name) },
+          { label: "Purpose", get: (t) => esc(t.purpose) }, { label: "Drawings", get: (t) => esc((t.doc_ids || []).map((id) => (byId("documents", id) || {}).doc_no).filter(Boolean).join(", ")) }], tr, (t) => transmittalPdf(t))}`;
+    }
+    if (T.cur === "quality") return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${docQuality(u)}`;
+    let rows = db.documents.filter((d) => inScope(u, d.project_id)).filter(byProjectFilter).filter((d) => matchSearch(d, ["doc_no", "title", "discipline", "client_comment"]));
+    if (site) { const newest = new Map(); rows.filter((d) => d.status === "Issued").forEach((d) => { const k = d.project_id + "|" + String(d.doc_no).toUpperCase(); if (!newest.has(k) || Number(d.revision) > Number(newest.get(k).revision)) newest.set(k, d); }); rows = [...newest.values()]; }
     else if (!state.showAll) rows = rows.filter((d) => d.status !== "Superseded");
-    rows.sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no)) || b.revision - a.revision);
-    const toggle = site ? `<span class="muted small">Showing issued, latest revisions only</span>` : `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show superseded</label>`;
-    return `<h1>Document Control</h1><p class="muted">${isDesigner(u) && !hasTag(u, "HEAD") ? "Drawings for the projects you are assigned to. Upload the PDF, keep progress up to date, then send for review." : "Drawings, RFIs and submittals with their PDF files. Draft → In review → Approved → Issued; a new issue supersedes the old revision."}</p>
-      ${toolbar(u, { extra: toggle, buttons: can(u, "docs", "edit") && projectOptions(u).length ? btn("New document", () => formModal("New document", [
+    const f = site ? "all" : state.tab.docf || "all", FIL = { all: () => true, client: (d) => d.status === "Issued" && !d.client_status, revise: (d) => d.status === "Issued" && ["C", "D"].includes(d.client_status), ok: (d) => d.status === "Issued" && clientOk(d), internal: (d) => ["Draft", "In review", "Approved"].includes(d.status) };
+    const cnt = (k) => rows.filter(FIL[k]).length;
+    const seg = site ? "" : `<div class="seg dseg">${[["all", "All"], ["internal", "Internal"], ["client", "With client"], ["revise", "Needs revision"], ["ok", "Approved"]].map(([k, l]) => `<button class="${f === k ? "on" : ""}" data-act="${act(() => { state.tab.docf = k; render(); })}">${esc(l)} ${cnt(k)}</button>`).join("")}</div>`;
+    const shown = rows.filter(FIL[f] || FIL.all).sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no)) || b.revision - a.revision);
+    const toggle = site ? `<span class="muted small">Latest uploaded revisions only</span>` : `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show superseded</label>`;
+    const times = (d) => { const n = docMaxRev(d); return `<span class="rdots">${Array.from({ length: Math.min(n, 5) }, () => `<i class="${n >= 3 ? "hi" : ""}"></i>`).join("")}</span> ${n}${n >= 3 ? ' <span class="late">⚑ 3+</span>' : ""}`; };
+    const wait = (d) => { const n = docDaysWithClient(d); return n == null ? "—" : `<b>${n} d</b>${n >= DOC_WAIT_DAYS ? ' <span class="late">late</span>' : ""}`; };
+    const buttons = (can(u, "docs", "view") ? btn("Download register (Excel)", () => exportRegister(shown)) : "") + (dc && !site ? btn("New transmittal", () => newTransmittal(u)) : "") + (can(u, "docs", "edit") && projectOptions(u).length ? btn("New document", () => formModal("New document", [
         { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
         { name: "doc_no", label: "Number", required: true, help: "Example: A-101 or RFI-008" }, { name: "title", label: "Title", required: true },
         { name: "doc_type", label: "Type", type: "select", options: ["Drawing", "RFI", "Submittal", "Method statement", "Transmittal"] },
@@ -3977,11 +4200,12 @@
         if (db.documents.some((x) => x.project_id === v.project_id && String(x.doc_no).trim().toUpperCase() === v.doc_no)) throw new Error(v.doc_no + " already exists on this project. Open it and use “Start new revision”, or choose another number.");
         const url = v.file ? await storeFile(v.file, v.file_name || v.doc_no + ".pdf") : ""; delete v.file;
         await save("documents", Object.assign(v, { revision: 0, status: "Draft", owner_id: u.id, notes: "", file_url: url, progress: url ? 50 : 10 }), "New document " + v.doc_no);
-      }), "primary") : "" })}
-      ${table([{ label: "No.", get: (d) => `<b>${esc(d.doc_no)}</b>` + (d.file_url ? ' <span title="PDF attached">📄</span>' : "") }, { label: "Rev", get: (d) => esc(d.revision) }, { label: "Title", get: (d) => esc(d.title) },
-        { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "Owner", get: (d) => esc(staffName(d.owner_id)) },
-        { label: "Progress", get: (d) => bar(d.progress || 0) + `<small>${esc(d.progress || 0)}%</small>` },
-        { label: "Due", get: (d) => fmtDate(d.due_date) + (["Draft", "In review"].includes(d.status) && d.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Status", get: (d) => badge(d.status) }], rows, openDoc)}`;
+      }), "primary") : "");
+    return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${seg}
+      ${toolbar(u, { extra: toggle, buttons })}
+      ${table([{ label: "No.", get: (d) => `<b>${esc(d.doc_no)}</b>` + (d.file_url ? ' <span title="PDF attached">📄</span>' : "") }, { label: "Rev", get: (d) => `<b>Rev ${esc(d.revision)}</b>` }, { label: "Title", get: (d) => esc(d.title) },
+        { label: "Project", get: (d) => esc(repLabel(d)) }].concat(site ? [{ label: "Use on site", get: (d) => clientOk(d) ? '<span class="dst cA">✓ Approved for construction</span>' : '<span class="dst cD">✗ Not approved yet</span>' }] : [
+        { label: "Times revised", get: times }, { label: "Status", get: docStageBadge }, { label: "With client", get: wait }, { label: "Owner", get: (d) => esc(staffName(d.owner_id)) }]), shown, openDoc)}`;
   };
 
   // ---------- COST & CLAIMS ----------
@@ -5338,9 +5562,9 @@
   const PTABS = [["overview", "Overview", "projects"], ["daily", "Daily reports", "daily"], ["docs", "Drawings", "docs"], ["requests", "Requests", "requests"], ["qaqc", "QA/QC", "qaqc"], ["safety", "Safety", "safety"],
     ["vo", "Variations", "vo"], ["subs", "Subcontractors", "subs"], ["cost", "Cost", "cost"], ["handover", "Handover", "handover"], ["team", "Team", "projects"]];
   function embedScreen(key, u, pid) {
-    const keep = state.project; state.project = pid;
+    const keep = state.project; state.project = pid; PROJ_VIEW = pid;
     if (key === "requests" && !state.tab.requests && LEVEL[level(u, "requests")] >= LEVEL.approve) state.tab.requests = "all";
-    try { let h = SCREENS[key](u); h = h.replace(/^\s*<h1>[\s\S]*?<\/h1>(\s*<p class="muted">[\s\S]*?<\/p>)?/, ""); return `<div class="embed">${h}</div>`; } finally { state.project = keep; }
+    try { let h = SCREENS[key](u); h = h.replace(/^\s*<h1>[\s\S]*?<\/h1>(\s*<p class="muted">[\s\S]*?<\/p>)?/, ""); return `<div class="embed">${h}</div>`; } finally { state.project = keep; PROJ_VIEW = ""; }
   }
   function projectCounts(pid) {
     return { requests: db.requests.filter((r) => r.project_id === pid && r.status === "Pending").length, qaqc: db.defects.filter((f) => f.project_id === pid && f.status !== "Closed").length,
@@ -8088,7 +8312,7 @@
     AFTER.forEach((f) => f());
     translateNow();
     if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
-    clearTimeout(render.mt); render.mt = setTimeout(() => medalCheck().catch(() => {}), 900);
+    clearTimeout(render.mt); render.mt = setTimeout(() => { medalCheck().catch(() => {}); docReminders().catch(() => {}); }, 900);
   }
   document.documentElement.dataset.skin = "glass";
 

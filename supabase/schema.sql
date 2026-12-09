@@ -32,6 +32,7 @@ drop table if exists public.inspections cascade;
 drop table if exists public.invoices cascade;
 drop table if exists public.claims cascade;
 drop table if exists public.cost_lines cascade;
+drop table if exists public.transmittals cascade;
 drop table if exists public.documents cascade;
 drop table if exists public.purchase_orders cascade;
 drop table if exists public.suppliers cascade;
@@ -212,7 +213,30 @@ create table public.documents (
   notes text,
   file_url text,
   file_name text,
-  progress numeric
+  progress numeric,
+  sent_at date,
+  sent_by text,
+  client_status text,
+  client_date date,
+  client_comment text,
+  client_file text,
+  client_by text,
+  revise_reason text,
+  transmittal_no text,
+  reminded_at date
+);
+
+create table public.transmittals (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  project_id text,
+  no text,
+  sent_on date,
+  to_name text,
+  purpose text,
+  doc_ids jsonb,
+  note text,
+  created_by text
 );
 
 create table public.cost_lines (
@@ -702,6 +726,8 @@ alter table public.purchase_orders enable row level security;
 create policy "demo open access" on public.purchase_orders for all to anon, authenticated using (true) with check (true);
 alter table public.documents enable row level security;
 create policy "demo open access" on public.documents for all to anon, authenticated using (true) with check (true);
+alter table public.transmittals enable row level security;
+create policy "demo open access" on public.transmittals for all to anon, authenticated using (true) with check (true);
 alter table public.cost_lines enable row level security;
 create policy "demo open access" on public.cost_lines for all to anon, authenticated using (true) with check (true);
 alter table public.claims enable row level security;

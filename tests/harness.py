@@ -52,6 +52,9 @@ async def route(r):
     if "leaflet" in u:  # v47 satellite map: Leaflet served locally; the photo tiles below stay offline
         p = _lib("leaflet/dist/leaflet.js" if u.endswith(".js") else "leaflet/dist/leaflet.css")
         return await r.fulfill(path=p, content_type="text/javascript" if u.endswith(".js") else "text/css") if p else await r.abort()
+    if "pdf-lib" in u:  # v66 SUPERSEDED mark on old drawing revisions
+        p = _lib("pdf-lib/dist/pdf-lib.min.js")
+        return await r.fulfill(path=p, content_type="text/javascript") if p else await r.fulfill(body="", content_type="text/javascript")
     if "pptxgen" in u:  # v60 PowerPoint maker served locally
         p = _lib("pptxgenjs/dist/pptxgen.bundle.js")
         return await r.fulfill(path=p, content_type="text/javascript") if p else await r.fulfill(body="", content_type="text/javascript")
