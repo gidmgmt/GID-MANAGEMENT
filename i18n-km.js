@@ -1286,8 +1286,15 @@ Object.assign(window.GID_KM, { "Design reports for this project.": "របាយ
 window.GID_KM_PATTERNS.unshift([/^(\d+) tasks here$/, (m) => "ការងារ " + m[1] + " នៅទីនេះ"], [/^Designers on (.+) today: (\d+) of (\d+) sent$/, (m) => "អ្នករចនាលើ " + m[1] + " ថ្ងៃនេះ៖ ផ្ញើ " + m[2] + " នៃ " + m[3]]);
 // v66 documents: client answer, revisions, transmittals, design quality
 Object.assign(window.GID_KM, {
-  "Drawing register": "បញ្ជីគំនូរ", "Transmittals": "លិខិតបញ្ជូន", "Design quality": "គុណភាពរចនា", "Internal": "ផ្ទៃក្នុង", "With client": "នៅម្ចាស់គម្រោង", "Needs revision": "ត្រូវកែប្រែ", "Approved": "បានអនុម័ត",
-  "Internal check": "ពិនិត្យផ្ទៃក្នុង", "Send for approval": "ផ្ញើឱ្យអនុម័ត", "Approve document": "អនុម័តឯកសារ", "Upload the PDF before sending for approval.": "សូមផ្ទុក PDF ឡើងមុនផ្ញើឱ្យអនុម័ត។",
+  "Drawing register": "បញ្ជីគំនូរ", "Document register": "បញ្ជីឯកសារ", "Transmittals": "លិខិតបញ្ជូន", "Design quality": "គុណភាពរចនា", "Internal": "ផ្ទៃក្នុង", "With client": "នៅម្ចាស់គម្រោង", "Needs revision": "ត្រូវកែប្រែ", "Approved": "បានអនុម័ត",
+  "Internal check": "ពិនិត្យផ្ទៃក្នុង", "Attention (person, optional)": "ជូនចំពោះ (មនុស្ស មិនចាំបាច់)", "Attention": "ជូនចំពោះ", "Subject": "កម្មវត្ថុ", "Letter text": "ខ្លឹមសារលិខិត", "Copies": "ចំនួនច្បាប់", "Remarks": "កំណត់សម្គាល់",
+  "Next: check the letter": "បន្ទាប់៖ ពិនិត្យលិខិត", "Transmittal letter (draft)": "លិខិតបញ្ជូន (សេចក្តីព្រាង)", "Submit and make PDF": "ដាក់ស្នើ និងបង្កើត PDF", "Save changes": "រក្សាទុកការកែប្រែ",
+  "Drawings (untick to take one off; copies and remarks print on the letter)": "ប្លង់ (ដោះធីក ដើម្បីដកចេញ ចំនួនច្បាប់ និងកំណត់សម្គាល់បោះពុម្ពលើលិខិត)", "Note (under the list, optional)": "កំណត់ចំណាំ (ក្រោមបញ្ជី មិនចាំបាច់)",
+  "Drawings approved and ready for the client": "ប្លង់ដែលបានអនុម័ត និងរួចរាល់សម្រាប់ម្ចាស់គម្រោង", "No drawing is approved and ready on this project.": "គម្រោងនេះមិនមានប្លង់ដែលបានអនុម័ត និងរួចរាល់ទេ។",
+  "Make PDF": "បង្កើត PDF", "Why delete it?": "ហេតុអ្វីលុប?", "Made by": "បង្កើតដោយ", "Last edited": "កែចុងក្រោយ", "Deleted": "បានលុប", "Now": "ពេលនេះ",
+  "Write who it goes to.": "សូមសរសេរអ្នកទទួល។", "Write the subject.": "សូមសរសេរកម្មវត្ថុ។", "Tick at least one drawing.": "សូមធីកប្លង់យ៉ាងហោចណាស់មួយ។",
+  "The client has answered: it stays on this transmittal": "ម្ចាស់គម្រោងបានឆ្លើយហើយ៖ វានៅក្នុងលិខិតបញ្ជូននេះ",
+  "Send for approval": "ផ្ញើឱ្យអនុម័ត", "Approve document": "អនុម័តឯកសារ", "Upload the PDF before sending for approval.": "សូមផ្ទុក PDF ឡើងមុនផ្ញើឱ្យអនុម័ត។",
   "Waiting approval (PM / QS / MD)": "រង់ចាំការអនុម័ត (PM / QS / MD)", "Approved, ready for client": "បានអនុម័ត រួចរាល់ផ្ញើម្ចាស់គម្រោង",
   "Drawings for the projects you are assigned to. Upload the checked PDF, then send it for approval.": "ប្លង់សម្រាប់គម្រោងដែលអ្នកទទួលខុសត្រូវ។ ផ្ទុក PDF ដែលបានពិនិត្យឡើង រួចផ្ញើឱ្យអនុម័ត។",
   "The latest drawings uploaded by the Document Controller. Build only from drawings marked Approved for construction.": "ប្លង់ចុងក្រោយដែលអ្នកគ្រប់គ្រងឯកសារបានបញ្ចូល។ សាងសង់តែតាមប្លង់ដែលមានសញ្ញា អនុម័តសម្រាប់សាងសង់ ប៉ុណ្ណោះ។",
@@ -1306,7 +1313,8 @@ Object.assign(window.GID_KM, {
   "Opening with the SUPERSEDED mark…": "កំពុងបើកជាមួយសញ្ញាលែងប្រើ…", "📄 Open PDF (marked SUPERSEDED)": "📄 បើក PDF (សម្គាល់លែងប្រើ)" });
 window.GID_KM_PATTERNS.unshift([/^A · Approved$/, () => "A · អនុម័ត"], [/^B · Approved with comments$/, () => "B · អនុម័តជាមួយមតិ"], [/^C · Revise & resubmit$/, () => "C · កែប្រែ ហើយដាក់ម្តងទៀត"], [/^D · Rejected$/, () => "D · បដិសេធ"],
   [/^Revisions \(revised (\d+) times?\)$/, (m) => "កំណែ (កែ " + m[1] + " ដង)"], [/^Upload revision \(rev (\d+)\)$/, (m) => "បញ្ចូលកំណែថ្មី (កំណែ " + m[1] + ")"], [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"],
-  [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);
+  [/^Edit transmittal (\S+)$/, (m) => "កែលិខិតបញ្ជូន " + m[1]], [/^Delete transmittal (\S+)$/, (m) => "លុបលិខិតបញ្ជូន " + m[1]], [/^Transmittal (TR-\S+)$/, (m) => "លិខិតបញ្ជូន " + m[1]],
+  [/^Transmittal (\S+) (sent|saved)$/, (m) => "លិខិតបញ្ជូន " + m[1] + (m[2] === "sent" ? " បានផ្ញើ" : " បានរក្សាទុក")], [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);
 // v67 document type and discipline can be typed
 Object.assign(window.GID_KM, { "Other (type your own)…": "ផ្សេងទៀត (វាយដោយខ្លួនឯង)…", "Type (type your own)": "ប្រភេទ (វាយដោយខ្លួនឯង)", "Discipline (type your own)": "ជំនាញ (វាយដោយខ្លួនឯង)",
   "Example: Shop drawing, BOQ, Specification": "ឧទាហរណ៍៖ គំនូរផលិត, BOQ, លក្ខណៈបច្ចេកទេស", "Example: Landscape, Signage, Lighting design": "ឧទាហរណ៍៖ សួនច្បារ, ស្លាកសញ្ញា, រចនាភ្លើង",

@@ -2252,3 +2252,17 @@ html[data-theme="dark"] .dst.cI, html[data-theme="dark"] .dst.cR, html[data-them
 .trdocs { display: grid; gap: 6px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
 .trdocs .chk { display: flex !important; justify-content: flex-start; align-items: flex-start; gap: 10px; text-align: left; width: 100%; }
 .trdocs .chk input { width: 18px !important; flex: none; margin: 2px 0 0; }
+
+/* v69 transmittal letter editor */
+.trletter { display: grid; gap: 10px; }
+.trl-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--good-l); }
+.trl-head small { display: block; color: var(--ink-2); }
+.trl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.trl-t input:not([type=checkbox]) { min-height: 34px; padding: 4px 8px; width: 100%; min-width: 80px; }
+.trl-t input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+@media (max-width: 640px) { .trl-grid { grid-template-columns: 1fr; } }
+.trletter .trl-t { min-width: 0 !important; width: 100%; table-layout: fixed; }
+.trletter .trl-t th, .trletter .trl-t td { padding: 6px 6px; }
+.trletter .trl-t th:nth-child(1) { width: 30px; } .trletter .trl-t th:nth-child(2) { width: 82px; } .trletter .trl-t th:nth-child(3) { width: 38px; } .trletter .trl-t th:nth-child(5) { width: 92px; }
+.trletter .trl-t input:not([type=checkbox]) { min-width: 0; }
+@media (max-width: 640px) { .trletter .trl-t { min-width: 560px !important; } }

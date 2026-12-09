@@ -82,8 +82,9 @@ async def main():
         await pg.locator(".main .btn", has_text="New transmittal").click(); await pg.wait_for_timeout(400)
         await pg.select_option('#modal [name="project_id"]', "p1"); await pg.wait_for_timeout(200); await pg.fill('#modal [name="to_name"]', "Demo Client A")
         boxes = await pg.locator("#tr-docs input").count()
+        await pg.locator("#modal button[type=submit]").click(); await pg.wait_for_timeout(500)
         async with pg.expect_download(timeout=30000) as trdl:
-            await pg.locator("#modal button[type=submit]").click()
+            await pg.locator("#modal .btn", has_text="Submit and make PDF").click()
         trp = open(await (await trdl.value).path(), "rb").read()
         check(trp[:4] == b"%PDF" and len(trp) > 5000, "transmittal PDF letter is made")
         t = await pg.evaluate(f"{DB}.transmittals[0]")

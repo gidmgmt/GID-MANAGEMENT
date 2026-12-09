@@ -30,7 +30,9 @@
       // v66 client answer, set by the Document Controller (asked by Jack): A Approved · B Approved with comments · C Revise · D Rejected
       sent_at: "date", sent_by: "text", client_status: "text", client_date: "date", client_comment: "text", client_file: "text", client_by: "text", revise_reason: "text", transmittal_no: "text", reminded_at: "date" },
     // v66 transmittals: several drawings sent to the client at once (TR-<project>-001), with a PDF letter
-    transmittals: { project_id: "text", no: "text", sent_on: "date", to_name: "text", purpose: "text", doc_ids: "jsonb", note: "text", created_by: "text" },
+    transmittals: { project_id: "text", no: "text", sent_on: "date", to_name: "text", purpose: "text", doc_ids: "jsonb", note: "text", created_by: "text",
+      // v69: the letter can be edited (attention, subject, letter text, copies/remarks per drawing); Delete is soft
+      attn: "text", subject: "text", body: "text", lines: "jsonb", edited_at: "timestamptz", edited_by: "text", removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     cost_lines: { project_id: "text", category: "text", budget: "numeric", actual: "numeric" },
     claims: { project_id: "text", ipc_no: "int", period: "text", claimed: "numeric", certified: "numeric", status: "text", history: "jsonb", claim_type: "text", milestone: "text", pct: "numeric" },
     invoices: { inv_no: "text", direction: "text", project_id: "text", party: "text", source_type: "text", source_id: "text",

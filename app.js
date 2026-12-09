@@ -1873,6 +1873,7 @@
         }
         if (r.status === "Draft" && b.status === "In review") return pick((to) => M({ ref, kind: owner(to) ? "rejected" : "info", title: `${ref} · Returned with comments by ${actor}`, title_km: `${ref} · ${actor} បានបញ្ជូនមកវិញ ជាមួយមតិយោបល់`,
           body: [r.notes ? "Comments: " + cut(r.notes, 400) : "", t].filter(Boolean).join(" · ") }));
+        if (r.status === "Approved" && (b || {}).status !== "In review") return null;
         if (r.status === "Approved") { const doc = ids_("DOC"); return pick((to) => doc.includes(to)
           ? M({ ref, kind: "action", title: `${ref} · Approved: please issue`, title_km: `${ref} · បានអនុម័ត៖ សូមចេញឯកសារ`, body: t })
           : M({ ref, kind: owner(to) ? "approved" : "info", title: `${ref} · Approved by ${actor}`, title_km: `${ref} · បានអនុម័តដោយ ${actor}`, body: t })); }
@@ -4061,35 +4062,127 @@
     }
   }
   // ----- transmittals -----
-  function newTransmittal(u) {
-    const ready = (pid) => db.documents.filter((x) => x.project_id === pid && x.status === "Approved").sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no)));
+  // v69 (asked by Jack): the app drafts the letter from the form and the ticked drawings; it can be edited before Submit.
+  // After Submit the DC / MD / System Admin can Edit (letter and drawings with no client answer yet) or Delete (soft, with a reason).
+  // Deleting or taking a drawing off sends a drawing with no client answer back to "Approved, ready for client".
+  const TR_PURPOSES = ["For approval", "For construction", "For information", "For comment"];
+  const liveTr = () => (db.transmittals || []).filter((t) => !t.removed_at);
+  const trReady = (pid) => db.documents.filter((x) => x.project_id === pid && x.status === "Approved").sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no)));
+  const trSubject = (p, purpose) => "Submission of drawings " + String(purpose || "For approval").toLowerCase() + " · " + (p.name || "");
+  const trBody = (purpose, n) => "Dear Sir / Madam,\n\n" + ({
+    "For approval": `Please find attached the following ${n} drawing(s) for your review and approval. Kindly return your answer (A Approved, B Approved with comments, C Revise & resubmit, D Rejected) within 7 days.`,
+    "For construction": `Please find attached the following ${n} drawing(s), approved for construction. Please use only these revisions on site.`,
+    "For information": `Please find attached the following ${n} drawing(s) for your information. No reply is needed.`,
+    "For comment": `Please find attached the following ${n} drawing(s) for your comments. Kindly send us your comments within 7 days.` }[purpose] || "") + "\n\nBest regards,";
+  const trLines = (t) => (t.doc_ids || []).map((id) => Object.assign({ id, copies: "1 PDF", remark: "" }, ((t.lines || []).find((l) => l.id === id)) || {}));
+  // a drawing taken off a transmittal (no client answer yet) goes back to "Approved"; the older revision it replaced is shown again
+  async function trUnsend(d) {
+    await patch("documents", d.id, { status: "Approved", sent_at: null, sent_by: "", transmittal_no: "", reminded_at: null }, d.doc_no + " rev " + d.revision + " taken back from the client");
+    const sib = docSiblings(d).filter((x) => x.id !== d.id);
+    if (!sib.some((x) => x.status === "Issued")) { const old = sib.filter((x) => x.status === "Superseded" && Number(x.revision) < Number(d.revision)).sort((a, b) => Number(b.revision) - Number(a.revision))[0];
+      if (old) await patch("documents", old.id, { status: "Issued" }, old.doc_no + " rev " + old.revision + " shown again"); }
+  }
+  async function trSend(id, no, u) { const d = byId("documents", id); if (!d) return;
+    await patch("documents", id, { status: "Issued", sent_at: today(), sent_by: u.id, transmittal_no: no }, d.doc_no + " rev " + d.revision + " sent to the client · " + no); await supersedeOlder(d, id); }
+  function newTransmittal(u, pv) {
     formModal("New transmittal", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
-      { name: "to_name", label: "To (client / consultant)", required: true }, { name: "purpose", label: "Purpose", type: "select", options: ["For approval", "For construction", "For information", "For comment"] },
-      { name: "note", label: "Note", type: "textarea" }
+      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pv || state.project },
+      { name: "to_name", label: "To (client / consultant)", required: true }, { name: "attn", label: "Attention (person, optional)" },
+      { name: "purpose", label: "Purpose", type: "select", options: TR_PURPOSES }
     ], async (v) => {
       const ids = [...document.querySelectorAll("#tr-docs input:checked")].map((c) => c.value);
       if (!ids.length) throw new Error("Tick at least one drawing.");
-      const p = byId("projects", v.project_id) || {}, n = db.transmittals.filter((t) => t.project_id === v.project_id).length + 1;
-      const no = "TR-" + String(p.code || "GID").replace(/^GID-/, "") + "-" + String(n).padStart(3, "0");
-      const t = await save("transmittals", { project_id: v.project_id, no, sent_on: today(), to_name: v.to_name, purpose: v.purpose, doc_ids: ids, note: v.note || "", created_by: u.id }, "Transmittal " + no + " · " + ids.length + " drawings");
-      for (const id of ids) { const d = byId("documents", id); if (!d) continue;
-        await patch("documents", id, { status: "Issued", sent_at: today(), sent_by: u.id, transmittal_no: no }, d.doc_no + " rev " + d.revision + " sent to the client · " + no); await supersedeOlder(d, id); }
-      toast("Transmittal " + no + " made"); setTimeout(() => transmittalPdf(t || db.transmittals.find((x) => x.no === no)), 300);
-    }, "Send and make PDF", { extraHtml: '<div class="field"><span>Drawings checked and ready for the client</span><div id="tr-docs" class="trdocs"></div></div>', onReady: (m) => {
+      const p = byId("projects", v.project_id) || {};
+      const draft = { project_id: v.project_id, to_name: v.to_name, attn: v.attn || "", purpose: v.purpose || "For approval", subject: trSubject(p, v.purpose), body: trBody(v.purpose || "For approval", ids.length), note: "", doc_ids: ids, lines: ids.map((id) => ({ id, copies: "1 PDF", remark: "" })) };
+      setTimeout(() => trEditor(u, draft, null), 0);
+      return false;
+    }, "Next: check the letter", { extraHtml: '<div class="field"><span>Drawings approved and ready for the client</span><div id="tr-docs" class="trdocs"></div></div>', onReady: (m) => {
       const sel = m.querySelector('[name="project_id"]'), box = m.querySelector("#tr-docs");
-      const fill = () => { const r = ready(sel.value); box.innerHTML = r.length ? r.map((d) => `<label class="chk"><input type="checkbox" value="${esc(d.id)}" checked> <b>${esc(d.doc_no)}</b> rev ${esc(d.revision)} · ${esc(d.title)}</label>`).join("") : '<span class="muted small">No drawing is checked and ready on this project. The Head of Design approves drawings first.</span>'; if (typeof translateNow === "function") translateNow(box); };
-      sel.addEventListener("change", fill); fill(); } });
+      const fill = () => { const r = trReady(sel.value); box.innerHTML = r.length ? r.map((d) => `<label class="chk"><input type="checkbox" value="${esc(d.id)}" checked> <b>${esc(d.doc_no)}</b> rev ${esc(d.revision)} · ${esc(d.title)}</label>`).join("") : '<span class="muted small">No drawing is approved and ready on this project.</span>'; };
+      const to = m.querySelector('[name="to_name"]'); let auto = "";
+      const fillTo = () => { const c = (byId("projects", sel.value) || {}).client || ""; if (!to.value || to.value === auto) { to.value = c; auto = c; } };
+      sel.addEventListener("change", () => { fill(); fillTo(); }); fill(); fillTo(); } });
+  }
+  // the letter as the app drafted it: every part can be changed before Submit (or Save changes after)
+  function trEditor(u, t, existing) {
+    const p = byId("projects", t.project_id) || {};
+    const fixed = (d) => existing && (existing.doc_ids || []).includes(d.id) && d.status !== "Approved" && (d.client_status || d.status !== "Issued");
+    const pool = (existing ? (existing.doc_ids || []).map((id) => byId("documents", id)).filter(Boolean) : t.doc_ids.map((id) => byId("documents", id)).filter(Boolean))
+      .concat(trReady(t.project_id).filter((d) => !(t.doc_ids || []).includes(d.id)));
+    const line = (id) => (t.lines || []).find((l) => l.id === id) || { copies: "1 PDF", remark: "" };
+    const rows = pool.map((d) => { const on = (t.doc_ids || []).includes(d.id), lk = fixed(d);
+      return `<tr data-id="${esc(d.id)}"><td><input type="checkbox" class="tr-on" ${on ? "checked" : ""} ${lk ? "disabled title=\"The client has answered: it stays on this transmittal\"" : ""}></td><td><b>${esc(d.doc_no)}</b></td><td>${esc(d.revision)}</td><td>${esc(d.title)}${lk ? ` <span class="dst c${esc(d.client_status || "W")}">${esc(d.client_status || "")}</span>` : ""}</td>
+        <td><input class="tr-cp" value="${esc(line(d.id).copies)}" aria-label="Copies"></td><td><input class="tr-rm" value="${esc(line(d.id).remark)}" aria-label="Remarks"></td></tr>`; }).join("");
+    const inp = (n, l, v, req) => `<label class="field"><span>${esc(l)}${req ? " *" : ""}</span><input name="${n}" value="${esc(v || "")}"></label>`;
+    const html = `<div class="trletter">
+      <div class="trl-head"><div><b>${esc(existing ? existing.no : "TR-" + String(p.code || "GID").replace(/^GID-/, "") + "-…")}</b><small>${esc((p.code || "") + " · " + (p.name || ""))}</small></div><span class="dst cR">${existing ? "Edit" : "Draft"}</span></div>
+      <div class="trl-grid">${inp("to_name", "To (client / consultant)", t.to_name, true)}${inp("attn", "Attention", t.attn)}
+        <label class="field"><span>Purpose</span><select name="purpose">${TR_PURPOSES.map((x) => `<option${x === t.purpose ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></label>${inp("subject", "Subject", t.subject, true)}</div>
+      <label class="field"><span>Letter text</span><textarea name="body" rows="7">${esc(t.body || "")}</textarea></label>
+      <div class="field"><span>Drawings (untick to take one off; copies and remarks print on the letter)</span><div class="tscroll"><table class="list trl-t"><thead><tr><th></th><th>Drawing no.</th><th>Rev</th><th>Title</th><th>Copies</th><th>Remarks</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <label class="field"><span>Note (under the list, optional)</span><textarea name="note" rows="2">${esc(t.note || "")}</textarea></label></div>
+      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">${existing ? "Cancel" : "Back"}</button><button class="btn primary" data-act="${act(() => trSave(u, t, existing))}">${existing ? "Save changes" : "Submit and make PDF"}</button></div>`;
+    openModal(existing ? "Edit transmittal " + existing.no : "Transmittal letter (draft)", html, (m) => {
+      const pu = m.querySelector('[name="purpose"]'), bo = m.querySelector('[name="body"]'), su = m.querySelector('[name="subject"]');
+      pu.addEventListener("change", () => { const n = m.querySelectorAll(".tr-on:checked").length;
+        if (bo.value === trBody(t.purpose, n) || !bo.value.trim()) bo.value = trBody(pu.value, n);
+        if (su.value === trSubject(p, t.purpose) || !su.value.trim()) su.value = trSubject(p, pu.value); t.purpose = pu.value; });
+    });
+  }
+  async function trSave(u, t, existing) {
+    if (!isDC(me())) return toast(RULE_MSG.notYours, true);
+    const m = $("#modal"); if (!m) return; const val = (n) => (m.querySelector(`[name="${n}"]`) || {}).value || "";
+    const picked = [...m.querySelectorAll(".trl-t tbody tr")].filter((tr) => tr.querySelector(".tr-on").checked).map((tr) => ({ id: tr.dataset.id, copies: tr.querySelector(".tr-cp").value.trim() || "1 PDF", remark: tr.querySelector(".tr-rm").value.trim() }));
+    if (!val("to_name").trim()) return toast("Write who it goes to.", true);
+    if (!val("subject").trim()) return toast("Write the subject.", true);
+    if (!picked.length) return toast("Tick at least one drawing.", true);
+    const ids = picked.map((x) => x.id), rec = { to_name: val("to_name").trim(), attn: val("attn").trim(), purpose: val("purpose"), subject: val("subject").trim(), body: val("body"), note: val("note"), doc_ids: ids, lines: picked };
+    try {
+      if (!existing) {
+        const p = byId("projects", t.project_id) || {}, n = db.transmittals.filter((x) => x.project_id === t.project_id).length + 1;
+        const no = "TR-" + String(p.code || "GID").replace(/^GID-/, "") + "-" + String(n).padStart(3, "0");
+        const saved = await save("transmittals", Object.assign({ project_id: t.project_id, no, sent_on: today(), created_by: u.id }, rec), "Transmittal " + no + " · " + ids.length + " drawings");
+        for (const id of ids) await trSend(id, no, u);
+        closeAllModals(); render(); toast("Transmittal " + no + " sent");
+        setTimeout(() => transmittalPdf(saved || db.transmittals.find((x) => x.no === no)), 300);
+      } else {
+        const cur = byId("transmittals", existing.id) || existing, before = cur.doc_ids || [];
+        for (const id of before.filter((x) => !ids.includes(x))) { const d = byId("documents", id); if (d && d.status === "Issued" && !d.client_status && d.transmittal_no === cur.no) await trUnsend(d); }
+        for (const id of ids.filter((x) => !before.includes(x))) await trSend(id, cur.no, u);
+        await patch("transmittals", cur.id, Object.assign(rec, { edited_at: nowIso(), edited_by: u.id }), "Transmittal " + cur.no + " edited");
+        closeAllModals(); render(); toast("Transmittal " + cur.no + " saved"); openTransmittal(byId("transmittals", cur.id));
+      }
+    } catch (e) { toast((e && e.message) || String(e), true); }
+  }
+  const canTr = (u) => isDC(u);
+  function openTransmittal(t) {
+    if (!t) return; const u = me(), docs = trLines(t).map((l) => Object.assign({ d: byId("documents", l.id) }, l)).filter((x) => x.d);
+    const acts = [btn("Make PDF", () => transmittalPdf(byId("transmittals", t.id) || t), "primary")];
+    if (canTr(u) && !t.removed_at) {
+      acts.push(btn("Edit", () => trEditor(u, JSON.parse(JSON.stringify(byId("transmittals", t.id) || t)), byId("transmittals", t.id) || t)));
+      acts.push(btn("Delete", () => confirmAction("Delete transmittal " + t.no, [{ name: "reason", label: "Why delete it?", type: "textarea", required: true }], async (v) => {
+        if (!canTr(me())) return toast(RULE_MSG.notYours, true);
+        const cur = byId("transmittals", t.id) || t;
+        for (const id of cur.doc_ids || []) { const d = byId("documents", id); if (d && d.status === "Issued" && !d.client_status && d.transmittal_no === cur.no) await trUnsend(d); }
+        await patch("transmittals", cur.id, { removed_at: nowIso(), removed_by: u.id, removed_reason: v.reason }, "Transmittal " + cur.no + " deleted: " + v.reason);
+        closeAllModals(); render();
+      }, "Delete")));
+    }
+    detail("Transmittal " + t.no, [["Project", esc(projLabel(t.project_id))], ["Date", fmtDate(t.sent_on)], ["To", esc(t.to_name)], t.attn ? ["Attention", esc(t.attn)] : null, ["Purpose", esc(t.purpose)], t.subject ? ["Subject", esc(t.subject)] : null,
+      ["Made by", esc(staffName(t.created_by))], t.edited_at ? ["Last edited", esc(fmtDate(String(t.edited_at).slice(0, 10)) + " · " + staffName(t.edited_by))] : null, t.removed_at ? ["Deleted", `<span class="late">${esc(staffName(t.removed_by) + ": " + (t.removed_reason || ""))}</span>`] : null].filter(Boolean), acts.join(""),
+      `<div class="tscroll"><table class="list"><thead><tr><th>Drawing no.</th><th>Rev</th><th>Title</th><th>Copies</th><th>Remarks</th><th>Now</th></tr></thead><tbody>${docs.map((x) => `<tr><td><b>${esc(x.d.doc_no)}</b></td><td>${esc(x.d.revision)}</td><td>${esc(x.d.title)}</td><td>${esc(x.copies)}</td><td>${esc(x.remark)}</td><td>${docStageBadge(x.d)}</td></tr>`).join("")}</tbody></table></div>`);
   }
   async function transmittalPdf(t, lang) {
     if (!t) return; lang = lang || "en"; ensureWrCss();
-    const p = byId("projects", t.project_id) || {}, docs = (t.doc_ids || []).map((id) => byId("documents", id)).filter(Boolean), by = byId("staff", t.created_by) || {};
+    const p = byId("projects", t.project_id) || {}, lines = trLines(t), docs = lines.map((l) => byId("documents", l.id)).filter(Boolean), by = byId("staff", t.created_by) || {}, ln = (d) => lines.find((l) => l.id === d.id) || {};
     const cell = "border:1px solid #d6e0d8;padding:6px 8px;font-size:11px;text-align:left";
     await makePdf({ lang, no: t.no, fileName: t.no + ".pdf",
       head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1>TRANSMITTAL</h1><small>No. ${esc(t.no)}</small></div></div>`,
       mini: (x) => `<div class="rp-mini"><span><b>${x}</b> · ${esc(p.code || "")} ${esc(p.name || "")}</span><span>${esc(t.no)}</span></div>`, contTitle: "Transmittal (continued)", photoTitle: "", photos: [],
-      blocks: [`<div class="wr-info">${[["Project", esc((p.name || "") + " (" + (p.code || "") + ")")], ["To", esc(t.to_name)], ["Date", esc(fmtDate(t.sent_on))], ["Purpose", esc(t.purpose)], ["From", esc((by.name || "") + (by.title ? ", " + by.title : ""))], ["Drawings", String(docs.length)]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</div>`,
-        `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr>${["No.", "Drawing no.", "Title", "Discipline", "Rev", "Copies"].map((h) => `<th style="${cell};background:#1f6b3a;color:#fff">${h}</th>`).join("")}</tr></thead><tbody>${docs.map((d, i) => `<tr><td style="${cell}">${i + 1}</td><td style="${cell}"><b>${esc(d.doc_no)}</b></td><td style="${cell}">${esc(d.title)}</td><td style="${cell}">${esc(d.discipline || "")}</td><td style="${cell}">${esc(d.revision)}</td><td style="${cell}">PDF</td></tr>`).join("")}</tbody></table>`,
+      blocks: [`<div class="wr-info">${[["Project", esc((p.name || "") + " (" + (p.code || "") + ")")], ["To", esc(t.to_name)], t.attn ? ["Attention", esc(t.attn)] : null, ["Date", esc(fmtDate(t.sent_on))], ["Purpose", esc(t.purpose)], ["From", esc((by.name || "") + (by.title ? ", " + by.title : ""))], ["Drawings", String(docs.length)]].filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</div>`,
+        t.subject ? `<p style="margin:14px 0 6px;font-size:12px"><b>Subject: ${esc(t.subject)}</b></p>` : "",
+        t.body ? `<div style="font-size:11px;line-height:1.55;margin-bottom:8px">${esc(t.body).split(/\n{2,}/).map((x) => `<p style="margin:0 0 7px">${x.replace(/\n/g, "<br>")}</p>`).join("")}</div>` : "",
+        `<table style="width:100%;border-collapse:collapse;margin-top:10px"><thead><tr>${["No.", "Drawing no.", "Title", "Discipline", "Rev", "Copies", "Remarks"].map((h) => `<th style="${cell};background:#1f6b3a;color:#fff">${h}</th>`).join("")}</tr></thead><tbody>${docs.map((d, i) => `<tr><td style="${cell}">${i + 1}</td><td style="${cell}"><b>${esc(d.doc_no)}</b></td><td style="${cell}">${esc(d.title)}</td><td style="${cell}">${esc(d.discipline || "")}</td><td style="${cell}">${esc(d.revision)}</td><td style="${cell}">${esc(ln(d).copies || "1 PDF")}</td><td style="${cell}">${esc(ln(d).remark || "")}</td></tr>`).join("")}</tbody></table>`,
         t.note ? `<p class="wr-p" style="margin-top:10px"><b>Note:</b> ${esc(t.note)}</p>` : "",
         `<div style="display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:40px;font-size:11px"><div>Sent by (GID)<br><br><br>____________________________<br>${esc(by.name || "")}</div><div>Received by (client)<br><br><br>____________________________<br>Name, signature and date</div></div>`].filter(Boolean),
       footLeft: "Green In Design Co., Ltd · Structure · Architecture · MEP · ELV", pageLabel: (a, b) => "Page " + a + " of " + b });
@@ -4101,7 +4194,7 @@
       const aoa = [["Project", "Drawing no.", "Title", "Type", "Discipline", "Rev", "Times revised", "Client status", "Uploaded for client", "Client answer date", "Days with client", "Client comments", "Revise reason", "Transmittal", "Owner"]]
         .concat(rows.map((d) => [repLabel(d), d.doc_no, d.title, d.doc_type || "", d.discipline || "", Number(d.revision) || 0, docMaxRev(d), docStage(d)[0], d.sent_at || "", d.client_date || "", docDaysWithClient(d) == null ? "" : docDaysWithClient(d), d.client_comment || "", d.revise_reason || "", d.transmittal_no || "", staffName(d.owner_id)]));
       const ws = window.XLSX.utils.aoa_to_sheet(aoa), wb = window.XLSX.utils.book_new(); ws["!cols"] = aoa[0].map((h, i) => ({ wch: [18, 14, 34, 12, 14, 5, 8, 26, 12, 12, 8, 40, 14, 16, 20][i] }));
-      window.XLSX.utils.book_append_sheet(wb, ws, "Drawing register");
+      window.XLSX.utils.book_append_sheet(wb, ws, "Document register");
       window.XLSX.writeFile(wb, "GID-drawing-register-" + today() + ".xlsx");
     } catch (e) { toast("Could not make the Excel file: " + ((e && e.message) || e), true); }
   }
@@ -4178,15 +4271,16 @@
       if (!s || !box) return; const upd = () => { box.style.display = s.value === DOC_OTHER ? "" : "none"; if (s.value === DOC_OTHER) o.focus(); }; s.addEventListener("change", upd); box.style.display = "none"; });
   }
   SCREENS.docs = (u) => {
+    const pv = state.project; // v69: inside a project page (embedScreen) new documents and transmittals start on that project
     const site = siteOnly(u), dc = isDC(u), seesQ = dc || hasTag(u, "MD") || (hasTag(u, "HEAD") && isDesigner(u));
-    const T = site ? { cur: "register", html: "" } : tabs("docs", [["register", "Drawing register"], ["transmittals", "Transmittals"]].concat(seesQ ? [["quality", "Design quality"]] : []));
+    const T = site ? { cur: "register", html: "" } : tabs("docs", [["register", "Document register"], ["transmittals", "Transmittals"]].concat(seesQ ? [["quality", "Design quality"]] : []));
     const intro = isDesigner(u) && !hasTag(u, "HEAD") ? "Drawings for the projects you are assigned to. Upload the checked PDF, then send it for approval."
       : site ? "The latest drawings uploaded by the Document Controller. Build only from drawings marked Approved for construction." : "Designer / DC uploads the checked drawing → PM, QS or MD approves → the Document Controller uploads it for the client → the client's answer A–D → revise until approved. Every revision is kept and counted.";
     if (T.cur === "transmittals") {
-      const tr = db.transmittals.filter((t) => inScope(u, t.project_id)).filter(byProjectFilter).sort((a, b) => String(b.sent_on).localeCompare(String(a.sent_on)) || String(b.no).localeCompare(String(a.no)));
-      return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${toolbar(u, { buttons: dc ? btn("New transmittal", () => newTransmittal(u), "primary") : "" })}
+      const tr = liveTr().filter((t) => inScope(u, t.project_id)).filter(byProjectFilter).sort((a, b) => String(b.sent_on).localeCompare(String(a.sent_on)) || String(b.no).localeCompare(String(a.no)));
+      return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${toolbar(u, { buttons: dc ? btn("New transmittal", () => newTransmittal(u, pv), "primary") : "" })}
         ${table([{ label: "No.", get: (t) => `<b>${esc(t.no)}</b>` }, { label: "Date", get: (t) => fmtDate(t.sent_on) }, { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "To", get: (t) => esc(t.to_name) },
-          { label: "Purpose", get: (t) => esc(t.purpose) }, { label: "Drawings", get: (t) => esc((t.doc_ids || []).map((id) => (byId("documents", id) || {}).doc_no).filter(Boolean).join(", ")) }], tr, (t) => transmittalPdf(t))}`;
+          { label: "Purpose", get: (t) => esc(t.purpose) }, { label: "Drawings", get: (t) => esc((t.doc_ids || []).map((id) => (byId("documents", id) || {}).doc_no).filter(Boolean).join(", ")) }], tr, (t) => openTransmittal(t))}`;
     }
     if (T.cur === "quality") return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${docQuality(u)}`;
     let rows = db.documents.filter((d) => inScope(u, d.project_id)).filter(byProjectFilter).filter((d) => matchSearch(d, ["doc_no", "title", "discipline", "client_comment"]));
@@ -4199,8 +4293,8 @@
     const toggle = site ? `<span class="muted small">Latest uploaded revisions only</span>` : `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show superseded</label>`;
     const times = (d) => { const n = docMaxRev(d); return `<span class="rdots">${Array.from({ length: Math.min(n, 5) }, () => `<i class="${n >= 3 ? "hi" : ""}"></i>`).join("")}</span> ${n}${n >= 3 ? ' <span class="late">⚑ 3+</span>' : ""}`; };
     const wait = (d) => { const n = docDaysWithClient(d); return n == null ? "—" : `<b>${n} d</b>${n >= DOC_WAIT_DAYS ? ' <span class="late">late</span>' : ""}`; };
-    const buttons = (can(u, "docs", "view") ? btn("Download register (Excel)", () => exportRegister(shown)) : "") + (dc && !site ? btn("New transmittal", () => newTransmittal(u)) : "") + (can(u, "docs", "edit") && projectOptions(u).length ? btn("New document", () => formModal("New document", [
-        { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
+    const buttons = (can(u, "docs", "view") ? btn("Download register (Excel)", () => exportRegister(shown)) : "") + (dc && !site ? btn("New transmittal", () => newTransmittal(u, pv)) : "") + (can(u, "docs", "edit") && projectOptions(u).length ? btn("New document", () => formModal("New document", [
+        { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pv || state.project },
         { name: "doc_no", label: "Number", required: true, help: "Example: A-101 or RFI-008" }, { name: "title", label: "Title", required: true },
         { name: "doc_type", label: "Type", type: "select", options: docChoices("doc_type", DOC_TYPES) },
         { name: "doc_type_other", label: "Type (type your own)", placeholder: "Example: Shop drawing, BOQ, Specification" },
@@ -5573,7 +5667,7 @@
   };
 
   // ================= PROJECT PAGE (everything about one job in one place) =================
-  const PTABS = [["overview", "Overview", "projects"], ["daily", "Daily reports", "daily"], ["docs", "Drawings", "docs"], ["requests", "Requests", "requests"], ["qaqc", "QA/QC", "qaqc"], ["safety", "Safety", "safety"],
+  const PTABS = [["overview", "Overview", "projects"], ["daily", "Daily reports", "daily"], ["docs", "Documents", "docs"], ["requests", "Requests", "requests"], ["qaqc", "QA/QC", "qaqc"], ["safety", "Safety", "safety"],
     ["vo", "Variations", "vo"], ["subs", "Subcontractors", "subs"], ["cost", "Cost", "cost"], ["handover", "Handover", "handover"], ["team", "Team", "projects"]];
   function embedScreen(key, u, pid) {
     const keep = state.project; state.project = pid; PROJ_VIEW = pid;
@@ -8280,7 +8374,7 @@
     if (m) { title = m[1]; sub = m[3] || ""; body = body.slice(m[0].length); }
     // Phone tab bar: the four most used places plus the full menu
     const has = (r) => navItems.some((n) => n[0] === r);
-    const tabs = [has("dashboard") ? ["dashboard", "Dashboard"] : ["home", "My work"], has("requests") ? ["requests", "Requests"] : ["projects", "Projects"], has("daily") ? ["daily", "Reports"] : has("docs") ? ["docs", "Drawings"] : has("schedule") ? ["schedule", "Schedule"] : ["home", "My work"]];
+    const tabs = [has("dashboard") ? ["dashboard", "Dashboard"] : ["home", "My work"], has("requests") ? ["requests", "Requests"] : ["projects", "Projects"], has("daily") ? ["daily", "Reports"] : has("docs") ? ["docs", "Documents"] : has("schedule") ? ["schedule", "Schedule"] : ["home", "My work"]];
     const tabbar = `<nav class="tabbar" aria-label="Quick menu">${tabs.slice(0, 3).map(([r, l]) => `<a href="#${r}" class="${r === route ? "on" : ""}" data-badge="${r}">${svgI(r)}<span>${l}</span>${nb(r, mods[r])}</a>`).join("")}
       <button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${(medalInfo(u) || {}).tier ? `<span class="tb-me">${avatarM(u, "av")}</span>` : svgI("menu")}<span>Menu</span></button></nav>`;
