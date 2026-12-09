@@ -1303,3 +1303,8 @@ Object.assign(window.GID_KM, {
 window.GID_KM_PATTERNS.unshift([/^A · Approved$/, () => "A · អនុម័ត"], [/^B · Approved with comments$/, () => "B · អនុម័តជាមួយមតិ"], [/^C · Revise & resubmit$/, () => "C · កែប្រែ ហើយដាក់ម្តងទៀត"], [/^D · Rejected$/, () => "D · បដិសេធ"],
   [/^Revisions \(revised (\d+) times?\)$/, (m) => "កំណែ (កែ " + m[1] + " ដង)"], [/^Upload revision \(rev (\d+)\)$/, (m) => "បញ្ចូលកំណែថ្មី (កំណែ " + m[1] + ")"], [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"],
   [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);
+// v67 document type and discipline can be typed
+Object.assign(window.GID_KM, { "Other (type your own)…": "ផ្សេងទៀត (វាយដោយខ្លួនឯង)…", "Type (type your own)": "ប្រភេទ (វាយដោយខ្លួនឯង)", "Discipline (type your own)": "ជំនាញ (វាយដោយខ្លួនឯង)",
+  "Example: Shop drawing, BOQ, Specification": "ឧទាហរណ៍៖ គំនូរផលិត, BOQ, លក្ខណៈបច្ចេកទេស", "Example: Landscape, Signage, Lighting design": "ឧទាហរណ៍៖ សួនច្បារ, ស្លាកសញ្ញា, រចនាភ្លើង",
+  "Shop drawing": "គំនូរផលិត", "Material approval": "អនុម័តសម្ភារៈ", "Specification": "លក្ខណៈបច្ចេកទេស", "Report": "របាយការណ៍", "Landscape": "សួនច្បារ", "Civil": "សំណង់ស៊ីវិល",
+  "Type the type.": "សូមវាយប្រភេទ។", "Type the discipline.": "សូមវាយជំនាញ។" });

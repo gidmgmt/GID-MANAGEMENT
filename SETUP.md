@@ -266,6 +266,9 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 67
+- **Documents → New document (asked by Jack):** Type and Discipline can be typed: choose "Other (type your own)…" and write it (e.g. Shop drawing, Landscape design). A typed one is in the list next time. More standard choices added (Shop drawing, Material approval, Specification, BOQ, Report; Landscape, Civil).
+
 ## Version 66 (includes 65)
 - **Project page → Daily reports → Design reports (asked by Jack):** only the designers of that project (team, open task on it, or reported on it) and only that project's work. The Daily report module still shows the whole design team.
 - **Documents (asked by Jack):** designer → internal check (Head of Design) → the Document Controller presses **Upload for client** (site, PM, MD see it, "With client") → **Client answer** A Approved / B Approved with comments / C Revise & resubmit / D Rejected (date, comments, client mark-up, reason Client change / GID mistake) → **Upload revision** (number goes up by itself, old one superseded). Only the DC (and the MD / System Admin) sets the answer and uploads revisions.

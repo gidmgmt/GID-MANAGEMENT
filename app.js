@@ -4167,6 +4167,17 @@
       docSiteBanner(d) + (href && !isPhoneView() ? `<div class="pdfwrap${d.status === "Superseded" ? " sup" : ""}"><iframe class="pdf" src="${esc(href)}" title="PDF preview"></iframe></div>` : "") + (d.status === "Issued" || d.status === "Superseded" || sameNo.length > 1 ? docHistoryHtml(d) : ""));
   }
 
+  // v67 (asked by Jack): document Type and Discipline lists = the standard ones + any typed before + "Other (type your own)"
+  const DOC_TYPES = ["Drawing", "Shop drawing", "RFI", "Submittal", "Method statement", "Material approval", "Specification", "BOQ", "Report", "Transmittal"];
+  const DOC_DISCS = ["Architecture", "Interior", "Structure", "Mechanical", "Electrical", "Plumbing", "Fire", "ELV", "Landscape", "Civil"];
+  const DOC_OTHER = "__other";
+  const docChoices = (k, base) => { const seen = new Set(base.map((x) => x.toLowerCase())), extra = [];
+    db.documents.forEach((d) => { const x = String(d[k] || "").trim(); if (x && !seen.has(x.toLowerCase())) { seen.add(x.toLowerCase()); extra.push(x); } });
+    return base.concat(extra.sort((a, b) => a.localeCompare(b))).map((x) => [x, x]).concat([[DOC_OTHER, "Other (type your own)…"]]); };
+  function wireDocOther(m) {
+    ["doc_type", "discipline"].forEach((k) => { const s = m.querySelector(`[name="${k}"]`), o = m.querySelector(`[name="${k}_other"]`), box = o && o.closest(".field");
+      if (!s || !box) return; const upd = () => { box.style.display = s.value === DOC_OTHER ? "" : "none"; if (s.value === DOC_OTHER) o.focus(); }; s.addEventListener("change", upd); box.style.display = "none"; });
+  }
   SCREENS.docs = (u) => {
     const site = siteOnly(u), dc = isDC(u), seesQ = dc || hasTag(u, "MD") || (hasTag(u, "HEAD") && isDesigner(u));
     const T = site ? { cur: "register", html: "" } : tabs("docs", [["register", "Drawing register"], ["transmittals", "Transmittals"]].concat(seesQ ? [["quality", "Design quality"]] : []));
@@ -4192,15 +4203,19 @@
     const buttons = (can(u, "docs", "view") ? btn("Download register (Excel)", () => exportRegister(shown)) : "") + (dc && !site ? btn("New transmittal", () => newTransmittal(u)) : "") + (can(u, "docs", "edit") && projectOptions(u).length ? btn("New document", () => formModal("New document", [
         { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
         { name: "doc_no", label: "Number", required: true, help: "Example: A-101 or RFI-008" }, { name: "title", label: "Title", required: true },
-        { name: "doc_type", label: "Type", type: "select", options: ["Drawing", "RFI", "Submittal", "Method statement", "Transmittal"] },
-        { name: "discipline", label: "Discipline", type: "select", options: ["Architecture", "Interior", "Structure", "Mechanical", "Electrical", "Plumbing", "Fire", "ELV"] },
+        { name: "doc_type", label: "Type", type: "select", options: docChoices("doc_type", DOC_TYPES) },
+        { name: "doc_type_other", label: "Type (type your own)", placeholder: "Example: Shop drawing, BOQ, Specification" },
+        { name: "discipline", label: "Discipline", type: "select", options: docChoices("discipline", DOC_DISCS) },
+        { name: "discipline_other", label: "Discipline (type your own)", placeholder: "Example: Landscape, Signage, Lighting design" },
         { name: "due_date", label: "Due", type: "date", value: today() }, { name: "file", label: "PDF file (can add later)", type: "pdf" }
       ], async (v) => {
         v.doc_no = String(v.doc_no || "").trim().toUpperCase();
+        // v67 (asked by Jack): Type and Discipline can be typed; a typed one is offered in the list next time
+        for (const k of ["doc_type", "discipline"]) { if (v[k] === DOC_OTHER) { v[k] = String(v[k + "_other"] || "").trim().replace(/\s+/g, " "); if (!v[k]) throw new Error("Type the " + (k === "doc_type" ? "type" : "discipline") + "."); } delete v[k + "_other"]; }
         if (db.documents.some((x) => x.project_id === v.project_id && String(x.doc_no).trim().toUpperCase() === v.doc_no)) throw new Error(v.doc_no + " already exists on this project. Open it and use “Start new revision”, or choose another number.");
         const url = v.file ? await storeFile(v.file, v.file_name || v.doc_no + ".pdf") : ""; delete v.file;
         await save("documents", Object.assign(v, { revision: 0, status: "Draft", owner_id: u.id, notes: "", file_url: url, progress: url ? 50 : 10 }), "New document " + v.doc_no);
-      }), "primary") : "");
+      }, "Save", { onReady: wireDocOther }), "primary") : "");
     return `<h1>Document Control</h1><p class="muted">${esc(intro)}</p>${T.html}${seg}
       ${toolbar(u, { extra: toggle, buttons })}
       ${table([{ label: "No.", get: (d) => `<b>${esc(d.doc_no)}</b>` + (d.file_url ? ' <span title="PDF attached">📄</span>' : "") }, { label: "Rev", get: (d) => `<b>Rev ${esc(d.revision)}</b>` }, { label: "Title", get: (d) => esc(d.title) },
