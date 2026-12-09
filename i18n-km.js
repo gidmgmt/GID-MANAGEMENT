@@ -1294,6 +1294,13 @@ Object.assign(window.GID_KM, {
   "Make PDF": "បង្កើត PDF", "Why delete it?": "ហេតុអ្វីលុប?", "Made by": "បង្កើតដោយ", "Last edited": "កែចុងក្រោយ", "Deleted": "បានលុប", "Now": "ពេលនេះ",
   "Write who it goes to.": "សូមសរសេរអ្នកទទួល។", "Write the subject.": "សូមសរសេរកម្មវត្ថុ។", "Tick at least one drawing.": "សូមធីកប្លង់យ៉ាងហោចណាស់មួយ។",
   "The client has answered: it stays on this transmittal": "ម្ចាស់គម្រោងបានឆ្លើយហើយ៖ វានៅក្នុងលិខិតបញ្ជូននេះ",
+  "Check stock and order": "ពិនិត្យស្តុក និងបញ្ជាទិញ", "Mark in progress": "កំពុងដំណើរការ",  "Stock checked": "បានពិនិត្យស្តុក", 
+  "Delivered to site": "បានដឹកដល់ការដ្ឋាន", "Released from stock": "បានបញ្ចេញពីស្តុក", "Waiting for procurement": "រង់ចាំលទ្ធកម្ម", "Not at procurement yet": "មិនទាន់ដល់លទ្ធកម្ម", 
+  "Received on site": "បានទទួលនៅការដ្ឋាន", "Photos of what arrived": "រូបថតអ្វីដែលបានមកដល់", "Photos of the delivery": "រូបថតការដឹកជញ្ជូន",  "Asked": "បានស្នើ", 
+  "not a stock item": "មិនមែនទំនិញក្នុងស្តុក", "Check the stores first. What the stores have is released to the site; the rest is ordered. No supplier or price to type: the order uses the rates already approved.": "ពិនិត្យឃ្លាំងជាមុន។ អ្វីដែលឃ្លាំងមាន នឹងបញ្ចេញទៅការដ្ឋាន ហើយនៅសល់ត្រូវបញ្ជាទិញ។ មិនបាច់វាយអ្នកផ្គត់ផ្គង់ ឬតម្លៃទេ៖ ការបញ្ជាទិញប្រើតម្លៃដែលបានអនុម័តរួច។",
+  "No stock items on this request: it will be ordered.": "សំណើនេះគ្មានទំនិញក្នុងស្តុក៖ នឹងត្រូវបញ្ជាទិញ។", "From stock cannot be more than what is in stock or asked.": "ចំនួនពីស្តុក មិនអាចលើសចំនួនក្នុងស្តុក ឬចំនួនស្នើទេ។",
+  "→ a PO is made": "→ បង្កើតការបញ្ជាទិញ (PO)", "→ no order needed": "→ មិនចាំបាច់បញ្ជាទិញ", 
+  "Late": "យឺត", "Missing": "ខ្វះ",
   "Send for approval": "ផ្ញើឱ្យអនុម័ត", "Approve document": "អនុម័តឯកសារ", "Upload the PDF before sending for approval.": "សូមផ្ទុក PDF ឡើងមុនផ្ញើឱ្យអនុម័ត។",
   "Waiting approval (PM / QS / MD)": "រង់ចាំការអនុម័ត (PM / QS / MD)", "Approved, ready for client": "បានអនុម័ត រួចរាល់ផ្ញើម្ចាស់គម្រោង",
   "Drawings for the projects you are assigned to. Upload the checked PDF, then send it for approval.": "ប្លង់សម្រាប់គម្រោងដែលអ្នកទទួលខុសត្រូវ។ ផ្ទុក PDF ដែលបានពិនិត្យឡើង រួចផ្ញើឱ្យអនុម័ត។",
@@ -1313,7 +1320,7 @@ Object.assign(window.GID_KM, {
   "Opening with the SUPERSEDED mark…": "កំពុងបើកជាមួយសញ្ញាលែងប្រើ…", "📄 Open PDF (marked SUPERSEDED)": "📄 បើក PDF (សម្គាល់លែងប្រើ)" });
 window.GID_KM_PATTERNS.unshift([/^A · Approved$/, () => "A · អនុម័ត"], [/^B · Approved with comments$/, () => "B · អនុម័តជាមួយមតិ"], [/^C · Revise & resubmit$/, () => "C · កែប្រែ ហើយដាក់ម្តងទៀត"], [/^D · Rejected$/, () => "D · បដិសេធ"],
   [/^Revisions \(revised (\d+) times?\)$/, (m) => "កំណែ (កែ " + m[1] + " ដង)"], [/^Upload revision \(rev (\d+)\)$/, (m) => "បញ្ចូលកំណែថ្មី (កំណែ " + m[1] + ")"], [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"],
-  [/^Edit transmittal (\S+)$/, (m) => "កែលិខិតបញ្ជូន " + m[1]], [/^Delete transmittal (\S+)$/, (m) => "លុបលិខិតបញ្ជូន " + m[1]], [/^Transmittal (TR-\S+)$/, (m) => "លិខិតបញ្ជូន " + m[1]],
+  [/^Check stock and order · (\S+)$/, (m) => "ពិនិត្យស្តុក និងបញ្ជាទិញ · " + m[1]], [/^Received on site · (\S+)$/, (m) => "បានទទួលនៅការដ្ឋាន · " + m[1]], [/^From stock (\d+)$/, (m) => "ពីស្តុក " + m[1]], [/^To order (\d+)$/, (m) => "ត្រូវបញ្ជាទិញ " + m[1]], [/^from (\d\d:\d\d)$/, (m) => "ចាប់ពី " + m[1]], [/^The overtime report opens at (\S+)\. Send it after \S+\.$/, (m) => "របាយការណ៍ថែមម៉ោង បើកនៅម៉ោង " + m[1] + "។ សូមផ្ញើក្រោយម៉ោងនោះ។"], [/^Edit transmittal (\S+)$/, (m) => "កែលិខិតបញ្ជូន " + m[1]], [/^Delete transmittal (\S+)$/, (m) => "លុបលិខិតបញ្ជូន " + m[1]], [/^Transmittal (TR-\S+)$/, (m) => "លិខិតបញ្ជូន " + m[1]],
   [/^Transmittal (\S+) (sent|saved)$/, (m) => "លិខិតបញ្ជូន " + m[1] + (m[2] === "sent" ? " បានផ្ញើ" : " បានរក្សាទុក")], [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);
 // v67 document type and discipline can be typed
 Object.assign(window.GID_KM, { "Other (type your own)…": "ផ្សេងទៀត (វាយដោយខ្លួនឯង)…", "Type (type your own)": "ប្រភេទ (វាយដោយខ្លួនឯង)", "Discipline (type your own)": "ជំនាញ (វាយដោយខ្លួនឯង)",

@@ -2266,3 +2266,23 @@ html[data-theme="dark"] .dst.cI, html[data-theme="dark"] .dst.cR, html[data-them
 .trletter .trl-t th:nth-child(1) { width: 30px; } .trletter .trl-t th:nth-child(2) { width: 82px; } .trletter .trl-t th:nth-child(3) { width: 38px; } .trletter .trl-t th:nth-child(5) { width: 92px; }
 .trletter .trl-t input:not([type=checkbox]) { min-width: 0; }
 @media (max-width: 640px) { .trletter .trl-t { min-width: 560px !important; } }
+/* v70 procurement tracking and stock check */
+.ptrack { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; }
+.ptrack li { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--line); color: var(--muted); }
+.ptrack li.done { background: var(--good-l); color: var(--good); }
+.ptrack li.cur { background: var(--accent); color: var(--accent-ink); }
+.pw-t input { width: 80px; min-height: 34px; padding: 4px 8px; text-align: right; }
+.pw-sum { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+/* v70 site report marks: ✓ / ✗ with the time, in colour */
+.smarks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 13px; font-weight: 600; }
+.sm { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.sm i { font-style: normal; font-weight: 800; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; }
+.sm.ok { color: #1f7a3d; } .sm.ok i { background: #2e8b4f; }
+.sm.late { color: #a86400; } .sm.late i { background: #d08a00; }
+.sm.ot { color: #5b3fb0; } .sm.ot i { background: #6d4fc6; }
+.sm.no { color: #b3261e; } .sm.no i { background: #c62828; }
+.sm.wait { color: var(--muted); } .sm.wait i { background: #9aa59d; }
+html[data-theme="dark"] .sm.ok { color: #7fd69a; } html[data-theme="dark"] .sm.late { color: #f2b54a; } html[data-theme="dark"] .sm.ot { color: #b9a6f5; } html[data-theme="dark"] .sm.no { color: #ff8a80; }
+.pw-t { min-width: 0 !important; width: 100%; }
+.pw-t th, .pw-t td { padding: 8px 6px; }
+.pw-t input { width: 64px; }

@@ -167,7 +167,13 @@ create table public.requests (
   history jsonb,
   items jsonb,
   cost_category text,
-  pay_to text
+  pay_to text,
+  proc_status text,
+  photos jsonb,
+  received_note text,
+  received_photos jsonb,
+  received_by text,
+  received_at timestamptz
 );
 
 create table public.suppliers (
@@ -195,7 +201,8 @@ create table public.purchase_orders (
   delivered_at timestamptz,
   split_flag boolean,
   items jsonb,
-  cost_category text
+  cost_category text,
+  delivered_photos jsonb
 );
 
 create table public.documents (
@@ -2823,3 +2830,13 @@ alter table public.transmittals add column if not exists edited_by text;
 alter table public.transmittals add column if not exists removed_at timestamptz;
 alter table public.transmittals add column if not exists removed_by text;
 alter table public.transmittals add column if not exists removed_reason text;
+
+-- v70 (asked by Jack): Procurement checks stock first and orders the rest without typing a supplier or price;
+-- the request is tracked to "Delivered to site"; requests carry photos; the site confirms receipt with photos.
+alter table public.requests add column if not exists proc_status text;
+alter table public.requests add column if not exists photos jsonb;
+alter table public.requests add column if not exists received_note text;
+alter table public.requests add column if not exists received_photos jsonb;
+alter table public.requests add column if not exists received_by text;
+alter table public.requests add column if not exists received_at timestamptz;
+alter table public.purchase_orders add column if not exists delivered_photos jsonb;

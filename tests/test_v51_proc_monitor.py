@@ -50,16 +50,15 @@ async def main():
                 if not found:
                     check(not should, f"{tag}: {who} cannot even open REQ-9001 (should act: {should})"); continue
                 m = pg.locator("#modal")
-                has = await m.locator(".btn", has_text="Release stock and order").count() == 1
+                has = await m.locator(".btn", has_text="Check stock and order").count() == 1
                 rej = await m.locator(".btn", has_text="Reject").count() == 1
                 rates = await m.locator(".btn", has_text="Unit rates").count() == 1
                 check(has == should and rej == should and rates == should, f"{tag}: {who} Procurement step buttons {'shown' if should else 'hidden'} (order {has}, reject {rej}, rates {rates})")
                 await pg.keyboard.press("Escape"); await pg.wait_for_timeout(200)
             # QS + System Admin does the step: PO issued, history shows who
             await open_req(pg, "s33")
-            await pg.locator("#modal .btn", has_text="Release stock and order").click(); await pg.wait_for_selector("#mform")
-            await pg.select_option('#mform select[name="supplier_id"]', index=1)
-            await pg.click("#mform button[type=submit]"); await pg.wait_for_timeout(800)
+            await pg.locator("#modal .btn", has_text="Check stock and order").click(); await pg.wait_for_timeout(400)
+            await pg.locator("#modal .btn.primary", has_text="Confirm").click(); await pg.wait_for_timeout(800)
             st = await pg.evaluate("() => { const d = JSON.parse(localStorage.getItem('gid-demo-v6')); const r = d.requests.find(x => x.id === 'rq-proc'); const po = d.purchase_orders.find(x => x.request_id === 'rq-proc'); return [r.status, r.history[r.history.length-1].by, po && po.po_no, po && po.status]; }")
             check(st[0] == "Approved" and st[1] == "s33" and st[2] and st[3] == "Ordered", f"{tag}: System Admin did the Procurement step, PO issued {st}")
             # QS (not admin) confirms the delivery of that PO

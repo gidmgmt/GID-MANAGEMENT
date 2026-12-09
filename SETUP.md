@@ -266,6 +266,15 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 70
+- **Procurement (asked by Jack):** on a Material or Purchase request, Procurement presses **Check stock and order**: stock first for every item, the rest is ordered. No supplier or price to type: the PO uses the rates already approved. **Mark in progress** shows they are working on it.
+- **Tracking:** every request shows In progress → Stock checked → Ordered (or Released from stock) → Delivered to site.
+- **Received on site with photos:** the site taps **Received on site**, writes what arrived and adds photos. For ordered items this is the PO delivery (stock in, bill to Finance).
+- **Photos on requests:** add photos when making a request (not leave).
+- **Site reports today:** each person shows Morning / End of day / Overtime with ✓ or ✗ and the time, in colour (green on time, orange late, purple overtime, red missing, grey not due yet).
+- **Overtime report from 18:30 only.**
+- Database: new columns on requests and purchase orders (update-v70.sql), already run.
+
 ## Version 69
 - **Transmittal letter (asked by Jack):** New transmittal → fill the form (To fills in with the project's client) and tick the drawings → **Next: check the letter**: the app drafts the letter (subject with the project name, text for the purpose). Change anything, set copies and remarks per drawing, then **Submit and make PDF**.
 - **Edit / Delete after submit:** Transmittals tab → tap one → Make PDF, **Edit** (letter, add or take off drawings with no client answer yet) or **Delete** (with a reason, kept as a record). Drawings taken off go back to "Approved, ready for client". Only the DC, MD and System Admin.

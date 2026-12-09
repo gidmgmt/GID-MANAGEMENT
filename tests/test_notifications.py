@@ -68,10 +68,13 @@ async def main():
         await act_on(pg, "s01", rid)
         pr = (await notes(pg, f"n.record_id==='{rid}' && n.to_id==='s39'"))[-1]
         ok("R2: Procurement gets ACTION 'waiting for your order'", pr["kind"] == "action" and pr["title"].endswith("waiting for your order"))
-        await act_on(pg, "s39", rid, fill={"select:supplier_id": "v1"})
+        # v70: Procurement checks stock and orders the rest, no supplier to choose
+        await login(pg, "s39", f"open=requests:{rid}"); await pg.wait_for_selector("#modal")
+        await pg.locator("#modal .btn", has_text="Check stock and order").click(); await pg.wait_for_timeout(400)
+        await pg.locator("#modal .btn.primary", has_text="Confirm").click(); await pg.wait_for_timeout(900)
         st = await pg.evaluate(f"{DB}.requests.find(r => r.id==='{rid}').status")
         mine = (await notes(pg, f"n.to_id==='s07' && n.tbl==='requests' && n.record_id==='{rid}'"))[-1]
-        ok("R4: request approved; requester gets APPROVED with the PO", st == "Approved" and mine["kind"] == "approved" and mine["title"] == f"{ref} · Material request approved" and "PO-" in mine["body"] and "issued to" in mine["body"])
+        ok("R4: request approved; requester gets APPROVED with the PO", st == "Approved" and mine["kind"] == "approved" and mine["title"] == f"{ref} · Material request approved" and "PO-" in mine["body"] and "ordered" in mine["body"])
 
         # 2. reject with reason
         await login(pg, "s07", "home")

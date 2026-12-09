@@ -349,25 +349,33 @@
   const myApprovals = (u) => db.requests.filter((r) => r.status === "Pending" && approversFor(r).includes(u.id));
 
   async function decide(req, approve, note, extra) {
+    extra = extra || {};
     const u = me();
     const step = req.steps[req.step_index];
     if (!canDecideReq(u, req)) throw new Error(RULE_MSG.notYours);
     const history = (req.history || []).concat([{ at: nowIso(), by: u.id, action: approve ? "Approved" : "Rejected", note: note || "" }]);
     if (!approve) { await patch("requests", req.id, { status: "Rejected", history }, req.ref_no + " rejected"); return; }
     const notes = [];
+    // v70 (asked by Jack): Procurement checks stock first for every item (extra.split = [{from_stock}] per item), what the
+    // stores have is released, the rest is ordered. The PO is made with no supplier and no typed price: its amount comes
+    // from the unit rates already approved on the request. The request is then tracked: Ordered → Delivered to site.
+    if (step.role === "PROC" && Array.isArray(extra && extra.split) && (req.items || []).length) {
+      req = Object.assign({}, req, { items: req.items.map((x, i) => { const q = Number(x.qty) || 0, f = Math.max(0, Math.min(q, Number((extra.split[i] || {}).from_stock) || 0));
+        return Object.assign({}, x, { from_stock: x.item_id ? f : 0, to_order: q - (x.item_id ? f : 0) }); }) });
+    }
     if (step.role === "STORE" || (step.role === "PROC" && (req.items || []).length)) {
       const rel = await releaseStock(req, u); if (rel.length) notes.push("Released from stock: " + rel.join("; "));
     }
+    let proc = null;
+    if (step.role === "STORE") proc = "Released from stock";
     if (step.role === "PROC") {
       const lines = (req.items || []).filter((x) => x.to_order > 0).map((x) => ({ item_id: x.item_id, name: x.name, unit: x.unit, qty: x.to_order, unit_cost: x.unit_cost }));
       if (!(req.items || []).length || lines.length) {
-        if (!extra.supplier_id) throw new Error("Choose the supplier for the items to order.");
-        const poAmt = Number(extra.amount || req.amount) || 0, approved = Number(req.amount) || 0;
-        if (approved > 0 && poAmt > approved + 0.5) throw new Error("The PO amount (" + money(poAmt) + ") is more than what was approved (" + money(approved) + "). Lower the PO, or reject and ask for a new request so the right people approve the higher amount.");
-        const po = await createPO({ request_id: req.id, project_id: req.project_id, supplier_id: extra.supplier_id, cost_category: reqCat(req), description: lines.length ? lines.map((x) => x.name + " x" + x.qty).join(", ").slice(0, 120) : req.title,
-          amount: Number(extra.amount || req.amount), items: lines });
-        notes.push(po.po_no + " issued");
-      }
+        const poAmt = lines.length ? Math.round(sum(lines, (x) => (Number(x.qty) || 0) * (Number(x.unit_cost) || 0)) * 100) / 100 : Number(req.amount) || 0;
+        const po = await createPO({ request_id: req.id, project_id: req.project_id, supplier_id: "", cost_category: reqCat(req), description: lines.length ? lines.map((x) => x.name + " x" + x.qty).join(", ").slice(0, 120) : req.title,
+          amount: poAmt, items: lines });
+        notes.push(po.po_no + " ordered"); proc = "Ordered";
+      } else proc = "Released from stock";
     }
     if (notes.length) history[history.length - 1].note = [note].concat(notes).filter(Boolean).join(" · ");
     if (step.role === "FIN") {
@@ -376,7 +384,7 @@
         supplier_id: String(req.pay_to || "").startsWith("sup:") ? req.pay_to.slice(4) : "", sub_id: String(req.pay_to || "").startsWith("sub:") ? req.pay_to.slice(4) : "" }, "Paid " + req.ref_no);
     }
     const next = req.step_index + 1;
-    await patch("requests", req.id, { step_index: next, status: next >= req.steps.length ? "Approved" : "Pending", history }, req.ref_no + " approved: " + step.label);
+    await patch("requests", req.id, Object.assign({ step_index: next, status: next >= req.steps.length ? "Approved" : "Pending", history }, proc ? { proc_status: proc, items: req.items } : {}), req.ref_no + " approved: " + step.label);
   }
 
   // the next number for this prefix only (AP and AR count separately). The database checks it again when saving
@@ -454,11 +462,11 @@
     .concat(db.subcontractors.filter((x) => x.status !== "Inactive").sort((a, b) => String(a.name).localeCompare(String(b.name))).map((x) => ["sub:" + x.id, x.name + " · subcontractor"]));
 
   async function createPO(o) {
-    const recent = db.purchase_orders.filter((p) => p.supplier_id === o.supplier_id && p.project_id === o.project_id && daysSince(p.created_at || nowIso()) <= 7);
+    const recent = o.supplier_id ? db.purchase_orders.filter((p) => p.supplier_id === o.supplier_id && p.project_id === o.project_id && daysSince(p.created_at || nowIso()) <= 7) : [];
     const total = sum(recent, (p) => p.amount) + Number(o.amount);
     const flag = Number(o.amount) < APPROVAL_LIMIT && recent.length > 0 && total >= APPROVAL_LIMIT;
     const po = await save("purchase_orders", Object.assign({ po_no: nextNo("purchase_orders", "po_no", "PO-"), status: "Ordered", split_flag: flag,
-      delivered_note: "", delivered_photo: "", delivered_by: "", delivered_at: null }, o), "PO for " + supplierName(o.supplier_id));
+      delivered_note: "", delivered_photo: "", delivered_by: "", delivered_at: null }, o), "PO for " + (supplierName(o.supplier_id) || o.description));
     if (flag) {
       toast("Possible split order: this supplier has " + money(total) + " on this project in 7 days. Flagged for the MD.", true);
       const md = MD(); // (v23) the MD really gets the alert now
@@ -1785,8 +1793,8 @@
         if (b && b.status === r.status) return null;
         if (r.status === "Approved") {
           const po = db.purchase_orders.find((p) => p.request_id === r.id), last = (r.steps[r.steps.length - 1] || {}).role;
-          const next = po ? `${po.po_no} issued to ${supplierName(po.supplier_id)}` : last === "FIN" ? "Paid by Finance" : typ === "Leave" ? "Leave recorded" : last === "STORE" ? "Released from stock" : "";
-          const nextKm = po ? `បានចេញ ${po.po_no} ទៅ ${supplierName(po.supplier_id)}` : last === "FIN" ? "ហិរញ្ញវត្ថុបានទូទាត់" : typ === "Leave" ? "បានកត់ត្រាច្បាប់ឈប់សម្រាក" : last === "STORE" ? "បានបញ្ចេញពីស្តុក" : "";
+          const next = po ? `${po.po_no} ordered` + (po.supplier_id ? ` from ${supplierName(po.supplier_id)}` : "") : last === "FIN" ? "Paid by Finance" : typ === "Leave" ? "Leave recorded" : last === "STORE" ? "Released from stock" : "";
+          const nextKm = po ? `បានបញ្ជាទិញ ${po.po_no}` + (po.supplier_id ? ` ពី ${supplierName(po.supplier_id)}` : "") : last === "FIN" ? "ហិរញ្ញវត្ថុបានទូទាត់" : typ === "Leave" ? "បានកត់ត្រាច្បាប់ឈប់សម្រាក" : last === "STORE" ? "បានបញ្ចេញពីស្តុក" : "";
           return pick((to) => M(Object.assign({}, base, { kind: mine(to) ? "approved" : "info", title: `${ref} · ${typ} request approved`, title_km: `${ref} · សំណើ${tk} ត្រូវបានអនុម័ត`,
             body: [base.body, next].filter(Boolean).join(" · "), body_km: nextKm })));
         }
@@ -2615,12 +2623,14 @@
       money_ ? { name: "cost_category", label: "BOQ section", type: "select", options: sectionOptions(state.project || (projects[0] || [])[0]).map((o) => [o === NO_SECTION ? "" : o, o]) } : null,
       type === "Payment" ? { name: "pay_to", label: "Pay to", type: "select", options: partyOptions(), required: true, help: "The supplier or subcontractor this payment goes to." } : null,
       leave ? { name: "leave_days", label: "Number of days", type: "number", required: true } : null,
-      { name: "needed_by", label: leave ? "First day" : "Needed by", type: "date", value: today() }
+      { name: "needed_by", label: leave ? "First day" : "Needed by", type: "date", value: today() },
+      leave ? null : { name: "photos", label: "Photos (optional)", type: "photos" }
     ].filter(Boolean), async (v) => {
       if (money_ && !(v.amount > 0)) throw new Error("Please enter the amount.");
       if (money_ && !v.project_id && type !== "Petty cash") throw new Error("Please choose the project for this request.");
       if (type === "Payment" && !v.pay_to) throw new Error("Choose who this payment goes to.");
       const steps = buildSteps(type, v.amount || 0);
+      v.photos = v.photos && v.photos.length ? await storeFiles(v.photos, "request") : [];
       const r = await save("requests", Object.assign(v, { type, ref_no: nextNo("requests", "ref_no", "REQ-"), requester_id: u.id, status: "Pending", step_index: 0, steps,
         amount: v.amount || 0, leave_days: v.leave_days || 0, items: [], history: [{ at: nowIso(), by: u.id, action: "Submitted", note: "" }] }), "New " + type + " request");
       toast(r.ref_no + " sent to " + waitingOn(r));
@@ -2638,7 +2648,7 @@
   // Material request: pick items, the form checks stock line by line and splits "from stock" and "to order"
   function materialRequest(u, preset) {
     const projects = projectOptions(u);
-    const lines = (preset && preset.lines) || [{ item_id: "", name: "", qty: "", cost: "" }];
+    const lines = (preset && preset.lines) || [{ item_id: "", name: "", qty: "", cost: "" }], shots = []; // v70: photos on the request
     let pid = (preset && preset.project_id != null) ? preset.project_id : (state.project || (projects[0] || [])[0] || "");
     const itemOpts = `<option value="">Choose item…</option>${[...new Set(db.stock_items.map((i) => i.category))].map((c) => `<optgroup label="${esc(c)}">${db.stock_items.filter((i) => i.category === c).map((i) => `<option value="${i.id}">${esc(i.code + " " + i.name)}</option>`).join("")}</optgroup>`).join("")}<option value="__new">Other item (not in stock list)</option>`;
     const calc = () => lines.map((l) => {
@@ -2659,6 +2669,7 @@
         <button class="btn small" id="mr-add">+ Add item</button>
         <label class="field" style="margin-top:12px"><span>Needed by</span><input id="mr-d" type="date" value="${esc((preset && preset.needed_by) || today())}"></label>
         <label class="field"><span>Note</span><textarea id="mr-n" rows="2">${esc((preset && preset.note) || "")}</textarea></label>
+        <div class="field"><span>Photos (optional)</span><input type="file" accept="image/*" multiple id="mr-ph"><div class="gallery">${shots.map((p, i) => `<span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-rmph="${i}" aria-label="Remove photo">×</button></span>`).join("")}</div></div>
         <div class="summary">${anyStock ? `<div><span class="tag ok">From stock</span> ${sum(c, (x) => x.from)} units released by the store after PM approval</div>` : ""}
           ${anyOrder ? `<div><span class="tag order">To order</span> ${money(orderAmt)} · route: PM → QS${orderAmt >= APPROVAL_LIMIT ? " → MD" : ""} → Procurement</div>` : ""}
           ${!anyOrder && anyStock ? "<div>Nothing to buy: route is PM → Store.</div>" : ""}</div>
@@ -2674,6 +2685,8 @@
       m.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("input", () => { lines[el.dataset.i][el.dataset.k] = el.value; }));
       m.querySelectorAll("#mr-add, #mr-go, [data-rm]").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
       $("#mr-add", m).onclick = () => { lines.push({ item_id: "", name: "", qty: "", cost: "" }); paint(); };
+      $("#mr-ph", m).onchange = async (e) => { const n = $("#mr-n", m).value; for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } paint(); $("#mr-n").value = n; };
+      m.querySelectorAll("[data-rmph]").forEach((b) => b.onclick = () => { const n = $("#mr-n", m).value; shots.splice(Number(b.dataset.rmph), 1); paint(); $("#mr-n").value = n; });
       $("#mr-go", m).onclick = async (e) => {
         const c = calc().filter((x) => x.item_id && x.q > 0);
         if (!c.length) return toast("Add at least one item with a quantity.", true);
@@ -2683,7 +2696,8 @@
         const title = items.map((x) => x.name + " x" + x.qty).join(", ").slice(0, 90);
         e.target.disabled = true;
         try {
-          const r = await save("requests", { type: "Material", project_id: pid, title, details: $("#mr-n").value, amount, leave_days: 0, needed_by: $("#mr-d").value, items,
+          const photos = shots.length ? await storeFiles(shots, "request") : [];
+          const r = await save("requests", { type: "Material", project_id: pid, title, details: $("#mr-n").value, amount, leave_days: 0, needed_by: $("#mr-d").value, items, photos,
             ref_no: nextNo("requests", "ref_no", "REQ-"), requester_id: u.id, status: "Pending", step_index: 0, steps: buildSteps("Material", amount, { order: items.some((x) => x.to_order > 0) }),
             history: [{ at: nowIso(), by: u.id, action: "Submitted", note: "" }] }, "New material request");
           closeModal(); render(); toast(r.ref_no + " sent to " + waitingOn(r));
@@ -2762,28 +2776,75 @@
   }
   const historyHtml = (h) => `<h4>History</h4><ul class="hist">${(h || []).map((x) => `<li><b>${esc(x.action)}</b> · ${esc(staffName(x.by))} · ${fmtDate(x.at)}${String(x.at || "").length > 10 ? " " + rTime(x.at) : ""}${x.note ? `<br><small>${esc(x.note)}</small>` : ""}</li>`).join("")}</ul>`;
 
+  // ----- v70 procurement step: check stock first, order the rest, track to delivered -----
+  const PROC_TYPES = ["Material", "Purchase"];
+  const PROC_STEPS = ["In progress", "Stock checked", "Ordered", "Delivered to site"];
+  const canReceive = (u, r) => !!u && (r.requester_id === u.id || groupsOf(u).includes("SITE") && inScope(u, r.project_id) || isPMof(u, r.project_id) || hasTag(u, "MD") || isSysAdmin(u) || hasTag(u, "PROC") || isQS(u));
+  function procNow(r) {
+    if (r.proc_status) return r.proc_status;
+    const st = (r.steps || [])[r.step_index] || {};
+    return r.status === "Pending" && ["PROC", "STORE"].includes(st.role) ? "Waiting for procurement" : r.status === "Pending" ? "Not at procurement yet" : r.status === "Approved" && (r.steps || []).some((x) => x.role === "PROC") ? "Done" : "";
+  }
+  function procTrack(r) {
+    const cur = procNow(r), hasPO = db.purchase_orders.some((p) => p.request_id === r.id) || cur === "Ordered";
+    const list = ["In progress", "Stock checked", hasPO ? "Ordered" : "Released from stock", "Delivered to site"], idx = list.indexOf(cur);
+    if (idx < 0) return `<span class="chip">${esc(cur || "—")}</span>`;
+    return `<ol class="ptrack">${list.map((x, i) => `<li class="${i < idx || (i === idx && cur === "Delivered to site") ? "done" : i === idx ? "cur" : ""}">${esc(x)}</li>`).join("")}</ol>`;
+  }
+  function procWindow(r) {
+    const items = r.items || [];
+    const rows = items.map((x, i) => { const av = x.item_id ? availableFor(x.item_id, r.project_id) : { site: 0, main: 0, total: 0 }, q = Number(x.qty) || 0, def = x.item_id ? Math.min(q, av.total) : 0;
+      return `<tr data-i="${i}" data-q="${q}" data-av="${av.total}"><td><b>${esc(x.name)}</b>${x.item_id ? "" : '<br><small class="muted">not a stock item</small>'}</td><td class="n">${esc(q)} ${esc(x.unit || "")}</td>
+        <td class="n">${x.item_id ? `<b>${av.site}</b> site · <b>${av.main}</b> main` : "—"}</td>
+        <td class="n"><input type="number" class="pw-fs" min="0" max="${Math.min(q, av.total)}" step="any" value="${def}" ${x.item_id && av.total > 0 ? "" : "disabled"} aria-label="From stock"></td><td class="n pw-to">${q - def}</td></tr>`; }).join("");
+    const html = `<p class="muted small">Check the stores first. What the stores have is released to the site; the rest is ordered. No supplier or price to type: the order uses the rates already approved.</p>
+      ${items.length ? `<div class="tscroll"><table class="list pw-t"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">In stock</th><th class="n">From stock</th><th class="n">To order</th></tr></thead><tbody>${rows}</tbody></table></div>`
+        : `<p><b>${esc(r.title)}</b> · ${money(r.amount)}<br><span class="muted small">No stock items on this request: it will be ordered.</span></p>`}
+      <div class="pw-sum"></div><label class="field"><span>Comment</span><textarea name="note" rows="2"></textarea></label>
+      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" data-act="${act(async () => {
+        const m = $("#modal"), split = [...m.querySelectorAll(".pw-t tbody tr")].map((tr) => ({ from_stock: Number(tr.querySelector(".pw-fs").value) || 0 }));
+        for (const [i, x] of split.entries()) { const tr = m.querySelectorAll(".pw-t tbody tr")[i]; if (x.from_stock > Number(tr.dataset.av) || x.from_stock > Number(tr.dataset.q)) return toast("From stock cannot be more than what is in stock or asked.", true); }
+        try { await decide(byId("requests", r.id) || r, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
+      })}">Confirm</button></div>`;
+    openModal("Check stock and order · " + r.ref_no, html, (m) => {
+      const upd = () => { let st = 0, or = 0; m.querySelectorAll(".pw-t tbody tr").forEach((tr) => { const f = Math.max(0, Math.min(Number(tr.dataset.q), Number(tr.querySelector(".pw-fs").value) || 0)), o = Number(tr.dataset.q) - f; tr.querySelector(".pw-to").textContent = o; st += f; or += o; });
+        m.querySelector(".pw-sum").innerHTML = items.length ? `<span class="tag ok">From stock ${st}</span> <span class="tag order">To order ${or}</span> ${or > 0 ? '<span class="muted small">→ a PO is made</span>' : '<span class="muted small">→ no order needed</span>'}` : ""; };
+      m.querySelectorAll(".pw-fs").forEach((x) => x.addEventListener("input", upd)); upd();
+    });
+  }
   function openRequest(r) {
     const u = me(); const acts = [];
     if (canDecideReq(u, r)) {
       const step = r.steps[r.step_index];
       const fields = [{ name: "note", label: "Comment", type: "textarea" }];
       const orders = !(r.items || []).length || r.items.some((x) => x.to_order > 0);
-      if (step.role === "PROC" && orders) {
-        fields.unshift({ name: "amount", label: "PO amount (USD)", type: "number", value: r.amount, required: true });
-        fields.unshift({ name: "supplier_id", label: "Supplier for the items to order", type: "select", options: db.suppliers.map((s) => [s.id, s.name]), required: true });
-      }
+      void orders;
+      if (step.role === "PROC" && r.proc_status !== "In progress") acts.push(btn("Mark in progress", async () => { const cur = byId("requests", r.id) || r; if (!canDecideReq(me(), cur) || ((cur.steps || [])[cur.step_index] || {}).role !== "PROC") return toast(RULE_MSG.notYours, true); await patch("requests", r.id, { proc_status: "In progress" }, r.ref_no + " procurement in progress"); closeModal(); render(); toast("Saved"); }));
       acts.push(btn("Reject", () => confirmAction("Reject " + r.ref_no, [{ name: "note", label: "Reason (required)", type: "textarea", required: true }], (v) => decide(r, false, v.note), "Reject"), "danger"));
-      acts.push(btn(step.role === "PROC" ? ((r.items || []).length ? "Release stock and order" : "Issue PO") : step.role === "STORE" ? "Release stock" : step.role === "FIN" ? "Mark paid" : step.role === "HR" ? "Record" : "Approve",
-        () => confirmAction(step.label + " · " + r.ref_no, fields, (v) => decide(r, true, v.note, v), "Confirm"), "primary"));
+      acts.push(btn(step.role === "PROC" ? "Check stock and order" : step.role === "STORE" ? "Release stock" : step.role === "FIN" ? "Mark paid" : step.role === "HR" ? "Record" : "Approve",
+        () => step.role === "PROC" ? procWindow(r) : confirmAction(step.label + " · " + r.ref_no, fields, (v) => decide(r, true, v.note, v), "Confirm"), "primary"));
     }
     if (canSetRates(u, r)) acts.unshift(btn("Unit rates", () => editRates(r, u)));
+    // v70: the site confirms it received the items, with photos (an order goes through its PO delivery, which also makes the supplier bill)
+    const rpo = db.purchase_orders.find((p) => p.request_id === r.id);
+    if (PROC_TYPES.includes(r.type) && ["Ordered", "Released from stock"].includes(r.proc_status) && canReceive(u, r)) {
+      if (rpo && rpo.status === "Ordered") acts.unshift(btn("Received on site", () => openPO(rpo, true), "primary"));
+      else if (r.proc_status === "Released from stock") acts.unshift(btn("Received on site", () => formModal("Received on site · " + r.ref_no, [
+        { name: "received_note", label: "What arrived? Any damage or shortage?", type: "textarea", required: true }, { name: "received_photos", label: "Photos of what arrived", type: "photos" }],
+        async (v) => { if (!canReceive(me(), r)) throw new Error(RULE_MSG.notPM);
+          if ((byId("requests", r.id) || r).proc_status !== "Released from stock") throw new Error(r.ref_no + " is already marked received.");
+          const ph = v.received_photos && v.received_photos.length ? await storeFiles(v.received_photos, "received") : [];
+          await patch("requests", r.id, { proc_status: "Delivered to site", received_note: v.received_note, received_photos: ph, received_by: me().id, received_at: nowIso() }, r.ref_no + " received on site"); }, "Confirm"), "primary"));
+    }
     if (r.status === "Pending" && r.requester_id === u.id) acts.unshift(btn("Cancel request", async () => { await patch("requests", r.id, { status: "Cancelled", history: r.history.concat([{ at: nowIso(), by: u.id, action: "Cancelled", note: "" }]) }, r.ref_no + " cancelled"); closeModal(); render(); }));
     const po = db.purchase_orders.find((p) => p.request_id === r.id);
     detail(r.ref_no + " · " + r.title, [
       ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(repLabel(r))], ["Requested by", esc(staffName(r.requester_id))],
       ["Amount", r.amount ? money(r.amount) : ""], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
-      ["Purchase order", po ? `<a href="#" data-act="${act(() => openPO(po))}">${esc(po.po_no)} · ${badge(po.status)}</a>` : ""]
-    ], acts.join(""), `${linesTable(r.items, true)}<h4>Approval route</h4>${stepsHtml(r)}${historyHtml(r.history)}`);
+      ["Purchase order", po ? `<a href="#" data-act="${act(() => openPO(po))}">${esc(po.po_no)} · ${badge(po.status)}</a>` : ""],
+      PROC_TYPES.includes(r.type) ? ["Procurement", procTrack(r)] : null,
+      r.received_at ? ["Received on site", esc(fmtDate(String(r.received_at).slice(0, 10)) + " · " + staffName(r.received_by) + (r.received_note ? " · " + r.received_note : ""))] : null
+    ].filter(Boolean), acts.join(""), `${(r.photos || []).length ? "<h4>Photos</h4>" + gallery(r.photos) : ""}${(r.received_photos || []).length ? "<h4>Received on site</h4>" + gallery(r.received_photos) : ""}${linesTable(r.items, true)}<h4>Approval route</h4>${stepsHtml(r)}${historyHtml(r.history)}`);
   }
 
   SCREENS.requests = (u) => {
@@ -3448,6 +3509,9 @@
   const nowHM = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   // Morning reports sent at or after this time (Phnom Penh time) are counted as late
   const LATE_AT = "09:00";
+  // v70 (asked by Jack): the overtime report can be sent only from 18:30 (Phnom Penh time)
+  const OT_FROM = "18:30";
+  const otOpen = () => timeOf(window.GID_TEST_NOW || nowIso()) >= OT_FROM;
   function lateInfo(iso, session) {
     if (session !== "Morning") return { late: false, late_minutes: 0 };
     const t = timeOf(iso), [h, m] = t.split(":").map(Number), [lh, lm] = LATE_AT.split(":").map(Number);
@@ -3508,7 +3572,7 @@
     const body = () => {
       const s = sess(), tradeTotal = sum(f.trades, (t) => Number(t.workers) || 0);
       const workLabel = s === "Morning" ? "Workers arrived" : s === "Overtime" ? "Workers on overtime" : "Workers on site";
-      return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : "after overtime"}</small></button>`).join("")}</div>
+      return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : otOpen() ? "after overtime" : "from " + OT_FROM}</small></button>`).join("")}</div>
         <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${(() => { const o = (list) => list.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("");
           return (others.length && own.length ? `<optgroup label="My projects">${o(own)}</optgroup><optgroup label="Other company projects">${o(others)}</optgroup>` : o(projects))
             + (editRec ? (editRec.project_id ? "" : `<option value="${OTHER_PROJECT}" selected>${esc(editRec.project_name || "Other project")}</option>`) : `<option value="${OTHER_PROJECT}" ${f.project_id === OTHER_PROJECT ? "selected" : ""}>Other project (type the name)</option>`); })()}</select>
@@ -3570,6 +3634,7 @@
         const workers = f.manpower !== "" ? Number(f.manpower) : sum(trades, (t) => t.workers);
         const need = (ok, msg) => { if (!ok) throw new Error(msg); };
         try {
+          need(s !== "Overtime" || otOpen(), "The overtime report opens at " + OT_FROM + ". Send it after " + OT_FROM + ".");
           const isOther = f.project_id === OTHER_PROJECT, pid = isOther ? "" : f.project_id, pname = isOther ? String(f.project_name || "").trim() : "";
           need((pid || pname) && f.report_date, isOther ? "Type the project name." : "Choose the project and date.");
           const plabel = pid ? projLabel(pid) : pname;
@@ -3849,12 +3914,20 @@
   }
   const seesDesignReports = (u) => isDesigner(u) || can(u, "daily", "view");
   // "Who has reported today": one card that explains itself (green = sent, red = not sent yet)
+  // v70 (asked by Jack): each person shows ✓ or ✗ with the time for Morning, End of day and Overtime, in colour
+  function siteMarks(rs) {
+    const now = timeOf(window.GID_TEST_NOW || nowIso());
+    return `<span class="smarks">${SESSIONS.map((ss) => { const r = rs.find((d) => (d.session || "End of day") === ss), t = r ? rTime(r.submitted_at || r.created_at) : "";
+      const due = ss === "Morning" ? now >= LATE_AT : ss === "End of day" ? now >= "17:00" : false;
+      const cls = r ? (r.late ? "late" : ss === "Overtime" ? "ot" : "ok") : due ? "no" : "wait", sym = r ? "✓" : "✗";
+      return `<span class="sm ${cls}"><i>${sym}</i>${esc(ss)}${t ? ` <b>${esc(t)}</b>` : ""}</span>`; }).join("")}</span>`;
+  }
   function todayStrip(title, list, opts) {
     const done = list.filter((x) => x.done).length, o = opts || {};
     return `<section class="card today-card"><div class="card-head"><h2>${esc(title)}: ${done} of ${list.length} sent</h2>
-      <div class="klegend"><span><i class="kdot ok"></i>Sent</span><span><i class="kdot no"></i>Not sent yet</span>${o.design ? '<span><i class="kdot avl"></i>Available (no open task)</span>' : `<span><i class="kdot late"></i>Late morning report (after ${LATE_AT})</span>`}</div></div>
+      <div class="klegend"><span><i class="kdot ok"></i>Sent</span><span><i class="kdot no"></i>Not sent yet</span>${o.design ? '<span><i class="kdot avl"></i>Available (no open task)</span>' : `<span><i class="kdot late"></i>Late morning report (after ${LATE_AT})</span>`}</div>${o.marks ? `<div class="smarks slegend"><span class="sm ok"><i>✓</i>On time</span><span class="sm late"><i>✓</i>Late</span><span class="sm ot"><i>✓</i>Overtime</span><span class="sm no"><i>✗</i>Missing</span><span class="sm wait"><i>✗</i>Not due yet</span></div>` : ""}</div>
       ${bar(list.length ? Math.round(done / list.length * 100) : 0)}${o.top || ""}
-      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}${x.go ? " tap" : ""}"${x.go ? ` role="button" tabindex="0" data-act="${act(x.go)}"` : ""}><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) + " · " : ""}${esc(x.sub)}</small>${x.chip || ""}</span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
+      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}${x.go ? " tap" : ""}"${x.go ? ` role="button" tabindex="0" data-act="${act(x.go)}"` : ""}><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) : ""}${x.sub ? (x.proj ? " · " : "") + esc(x.sub) : ""}</small>${x.marks || ""}${x.chip || ""}</span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
   }
   // ================= v62 designers: open tasks and "Available" (asked by Jack, option C) =================
   // A designer with no open task (To do / In progress, from himself, the MD, a PM or QS) is "Available"; he can say "I'm available" or "Helping on ...".
@@ -3957,7 +4030,7 @@
       .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)) || String(b.submitted_at || "").localeCompare(String(a.submitted_at || "")));
     return `<h1>Daily Reports</h1><p class="muted">Site engineers report up to three times a day per project: Morning, End of day (5 PM) and Overtime. Each report can be downloaded as a PDF photo report in English or Khmer.</p>${T.html}
       ${todayStrip("Site reports today", exp.map((x) => ({ done: x.done, late: x.rs.some((r) => r.late), label: staffName(x.m.staff_id), proj: projLabel(x.m.project_id),
-        sub: x.rs.length ? x.rs.map((r) => (r.session || "End of day") + (r.late ? " (late)" : "")).join(" + ") : "not sent yet" })))}
+        sub: "", marks: siteMarks(x.rs) })), { marks: true })}
       ${toolbar(u, { buttons: btns })}
       ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) + `<br><small>sent ${rTime(d.submitted_at || d.created_at)}</small>` + (d.late ? `<br>${lateChip(d)}` : "") }, { label: "Session", get: (d) => badge(d.session || "End of day") }, { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "By", get: (d) => esc(staffName(d.author_id)) },
         { label: "Workers", get: (d) => esc(d.manpower) }, { label: "Work done", get: (d) => esc(String((d.session === "Morning" ? d.plan : d.work_done) || "").replace(/\n/g, " · ").slice(0, 80)) },
@@ -4502,14 +4575,14 @@
   };
 
   // ---------- PROCUREMENT ----------
-  function openPO(p) {
+  function openPO(p, receiveNow) {
     const u = me(); const acts = [];
     const deliveryOk = (x) => groupsOf(x).includes("SITE") && inScope(x, p.project_id) || isPMof(x, p.project_id) || hasTag(x, "MD") || isSysAdmin(x) || hasTag(x, "PROC") || isQS(x); // v51: QS too
     const onSite = deliveryOk(u);
     const stockLines = (p.items || []).filter((x) => x.item_id);
     const defStore = (projectStores(p.project_id)[0] || mainStores()[0] || {}).id;
     if (p.status === "Ordered" && onSite) acts.push(btn("Confirm delivery", () => formModal("Confirm delivery · " + p.po_no, [
-      { name: "delivered_note", label: "What arrived? Any damage or shortage?", type: "textarea", required: true }, { name: "delivered_photo", label: "Photo of delivery", type: "photo" }]
+      { name: "delivered_note", label: "What arrived? Any damage or shortage?", type: "textarea", required: true }, { name: "delivered_photos", label: "Photos of the delivery", type: "photos" }]
       .concat(stockLines.length ? [{ name: "to_stock", label: "Put the " + stockLines.length + " stock item" + (stockLines.length > 1 ? "s" : "") + " into stock?", type: "select", options: [["yes", "Yes, receive into stock"], ["no", "No, used straight away"]], value: "yes" },
         { name: "stock_store", label: "Into store", type: "select", options: db.stores.map((s) => [s.id, s.name]), value: defStore }]
         : [{ name: "stock_item", label: "Add to stock (optional)", type: "select", options: db.stock_items.map((i) => [i.id, i.code + " " + i.name]), blank: "Not a stock item" },
@@ -4519,8 +4592,10 @@
         if ((byId("purchase_orders", p.id) || p).status !== "Ordered") throw new Error(p.po_no + " is already " + (byId("purchase_orders", p.id) || p).status + ".");
         const toStock = v.to_stock === "yes", one = v.stock_item, oneQ = Number(v.stock_qty), store = v.stock_store;
         ["to_stock", "stock_item", "stock_qty", "stock_store"].forEach((k) => delete v[k]);
+        v.delivered_photos = v.delivered_photos && v.delivered_photos.length ? await storeFiles(v.delivered_photos, "delivery") : []; v.delivered_photo = v.delivered_photos[0] || "";
         if (one && !(oneQ > 0)) throw new Error("Enter the quantity received into stock, or choose 'Not a stock item'.");
         await patch("purchase_orders", p.id, Object.assign(v, { status: "Delivered", delivered_by: u.id, delivered_at: nowIso() }), p.po_no + " delivered");
+        if (p.request_id && byId("requests", p.request_id)) await patch("requests", p.request_id, { proc_status: "Delivered to site" }, byId("requests", p.request_id).ref_no + " delivered to site");
         const mv = (item_id, qty) => save("stock_moves", { move_date: today(), item_id, store_id: store, to_store_id: "", qty, move_type: "Receive", project_id: p.project_id, ref: p.po_no, by_id: u.id, note: "Delivered on site" }, "Received into stock from " + p.po_no);
         if (toStock) for (const x of stockLines) await mv(x.item_id, Number(x.qty));
         if (one) await mv(one, oneQ);
@@ -4529,11 +4604,12 @@
         toast("Delivery confirmed" + (toStock || one ? " and stock updated" : "") + ". Finance can now pay the supplier.");
       }, "Confirm"), "primary"));
     const req = byId("requests", p.request_id);
-    detail(p.po_no + " · " + p.description, [["Supplier", esc(supplierName(p.supplier_id))], ["Project", esc(projLabel(p.project_id) || "Main store restock")], ["Amount", money(p.amount)], ["Status", badge(p.status)],
+    detail(p.po_no + " · " + p.description, [["Supplier", p.supplier_id ? esc(supplierName(p.supplier_id)) : '<span class="muted">Not set</span>'], ["Project", esc(projLabel(p.project_id) || "Main store restock")], ["Amount", money(p.amount)], ["Status", badge(p.status)],
       ["From request", req ? `<a href="#" data-act="${act(() => openRequest(req))}">${esc(req.ref_no)}</a>` : ""],
       ["Split-order check", p.split_flag ? '<span class="late">Flagged: same supplier and project within 7 days adds up to USD ' + APPROVAL_LIMIT + " or more</span>" : "OK"],
       ["Delivered", p.delivered_at ? fmtDate(p.delivered_at) + " by " + esc(staffName(p.delivered_by)) : ""], ["Delivery note", esc(p.delivered_note)]], acts.join(""),
-      linesTable(p.items, false) + (p.delivered_photo ? `<img class="photo" src="${p.delivered_photo}" alt="Delivery photo">` : ""));
+      linesTable(p.items, false) + ((p.delivered_photos || []).length ? gallery(p.delivered_photos) : p.delivered_photo ? `<img class="photo" src="${esc(p.delivered_photo)}" alt="Delivery photo">` : ""));
+    if (receiveNow) { const b = [...document.querySelectorAll("#modal .btn")].find((x) => /Confirm delivery/.test(x.textContent)); if (b) b.click(); }
   }
 
   SCREENS.procurement = (u) => {
