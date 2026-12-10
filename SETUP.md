@@ -266,6 +266,10 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 71
+- **Documents · Edit details (asked by Jack):** open a document → **Edit details** to fix the number, title, type, discipline, due date or comments. Before approval: whoever works on it. Any time: the DC, MD or System Admin (the number is locked once it went to the client). A document now shows the transmittal it went in; tap it to open or edit the transmittal.
+- **Tasks · Edit fixed:** editing a task on an "Other project" keeps the typed project name, so designers can fix a wrong project or task name without picking a company project.
+
 ## Version 70
 - **Procurement (asked by Jack):** on a Material or Purchase request, Procurement presses **Check stock and order**: stock first for every item, the rest is ordered. No supplier or price to type: the PO uses the rates already approved. **Mark in progress** shows they are working on it.
 - **Tracking:** every request shows In progress → Stock checked → Ordered (or Released from stock) → Delivered to site.

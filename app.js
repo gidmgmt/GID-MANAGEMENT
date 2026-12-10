@@ -3150,23 +3150,49 @@
       if (typeof translateNow === "function") translateNow(as); };
     ps.addEventListener("change", fill); fill();
   }
+  // v71 (asked by Jack): Edit uses the same choices as New task: company projects, or "Other project (type the name)" with the typed
+  // name kept and editable; the person list includes the design team; a designer's own task stays his own.
   function taskForm(u, t) {
     const isNew = !t; t = t || {};
-    formModal(isNew ? "New task" : "Edit task", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: t.project_id || state.project },
+    if (isNew) return newTask(u);
+    const other = !t.project_id, opts = taskProjectOptions(u).slice();
+    if (t.project_id && !opts.some((o) => (Array.isArray(o) ? o[0] : o) === t.project_id)) opts.unshift([t.project_id, projLabel(t.project_id)]);
+    opts.push([OTHER_PROJECT, "Other project (type the name)"]);
+    const own = selfTasksOnly(u);
+    const people = (pid) => { const a = projectPeople(pid), b = taskPeople(pid); const all = a.concat(b.filter((x) => !a.includes(x))); const cur = byId("staff", t.assignee_id);
+      if (cur && !all.includes(cur)) all.unshift(cur); return own ? [byId("staff", u.id)].filter(Boolean) : all; };
+    formModal("Edit task", [
+      { name: "project_id", label: "Project", type: "select", options: opts, required: true, value: other ? OTHER_PROJECT : t.project_id },
+      { name: "project_name", label: "Project name", value: t.project_name || "", placeholder: "Example: DIMSUM EMPEROR" },
       { name: "title", label: "Task", required: true, value: t.title || "" },
-      { name: "assignee_id", label: "Assign to", type: "select", options: staffOptions(projectPeople(t.project_id || state.project)), value: t.assignee_id || u.id, required: true },
+      { name: "assignee_id", label: "Assign to", type: "select", options: staffOptions(people(t.project_id || "")), value: t.assignee_id || u.id, required: true },
       { name: "due_date", label: "Due", type: "date", value: t.due_date || today() }, { name: "priority", label: "Priority", type: "select", options: ["Normal", "High"], value: t.priority || "Normal" }
     ], async (v) => {
-      if (!projectPeople(v.project_id).some((x) => x.id === v.assignee_id)) throw new Error("Choose someone on this project's team.");
-      if (isNew) await save("tasks", Object.assign(v, { status: "To do", created_by: u.id }), "New task: " + v.title);
-      else await patch("tasks", t.id, v, "Task changed: " + v.title);
-    }, isNew ? "Save" : "Save changes", { onReady: (m) => wireTeamSelect(m, "assignee_id") });
+      const cur = byId("tasks", t.id) || t;
+      if (!canEditTask(me(), cur)) throw new Error(RULE_MSG.notYours);
+      const isOther = v.project_id === OTHER_PROJECT;
+      if (!isOther && !opts.some((o) => (Array.isArray(o) ? o[0] : o) === v.project_id)) throw new Error("Choose a project from the list.");
+      v.project_name = isOther ? String(v.project_name || "").trim() : "";
+      if (isOther && !v.project_name) throw new Error("Type the project name.");
+      if (isOther) v.project_id = "";
+      if (own) v.assignee_id = u.id;
+      if (v.assignee_id !== t.assignee_id && !people(v.project_id).some((x) => x.id === v.assignee_id)) throw new Error("Choose someone on this project's team.");
+      await patch("tasks", t.id, v, "Task changed: " + v.title);
+    }, "Save changes", { extraHtml: `<datalist id="task-presets-edit">${taskPresetList(isDesignStaff(t.assignee_id) ? "design" : "site").map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`, onReady: (m) => {
+      const ps = m.querySelector('[name="project_id"]'), pn = m.querySelector('[name="project_name"]'), box = pn && pn.closest(".field"), who = m.querySelector('[name="assignee_id"]');
+      const ti = m.querySelector('[name="title"]'); if (ti) { ti.setAttribute("list", "task-presets-edit"); ti.setAttribute("autocomplete", "off"); }
+      const fill = () => { const pid = ps.value === OTHER_PROJECT ? "" : ps.value, cur = who.value;
+        who.innerHTML = people(pid).map((x) => `<option value="${esc(x.id)}"${x.id === cur ? " selected" : ""}>${esc(x.name + " · " + x.title)}</option>`).join("");
+        if (own) who.disabled = true; if (typeof translateNow === "function") translateNow(who); };
+      const show = () => { if (box) box.style.display = ps.value === OTHER_PROJECT ? "" : "none"; };
+      ps.addEventListener("change", () => { show(); fill(); if (ps.value === OTHER_PROJECT && pn) pn.focus(); }); show(); fill();
+    } });
   }
+  const canEditTask = (u, t) => !!u && (t.created_by === u.id || isPMof(u, t.project_id) || isSysAdmin(u) || hasTag(u, "HEAD"));
   function openTask(t) {
     const u = me(); const acts = [];
     const mineOrPM = t.assignee_id === u.id || isPMof(u, t.project_id) || isSysAdmin(u);
-    const canEdit = t.created_by === u.id || isPMof(u, t.project_id) || isSysAdmin(u) || hasTag(u, "HEAD");
+    const canEdit = canEditTask(u, t);
     if (mineOrPM && t.status === "To do") acts.push(btn("Start", async () => { await patch("tasks", t.id, { status: "In progress" }, "Task started: " + t.title); closeModal(); render(); }, "primary"));
     if (mineOrPM && t.status !== "Done") acts.push(btn("Mark done", async () => { await patch("tasks", t.id, { status: "Done" }, "Task done: " + t.title); closeModal(); render(); }, "primary"));
     if (canEdit && t.status === "Done") acts.push(btn("Reopen", async () => { await patch("tasks", t.id, { status: "To do" }, "Task reopened: " + t.title); closeModal(); render(); }));
@@ -4289,6 +4315,35 @@
       ${table([{ label: "Designer", get: (r) => `<b>${esc(staffName(r.o))}</b>` }, { label: "Drawings answered", get: (r) => esc(r.n) }, { label: "First-time approved", get: (r) => bar(Math.round(r.ft * 100 / r.n)) + `<small>${pct(r.ft, r.n)}</small>` },
         { label: "Avg. revisions", get: (r) => esc(r.rev.toFixed(1)) }, { label: "Client changes", get: (r) => esc(r.cc) }, { label: "GID mistakes", get: (r) => r.mis ? `<b style="color:var(--bad)">${r.mis}</b>` : "0" }], rows, null)}</section>`;
   }
+  const docSent = (d) => !!d.sent_at || ["Issued", "Superseded"].includes(d.status);
+  const canEditDocDetails = (u, d) => !!u && d.status !== "Superseded" && (isDC(u) || (canEditDoc(u, d) && ["Draft", "In review"].includes(d.status)));
+  function editDocDetails(u, d) {
+    const cur = byId("documents", d.id) || d, numOk = !docSent(cur) && docSiblings(cur).length === 1;
+    formModal("Edit details · " + cur.doc_no + " rev " + cur.revision, [
+      numOk ? { name: "doc_no", label: "Number", required: true, value: cur.doc_no } : null,
+      { name: "title", label: "Title", required: true, value: cur.title },
+      { name: "doc_type", label: "Type", type: "select", options: docChoices("doc_type", DOC_TYPES), value: cur.doc_type },
+      { name: "doc_type_other", label: "Type (type your own)" },
+      { name: "discipline", label: "Discipline", type: "select", options: docChoices("discipline", DOC_DISCS), value: cur.discipline },
+      { name: "discipline_other", label: "Discipline (type your own)" },
+      { name: "due_date", label: "Due", type: "date", value: cur.due_date || "" },
+      { name: "notes", label: "Comments", type: "textarea", value: cur.notes || "" }
+    ].filter(Boolean), async (v) => {
+      const now = byId("documents", d.id) || cur;
+      if (!canEditDocDetails(me(), now)) throw new Error(RULE_MSG.notYours);
+      for (const k of ["doc_type", "discipline"]) { if (v[k] === DOC_OTHER) { v[k] = String(v[k + "_other"] || "").trim().replace(/\s+/g, " "); if (!v[k]) throw new Error("Type the " + (k === "doc_type" ? "type" : "discipline") + "."); } delete v[k + "_other"]; }
+      if (v.doc_no !== undefined) {
+        v.doc_no = String(v.doc_no || "").trim().toUpperCase();
+        if (docSent(now) || docSiblings(now).length > 1) delete v.doc_no;
+        else if (v.doc_no !== String(now.doc_no).toUpperCase() && db.documents.some((x) => x.id !== now.id && x.project_id === now.project_id && String(x.doc_no).trim().toUpperCase() === v.doc_no)) throw new Error(v.doc_no + " already exists on this project. Choose another number.");
+      }
+      const changed = Object.keys(v).filter((k) => String(v[k] || "") !== String(now[k] || ""));
+      if (!changed.length) return;
+      const names = { doc_no: "number", title: "title", doc_type: "type", discipline: "discipline", due_date: "due date", notes: "comments" };
+      await patch("documents", now.id, v, now.doc_no + " rev " + now.revision + " details changed: " + changed.map((k) => names[k] || k).join(", "));
+      toast("Saved");
+    }, "Save", { onReady: (m) => { wireDocOther(m); } });
+  }
   function openDoc(d) {
     const u = me(); const acts = []; const go2 = async (status, summary, extra) => { await patch("documents", d.id, Object.assign({ status }, extra || {}), summary); closeModal(); render(); toast("Saved"); };
     const edit = canEditDoc(u, d);
@@ -4323,9 +4378,14 @@
         await save("documents", { project_id: d.project_id, doc_no: d.doc_no, title: d.title, discipline: d.discipline, doc_type: d.doc_type, revision: Number(d.revision) + 1, status: "Draft", owner_id: u.id, due_date: today(), notes: v.notes || "", file_url: url, file_name: v.file_name || "", progress: url ? 60 : 20 }, d.doc_no + " new revision");
         toast("Revision " + (Number(d.revision) + 1) + " created as Draft");
       })));
+    // v71 (asked by Jack): Edit details. Before it goes to the client: number, title, type, discipline, due, comments by whoever can edit it.
+    // After it was sent (or for the DC / MD / System Admin any time): title, type, discipline, due and comments; the number and project stay.
+    if (canEditDocDetails(u, d)) acts.unshift(btn("Edit details", () => editDocDetails(u, d)));
+    const trn = d.transmittal_no && (db.transmittals || []).find((t) => t.no === d.transmittal_no && !t.removed_at);
     const href = fileHref(d.file_url);
     detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(repLabel(d))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
       ["Owner", esc(staffName(d.owner_id))], ["Due", fmtDate(d.due_date)], ["Status", docStageBadge(d)],
+      trn ? ["Transmittal", `<a href="#" data-act="${act(() => openTransmittal(trn))}">${esc(trn.no)} · ${esc(fmtDate(trn.sent_on))}</a>`] : null,
       d.status === "Issued" && !d.client_status ? ["With the client", esc(docDaysWithClient(d)) + " days" + (docDaysWithClient(d) >= DOC_WAIT_DAYS ? ' <span class="late">chase the client</span>' : "")] : null,
       d.client_comment ? ["Client comments", esc(d.client_comment)] : null, ["Comments", esc(d.notes)],
       ["File", href ? (d.status === "Superseded" ? `<button type="button" class="link" data-act="${act(() => openSuperseded(d))}">📄 Open PDF (marked SUPERSEDED)</button>` : `<a href="${esc(href)}" target="_blank" rel="noopener">📄 ${esc(d.file_name || "Open PDF")}</a>`) : '<span class="muted small">No PDF yet</span>']].filter(Boolean), acts.join(""),
