@@ -14,7 +14,10 @@
   const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "id" + Date.now().toString(36) + Math.random().toString(36).slice(2));
   const today = () => new Date().toLocaleDateString("en-CA");
   const nowIso = () => new Date().toISOString();
-  const money = (n) => (n == null || n === "" ? "" : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 }));
+  // v72 (asked by Jack): never round money: whole amounts show as $9,750, amounts with cents keep them ($9,749.50)
+  const money = (n) => { if (n == null || n === "") return ""; const v = Math.round(Number(n) * 100) / 100; if (!isFinite(v)) return "";
+    const cents = Math.abs(v % 1) > 0.000001; return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }); };
+  if (window.GID_TEST_LIBS !== undefined || window.GID_MEDAL_START) window.GID_money = money;
   const fmtDate = (d) => { if (!d) return ""; const x = new Date(String(d).length === 10 ? d + "T00:00:00" : d); return isNaN(x) ? esc(d) : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit" }); };
   // a date like "2026-12-01" means local midnight (Phnom Penh), not UTC
   const daysSince = (d) => (Date.now() - new Date(String(d).length === 10 ? d + "T00:00:00" : d).getTime()) / 86400000;
@@ -4534,6 +4537,56 @@
 
   // v29: BOQ budget: pick sections from the standard list or type your own, enter the cost amount of each; update any time.
   // A section taken off keeps its row (no budget) so its history and spending stay visible.
+  // v72: read BOQ sections and amounts from an Excel / CSV file (SheetJS). Finds the description and amount columns by their
+  // headings (Description / Section / Scope / Item, and Amount / Total / Budget / Cost), else guesses them; skips total / VAT lines;
+  // a name that appears twice is added up.
+  const boqNum = (v) => { if (typeof v === "number") return v; const t = String(v == null ? "" : v).replace(/[$,\s]/g, "").replace(/^\((.*)\)$/, "-$1"); return t && isFinite(Number(t)) ? Number(t) : NaN; };
+  function boqFromSheetRows(all) {
+    const rows = all.map((r) => (r || []).map((c) => (c == null ? "" : c)));
+    const isText = (c) => typeof c === "string" && c.trim() && !isFinite(boqNum(c));
+    const NAME = /descr|section|scope|work|item\s*name|particular|^item$|^name$/i, AMT = /amount|total|budget|cost|price|value|usd/i, SKIP_AMT = /unit\s*(rate|price)|rate|qty|quantity/i;
+    let hr = -1, nc = -1, ac = -1;
+    for (let i = 0; i < Math.min(rows.length, 40) && hr < 0; i++) {
+      const r = rows[i].map((c) => String(c).trim());
+      const pri = [/descr|particular/i, /section|scope|work/i, /^name$|item\s*name/i, /^item$/i], n = pri.reduce((f, re) => (f >= 0 ? f : r.findIndex((c) => re.test(c))), -1), amts = r.map((c, j) => (AMT.test(c) && !SKIP_AMT.test(c) ? j : -1)).filter((j) => j >= 0 && j !== n);
+      if (n >= 0 && amts.length) { hr = i; nc = n; ac = amts.find((j) => /total|amount/i.test(r[j])) ?? amts[amts.length - 1]; }
+    }
+    if (hr < 0) { // no headings: the most text column is the name, the right-most mostly-number column is the amount
+      const w = Math.max(0, ...rows.map((r) => r.length)), tx = [], nu = [];
+      for (let j = 0; j < w; j++) { tx[j] = rows.filter((r) => isText(r[j])).length; nu[j] = rows.filter((r) => isFinite(boqNum(r[j])) && boqNum(r[j]) > 0).length; }
+      nc = tx.indexOf(Math.max(...tx)); const best = Math.max(...nu.map((v, j) => (j === nc ? 0 : v)));
+      ac = best ? nu.map((v, j) => (j !== nc && v === best ? j : -1)).filter((j) => j >= 0).pop() : -1;
+    }
+    if (nc < 0 || ac < 0) return [];
+    const SKIP = /^(grand\s*)?total\b|sub[\s-]*total|^total\s|\bvat\b|\btax\b|^sum\b|carried\s*(forward|to)|brought\s*forward/i, out = new Map();
+    // a detailed BOQ: section title row (no amount) → item lines → "Sub-total" row. Then the sections are the sub-totals.
+    const GRAND = /grand\s*total|\bvat\b|\btax\b|total\s*(contract|project|amount|cost)\b|net\s*total/i, SUB = /sub[\s-]*total|^total\b|total\s*(of|for)\b|section\s*total/i;
+    let head = "";
+    const subs = new Map();
+    rows.slice(hr + 1).forEach((r) => {
+      const txt = r.slice(0, ac).filter((c) => isText(c)).map((c) => String(c).trim()), a = boqNum(r[ac]), label = (String(r[nc] || "").trim() || txt[0] || "").replace(/\s+/g, " ");
+      if (!txt.length) return;
+      if (!(isFinite(a) && a !== 0)) { if (!SUB.test(label) && !GRAND.test(label)) head = label.replace(/^(total\s*(of|for)?\s*)/i, ""); return; }
+      if (SUB.test(label) && !GRAND.test(label)) { const rest = label.replace(/^(sub[\s-]*total|total)\s*(of|for)?[\s:–-]*/i, "").trim(); let nm = rest.length > 3 ? rest : head || rest; if (nm) { const k = nm.toLowerCase(), cur = subs.get(k); subs.set(k, { name: cur ? cur.name : nm, amount: Math.round(((cur ? cur.amount : 0) + a) * 100) / 100 }); } }
+    });
+    if (subs.size >= 2) return [...subs.values()];
+    rows.slice(hr + 1).forEach((r) => {
+      let name = String(r[nc] || "").trim();
+      if (!name) { const t = r.slice(0, ac).find((c) => isText(c)); name = t ? String(t).trim() : ""; }
+      const a = boqNum(r[ac]); name = name.replace(/\s+/g, " ");
+      if (!name || !isFinite(a) || a <= 0 || SKIP.test(name)) return;
+      const k = name.toLowerCase(), cur = out.get(k); out.set(k, { name: cur ? cur.name : name, amount: Math.round(((cur ? cur.amount : 0) + a) * 100) / 100 });
+    });
+    return [...out.values()];
+  }
+  async function boqFromFile(file) {
+    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) throw new Error("Choose an Excel (.xlsx, .xls) or CSV file.");
+    await loadScript(XLSX_LIB);
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const names = wb.SheetNames.slice().sort((a, b) => (/summary|recap|sum/i.test(b) ? 1 : 0) - (/summary|recap|sum/i.test(a) ? 1 : 0));
+    for (const n of names) { const rows = boqFromSheetRows(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "" })); if (rows.length) return { rows, sheet: wb.SheetNames.length > 1 ? n : "" }; }
+    return { rows: [], sheet: "" };
+  }
   function setBudget(u, p) {
     if (!canSetBudget(u)) return toast("Only QS or the MD can set the budget", true);
     const cur = boqRows(p.id).filter((c) => c.budget != null && c.budget !== "");
@@ -4544,7 +4597,8 @@
     const extra = `<datalist id="boq-sections">${BOQ_DEFAULT.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
       <div class="bq-head" aria-hidden="true"><span>BOQ section</span><span>Cost amount (USD)</span><span></span></div>
       <div class="bq-rows">${start.map(row).join("")}</div>
-      <div class="mt-tools"><button type="button" class="btn small" id="bq-add">+ Add section</button></div>
+      <div class="mt-tools"><button type="button" class="btn small" id="bq-add">+ Add section</button><button type="button" class="btn small" id="bq-xl">Upload Excel</button><input type="file" id="bq-file" accept=".xlsx,.xls,.csv" hidden></div>
+      <p class="bq-note muted small" id="bq-note" hidden></p>
       <p class="bq-total">Total budget: <b id="bq-tot">${money(sum(start, (r) => Number(r.amount) || 0))}</b></p>
       <p class="muted small">Pick a standard section or type your own name. Leave a line out to remove it: what was already spent on it still shows.</p>`;
     formModal("BOQ budget · " + p.code, [], async () => {
@@ -4573,6 +4627,20 @@
       const recalc = () => { tot.textContent = money(sum([...box.querySelectorAll(".bq-amt")], (i) => Number(i.value) || 0)); };
       box.addEventListener("input", recalc);
       box.addEventListener("click", (e) => { const b = e.target.closest(".bq-rm"); if (!b) return; e.preventDefault(); b.closest(".bq-row").remove(); recalc(); });
+      // v72 (asked by Jack): Upload Excel fills the sections and amounts; the QS checks and edits them, then saves as before
+      const fi = m.querySelector("#bq-file"), note = m.querySelector("#bq-note");
+      m.querySelector("#bq-xl").addEventListener("click", (e) => { e.preventDefault(); fi.value = ""; fi.click(); });
+      fi.addEventListener("change", async () => {
+        const f = fi.files && fi.files[0]; if (!f) return;
+        try {
+          note.hidden = false; note.textContent = "Reading " + f.name + "…";
+          const got = await boqFromFile(f);
+          if (!got.rows.length) { note.textContent = "No sections with amounts were found in " + f.name + ". Check the file has a description column and an amount column."; return; }
+          box.innerHTML = got.rows.map(row).join(""); if (typeof translateNow === "function") translateNow(box); recalc();
+          note.textContent = "Filled " + got.rows.length + " sections from " + f.name + (got.sheet ? " (sheet " + got.sheet + ")" : "") + ". Check and edit them, then press Save budget." + (got.rows.length > 25 ? " Many lines: keep only the BOQ sections." : "");
+          if (typeof translateNow === "function") translateNow(note);
+        } catch (err) { note.hidden = false; note.textContent = "Could not read the file: " + ((err && err.message) || err); }
+      });
       m.querySelector("#bq-add").addEventListener("click", (e) => { e.preventDefault(); box.insertAdjacentHTML("beforeend", row({})); const r = box.lastElementChild; if (typeof translateNow === "function") translateNow(r); r.querySelector(".bq-name").focus(); });
     } });
   }
@@ -6250,6 +6318,7 @@
   const AP = { rows: null, sheet: null, readAt: "", canMake: false, err: "", busy: false, asked: false };
   function demoApRows() {
     const ps = db.projects.filter((p) => p.status === "Active").slice(0, 3), c = (i) => (ps[i % Math.max(1, ps.length)] || {}).code || "";
+    if (Array.isArray(window.GID_TEST_AP)) return window.GID_TEST_AP.map(([party, project, no, d, due, amount, paid], i) => ({ line: i + 2, party, project, no, date: isoAdd(today(), d), due: isoAdd(today(), due), amount, paid, note: "" }));
     return [["Angkor Steel Co.", c(0), "AS-2291", -48, -18, 18400, 10000], ["KH Electric (subcontractor)", c(1), "PC-04", -7, 3, 12600, 2700], ["Golden Tile Supply", c(0), "GT-118", -6, 25, 6250, 6250],
       ["Mekong Concrete", c(2), "MC-77", 0, 30, 24000, 0], ["Phnom Penh Paint", c(1), "PP-310", -75, -45, 5450, 0], ["Sun Glass & Aluminium", c(0), "SG-52", -40, -2, 9800, 4000]]
       .map(([party, project, no, d, due, amount, paid], i) => ({ line: i + 2, party, project, no, date: isoAdd(today(), d), due: isoAdd(today(), due), amount, paid, note: "" }));
@@ -6332,7 +6401,7 @@
       const top = Math.max(1000, ...series.flatMap((s) => s.values)), mag = Math.pow(10, Math.floor(Math.log10(top)));
       const step = [0.2, 0.25, 0.5, 1, 2].map((f) => f * mag).find((st) => top / st <= 5) || mag, max = Math.ceil(top / step) * step;
       const Y = (v) => pad.t + ih - (v / max) * ih, gw = iw / labels.length, bw = Math.min(34, (gw - 14) / series.length - 4);
-      const k = (v) => (v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v)), kk = (v) => v >= 1000 ? "$" + (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : "$" + Math.round(v);
+      const k = (v) => (v >= 1000 ? "$" + +(v / 1000).toFixed(2) + "k" : "$" + +v.toFixed(2)), kk = (v) => money(v);
       const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
       svg.innerHTML = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${k(t)}</text>`).join("")
         + labels.map((l, i) => { const cx = pad.l + gw * i + gw / 2, x0 = cx - (series.length * (bw + 4) - 4) / 2;
@@ -6439,7 +6508,7 @@
       const X = (i) => pad.l + (labels.length < 2 ? iw / 2 : (i / (labels.length - 1)) * iw), Y = (v) => pad.t + ih - (v / max) * ih;
       const small = W < 420;
       const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-      const k = (v) => (v >= 1000 ? "$" + Math.round(v / 1000) + "k" : "$" + Math.round(v));
+      const k = (v) => (v >= 1000 ? "$" + +(v / 1000).toFixed(2) + "k" : "$" + +v.toFixed(2));
       svg.innerHTML = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${t ? k(t) : "0"}</text>`).join("")
         + labels.map((m, i) => (!small || (labels.length - 1 - i) % 2 === 0) ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11.5" fill="var(--muted)">${esc(m)}</text>` : "").join("")
         + series.map((s) => `<path d="${s.values.map((v, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(v).toFixed(1)).join("")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`).join("")
