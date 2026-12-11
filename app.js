@@ -1635,7 +1635,7 @@
         <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
     const keep = async () => { if (!edit) return; try { await Store.update("weekly_reports", w.id, { slides: list }); w.slides = list; } catch (e) { /* the order still works for this time */ } };
     const editCustom = (s, done) => formModal(s.title ? "Edit slide" : "Add my own slide", [{ name: "title", label: "Slide title", value: s.title || "", required: true }, { name: "text", label: "Points (one per line)", type: "textarea", value: s.text || "" }],
-      async (v) => { s.title = String(v.title || "").trim(); s.text = String(v.text || ""); modalBack(); done(); return false; }, "Save slide");
+      async (v) => { s.title = String(v.title || "").trim(); s.text = String(v.text || ""); modalBack(); done(); return false; }, "Save slide", { noDraft: true });
     const paint = (m) => {
       m.querySelector(".modal-body").innerHTML = body(); if (typeof translateNow === "function") translateNow(m);
       ensureSlideCss(); const sc = m.querySelector(".pr-scale"), s = list[sel]; if (sc && s) { sc.innerHTML = slideHtml(s, deckData(w, lang), list.filter((x) => x.on !== false).indexOf(s) + 1 || "–"); sc.classList.add("notr"); resolveRefsIn(sc).catch(() => {}); const fit = () => { sc.style.transform = "scale(" + (sc.parentElement.clientWidth / 1280) + ")"; }; fit(); requestAnimationFrame(fit); }
@@ -2342,6 +2342,21 @@
   // After saving, the window underneath opens again with the new information.
   const MSTACK = []; let REOPENING = false, POP_SKIP = 0;
   function modalActs(node) { const keep = new Map(); node.querySelectorAll("[data-act]").forEach((el) => { const f = ACTS.get(el.dataset.act); if (f) keep.set(el.dataset.act, f); }); return keep; }
+  // ---- v74 (asked by Jack): drafts. What someone types in a window is kept on this device until it is saved or sent,
+  // so a tap outside, the phone Back button or Cancel never loses it. Per mode (demo / real) and per person.
+  const DRAFT = {
+    key: (u, name) => "gid-fd-" + Store.mode + "-" + (u ? u.id : "x") + "-" + name,
+    get(u, name) { try { const d = JSON.parse(localStorage.getItem(DRAFT.key(u, name)) || "null"); return d && d.v ? d : null; } catch (e) { return null; } },
+    drop(u, name) { try { localStorage.removeItem(DRAFT.key(u, name)); } catch (e) { /* ignore */ } },
+    put(u, name, v) { // pictures are big: kept while they fit (about 1.2 MB), otherwise the words are kept without them
+      const k = DRAFT.key(u, name), strip = (x) => JSON.parse(JSON.stringify(x, (kk, val) => (typeof val === "string" && /^data:/.test(val) ? undefined : val)));
+      const d = { at: nowIso(), v }; let txt = JSON.stringify(d);
+      if (txt.length > 1300000) txt = JSON.stringify({ at: d.at, v: strip(v), nophotos: true });
+      try { localStorage.setItem(k, txt); return true; } catch (e) { try { localStorage.setItem(k, JSON.stringify({ at: d.at, v: strip(v), nophotos: true })); return true; } catch (e2) { if (!DRAFT.warned) { DRAFT.warned = true; toast("The phone's storage is full: this draft could not be kept. Save the report when you can.", true); } return false; } }
+    },
+    note: (d, freshLabel) => `<div class="svr-dnote draft-note">${esc("Your draft is back")} <small>(saved ${esc(draftWhen(d.at))}${d.nophotos ? " · photos were too big to keep, please add them again" : ""})</small> <button type="button" class="linkb draft-fresh">${esc(freshLabel || "Start new")}</button></div>`
+  };
+  const draftWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : (dateInPP(d) === today() ? "" : fmtDate(dateInPP(d)) + " ") + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" }); };
   function openModal(title, bodyHtml, onReady) {
     const cur = $("#modal");
     if (cur) {
@@ -2355,15 +2370,19 @@
     m._reopen = REOPENING ? REOPENING : OPENER;
     const back = MSTACK.length ? `<button class="mback" data-act="${act(modalBack)}" aria-label="Back">${svgI("back")}<span>Back</span></button>` : "";
     m.innerHTML = `<div class="modal${MSTACK.length ? " nested" : ""}" role="dialog" aria-modal="true"><div class="modal-head">${back}<h3>${esc(title)}</h3><button class="x" data-act="${act(closeAllModals)}" aria-label="Close window">×</button></div><div class="modal-body">${bodyHtml}</div></div>`;
-    m.addEventListener("click", (e) => { if (e.target === m) closeAllModals(); });
+    // v74: a tap outside a window where something was typed does not close it (only Cancel, × or Back do)
+    m.addEventListener("input", (e) => { if (e.isTrusted !== false && e.target.matches && e.target.matches("input, textarea, select") && (e.target.closest("form") || m.dataset.keep)) m._dirty = true; });
+    m.addEventListener("click", (e) => { if (e.target !== m) return; if (m._dirty) { keepOpenNudge(m); return; } closeAllModals(); });
     document.body.appendChild(m);
     if (!(history.state && history.state.gidModal)) { try { history.pushState({ gidModal: true }, "", location.href); } catch (e) { /* ignore */ } }
     if (onReady) onReady(m);
     if (typeof translateNow === "function") translateNow(m);
   }
   // Back (Cancel, Back button, phone back): show the window underneath exactly as it was
+  function keepOpenNudge(m) { const w = m.querySelector(".modal"); if (w) { w.classList.remove("nudge"); void w.offsetWidth; w.classList.add("nudge"); } toast("Not closed, so you keep what you typed. Use Cancel or × to close."); }
+  const beforeClose = (m) => { if (m && m._beforeClose) { const f = m._beforeClose; m._beforeClose = null; try { f(); } catch (e) { console.error(e); } setTimeout(() => { if (!$("#modal") && state.route === "svr") render(); }, 60); } };
   function modalBack() {
-    const m = $("#modal"); if (m) m.remove();
+    const m = $("#modal"); beforeClose(m); if (m) m.remove();
     const prev = MSTACK.pop();
     if (!prev) { syncHistory(); return; }
     prev.acts.forEach((f, k) => ACTS.set(k, f));
@@ -2372,7 +2391,7 @@
   }
   // After a save: open the window underneath again, so it shows the new information
   function closeModal() {
-    const m = $("#modal"); if (m) m.remove();
+    const m = $("#modal"); beforeClose(m); if (m) m.remove();
     const prev = MSTACK.pop();
     if (!prev) { syncHistory(); return; }
     if (prev.reopen) {
@@ -2382,8 +2401,8 @@
     }
     if (!$("#modal")) { prev.acts.forEach((f, k) => ACTS.set(k, f)); document.body.appendChild(prev.node); }
   }
-  function dropModal() { const m = $("#modal"); if (m) m.remove(); }
-  function closeAllModals() { closeLightbox(); MSTACK.length = 0; const m = $("#modal"); if (m) m.remove(); syncHistory(); }
+  function dropModal() { const m = $("#modal"); beforeClose(m); if (m) m.remove(); }
+  function closeAllModals() { closeLightbox(); MSTACK.forEach((x) => beforeClose(x.node)); MSTACK.length = 0; const m = $("#modal"); beforeClose(m); if (m) m.remove(); syncHistory(); }
   // The photo viewer sits above every window. Returns true when it was open.
   function closeLightbox() { const lb = document.getElementById("lightbox"); if (!lb) return false; lb.remove(); return true; }
   // Layers on top of the page: a window, the photo viewer, the alerts panel, the phone menu
@@ -2439,6 +2458,7 @@
     if (!closed && document.body.classList.contains("nav-open")) { document.body.classList.remove("nav-open"); closed = true; }
     if (closed) { if (layerOpen()) pushLayer(); return; }
     if ($("#modal")) {
+      const top = $("#modal"); if (top._dirty) { pushLayer(); keepOpenNudge(top); return; }
       modalBack();
       if (layerOpen()) pushLayer();
     }
@@ -2462,7 +2482,13 @@
 
   function formModal(title, fields, onSubmit, submitLabel, opts) {
     opts = opts || {};
-    const body = `<form id="mform">${fields.map(fieldHtml).join("")}${opts.extraHtml || ""}<div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">${esc(submitLabel || "Save")}</button></div></form>`;
+    // v74: drafts for every form window (photos and files are not kept)
+    // no drafts for edit windows without a record id (one record's draft must never fill another), nor for accounts, permissions, sign-out or remove/confirm windows
+    if (!opts.draftId && (/^Edit\b/i.test(title) || /account|password|permission|device|sign out|signout|remove|delete|close-out|archive|reset|passkey|login/i.test(title))) opts = Object.assign({}, opts, { noDraft: true });
+    const du = me(), dname = "form:" + title + (opts.draftId ? "#" + opts.draftId : ""), keepT = (f) => !["photo", "photos", "evidence", "pdf", "hidden", "file", "password"].includes(f.type) && f.name && !/pass|secret|token|otp|code$|^ok$|^confirm/i.test(f.name) && !opts.noDraft;
+    const fd = du && !opts.noDraft ? DRAFT.get(du, dname) : null, orig = {};
+    if (fd) fields.forEach((f) => { if (keepT(f) && fd.v[f.name] !== undefined) { orig[f.name] = f.value; f.value = fd.v[f.name]; } });
+    const body = `<form id="mform">${fd ? DRAFT.note(fd) : ""}${fields.map(fieldHtml).join("")}${opts.extraHtml || ""}<div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">${esc(submitLabel || "Save")}</button></div></form>`;
     openModal(title, body, (m) => {
       if (opts.onReady) opts.onReady(m);
       m.querySelectorAll("[data-evidence]").forEach((wrap) => {
@@ -2485,7 +2511,7 @@
       }));
       m.querySelectorAll("[data-photos]").forEach((inp) => {
         const hid = m.querySelector(`input[name="${inp.dataset.photos}"]`), prev = $("#prev-" + inp.dataset.photos, m), list = [];
-        const paint = () => { hid.value = JSON.stringify(list); prev.innerHTML = list.map((p, i) => `<span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-rm="${i}" aria-label="Remove photo">×</button></span>`).join(""); };
+        const paint = () => { hid.value = JSON.stringify(list); prev.innerHTML = list.map((p, i) => `<span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-rm="${i}" aria-label="Remove photo">×</button></span>`).join(""); };
         prev.addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (b) { e.preventDefault(); list.splice(Number(b.dataset.rm), 1); paint(); } });
         inp.addEventListener("change", async () => { for (const f of inp.files) { try { list.push(await compressImage(f)); } catch (e) { toast("Could not read a photo", true); } } inp.value = ""; paint(); });
       });
@@ -2494,6 +2520,16 @@
         try { m.querySelector(`input[name="${inp.dataset.pdf}"]`).value = bigUploadOn() ? pickBig(f) : await readPdf(f); m.querySelector(`input[name="${inp.dataset.pdf}_name"]`).value = f.name; } catch (e) { inp.value = ""; toast(e.message, true); }
       }));
       const form = $("#mform", m);
+      if (du && !opts.noDraft) {
+        let t = 0, typed = !!fd;
+        const snap = () => { if (!typed || !form.isConnected) return; const all = Object.fromEntries(new FormData(form).entries()), v = {}; fields.forEach((f) => { if (keepT(f) && all[f.name] !== undefined) v[f.name] = all[f.name]; }); if (Object.keys(v).length) DRAFT.put(du, dname, v); };
+        ["input", "change"].forEach((ev) => form.addEventListener(ev, (e) => { if (!e.isTrusted) return; typed = true; clearTimeout(t); t = setTimeout(snap, 400); }));
+        m._beforeClose = () => { snap(); if (typed && DRAFT.get(du, dname)) toast("Kept as a draft. Open this window again to continue."); };
+        m._dropDraft = () => { typed = false; clearTimeout(t); DRAFT.drop(du, dname); m._beforeClose = null; };
+        const fr = m.querySelector(".draft-fresh"); if (fr) fr.onclick = () => { m._dropDraft(); m._dirty = false;
+          fields.forEach((f) => { if (!(f.name in orig)) return; const el = form.elements[f.name]; if (el) { el.value = orig[f.name] == null ? "" : orig[f.name]; el.dispatchEvent(new Event("change", { bubbles: true })); } });
+          const n = m.querySelector(".draft-note"); if (n) n.remove(); };
+      }
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         const vals = Object.fromEntries(new FormData(form).entries());
@@ -2504,7 +2540,7 @@
           if (f.type === "pdf") { delete vals[f.name + "_name"]; vals.file_name = form.querySelector(`input[name="${f.name}_name"]`).value; if (f.required && !vals[f.name]) { toast("Choose the PDF file.", true); return; } }
         }
         const b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Saving…";
-        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { closeModal(); render(); } } catch (err) { toast(err.message || String(err), true); }
+        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { if (m._dropDraft) m._dropDraft(); closeModal(); render(); } } catch (err) { toast(err.message || String(err), true); }
         b.disabled = false; b.textContent = submitLabel || "Save";
       });
     });
@@ -3567,6 +3603,11 @@
   // v33: editRec = a report already sent (or waiting to send) by this person: everything can be changed except the
   // location, project, date, session and the time it was sent (the database keeps those too).
   function newSiteDaily(u, preset, editRec) {
+    // v74: the half-filled report comes back after a tap outside, Back or Cancel (kept on this phone until it is sent)
+    const sdd = !editRec && !preset ? DRAFT.get(u, "site-report") : null;
+    if (sdd) { const d = Object.assign({}, sdd.v); ["photos", "captions", "times", "trades"].forEach((k) => { if (!Array.isArray(d[k])) delete d[k]; }); delete d.report_date; delete d.tg; preset = d; }
+    let sdTyped = !!sdd, sdTimer = 0, sdNote = !!sdd;
+    const sdDrop = () => { sdTyped = false; clearTimeout(sdTimer); DRAFT.drop(u, "site-report"); const mm = $("#modal"); if (mm) mm._beforeClose = null; };
     // v57 (asked by Jack): like the design report, a site report can be for any company project, not only the ones you are assigned to
     const own = editRec ? (editRec.project_id ? [[editRec.project_id, projLabel(editRec.project_id)]] : []) : projectOptions(u);
     const others = editRec ? [] : allActiveProjects().filter(([id]) => !own.some(([o]) => o === id));
@@ -3603,7 +3644,7 @@
     const body = () => {
       const s = sess(), tradeTotal = sum(f.trades, (t) => Number(t.workers) || 0);
       const workLabel = s === "Morning" ? "Workers arrived" : s === "Overtime" ? "Workers on overtime" : "Workers on site";
-      return `<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : otOpen() ? "after overtime" : "from " + OT_FROM}</small></button>`).join("")}</div>
+      return `${sdNote && sdd ? DRAFT.note(sdd) : ""}<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : otOpen() ? "after overtime" : "from " + OT_FROM}</small></button>`).join("")}</div>
         <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${(() => { const o = (list) => list.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("");
           return (others.length && own.length ? `<optgroup label="My projects">${o(own)}</optgroup><optgroup label="Other company projects">${o(others)}</optgroup>` : o(projects))
             + (editRec ? (editRec.project_id ? "" : `<option value="${OTHER_PROJECT}" selected>${esc(editRec.project_name || "Other project")}</option>`) : `<option value="${OTHER_PROJECT}" ${f.project_id === OTHER_PROJECT ? "selected" : ""}>Other project (type the name)</option>`); })()}</select>
@@ -3622,7 +3663,7 @@
           <label class="field"><span>${s === "Overtime" ? "Reason for overtime *" : "Site issues and delays"}</span><textarea rows="2" data-f="${s === "Overtime" ? "plan" : "issues"}">${val(s === "Overtime" ? "plan" : "issues")}</textarea></label>
           ${s === "End of day" ? `<label class="field"><span>Plan for tomorrow</span><textarea rows="2" data-f="plan">${val("plan")}</textarea></label>` : ""}`}
         <div class="field"><span>Photos ${s === "Morning" ? "(optional)" : "*"}</span><input type="file" accept="image/*" multiple id="sd-ph">
-          <div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>
+          <div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>
           <small>Add as many photos as you need, then write a short caption under each one. Captions go into the PDF report.</small></div>
         ${offlineNow() ? '<div class="offline"><span class="sigdot"></span><span><b>No internet on site</b>You can still fill in and save this report. It will send by itself when the signal comes back. The time and place are recorded now.</span></div>' : ""}
         <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="sd-tg" ${f.tg ? "checked" : ""}> ${editRec ? "Send the updated report to my Telegram" : "Send a copy to my Telegram (to forward to the client group)"}</label>` : ""}${editRec ? "" : '<button type="button" class="btn" id="sd-copy">Copy last report</button>'}<button type="button" class="btn primary" id="sd-go">${editRec ? "Save changes" : offlineNow() ? "Save · send when online" : "Send " + s.toLowerCase() + " report"}</button></div>`;
@@ -3689,7 +3730,7 @@
             loc_note: lc.loc_status === "On site" ? "" : String(f.loc_note || "").trim(), late: li.late, late_minutes: li.late_minutes };
           const summ = plabel + " " + s.toLowerCase() + " report " + f.report_date + (li.late ? " · LATE, sent " + timeOf(sentAt) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : "");
           const goOffline = (done) => { const r = queueOffline("daily_reports", base, (done || f.photos).slice(), summ); const ob = outbox(); ob[ob.length - 1].label = s + " report " + plabel; ob[ob.length - 1].tg = !!(f.tg && canTg(u)); setOutbox(ob);
-            try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
+            sdDrop();
             render(); closeAllModals(); toast("No internet. The report is saved on this phone and will send by itself.", false); };
           if (offlineNow()) { goOffline(); return; }
           let photos;
@@ -3706,7 +3747,7 @@
             late: Store.mode === "supabase" ? null : li.late, late_minutes: Store.mode === "supabase" ? -1 : li.late_minutes },
             (r) => plabel + " " + s.toLowerCase() + " report " + r.report_date + (r.late ? " · LATE, sent " + timeOf(r.submitted_at) : "") + (lc.loc_status === "Away from site" ? " · away from site " + fmtDist(lc.distance_m) : lc.loc_status === "No location" ? " · no location" : ""));
           } catch (netE) { if (isNetErr(netE)) { goOffline(photos); return; } throw netE; }
-          try { localStorage.removeItem("gid-draft-" + u.id); } catch (x) { /* ignore */ }
+          sdDrop();
           if (f.tg && canTg(u)) reportToTelegram(rec.id); // v34: a copy to his own Telegram, in the background
           render(); dropModal(); // the sent form is finished: Report sent takes its place
           openModal("Report sent", `<div class="sent"><div class="tick">✓</div><p><b>${esc(repLabel(rec))} · ${esc(s)} report</b><br>${photos.length} photo${photos.length === 1 ? "" : "s"} · sent ${esc(timeOf(rec.submitted_at || sentAt))}</p>
@@ -3748,7 +3789,21 @@
       };
     };
     openModal(editRec ? "Edit site report" : "Site daily report", "", paint);
-    if (!editRec) findPos();
+    if (!editRec) {
+      const mm = $("#modal"); mm.dataset.keep = "1";
+      const snap = () => { if (!sdTyped || !mm.isConnected) return; const b = mm.querySelector(".modal-body"); if (!b) return;
+        b.querySelectorAll("[data-f]").forEach((el) => { if (!el.readOnly && !el.disabled) f[el.dataset.f] = el.value; });
+        b.querySelectorAll("[data-cap]").forEach((el) => { f.captions[el.dataset.cap] = el.value; });
+        b.querySelectorAll("[data-t]").forEach((el) => { if (f.trades[el.dataset.t]) f.trades[el.dataset.t][el.dataset.tk] = el.value; });
+        const v = Object.assign({}, f); delete v.tg; DRAFT.put(u, "site-report", v); };
+      const later = (e) => { if (e && e.isTrusted === false) return; sdTyped = true; clearTimeout(sdTimer); sdTimer = setTimeout(snap, 400); };
+      ["input", "change"].forEach((ev) => mm.addEventListener(ev, later));
+      mm.addEventListener("click", (e) => { if (e.isTrusted && e.target.closest("[data-sess], [data-trm], [data-prm], #sd-addt, #sd-copy")) later(e); });
+      const tick = setInterval(() => { if (!mm.isConnected) { clearInterval(tick); return; } snap(); }, 3000);
+      mm._beforeClose = () => { snap(); if (sdTyped && DRAFT.get(u, "site-report")) toast("Kept as a draft. Open Site report again to continue."); };
+      mm.addEventListener("click", (e) => { if (e.target.closest(".draft-fresh")) { sdDrop(); mm._dirty = false; modalBack(); newSiteDaily(u); } });
+      findPos();
+    }
   }
 
   // v53 (asked by Jack): designer daily report in the design team's Telegram form: one block per project
@@ -3821,8 +3876,9 @@
       <datalist id="dd-disc">${DD_DISC.map((x) => `<option value="${x}">`).join("")}</datalist><datalist id="dd-stage">${DD_STAGE.map((x) => `<option value="${x}">`).join("")}</datalist>
       <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button>${canTg(u) ? `<label class="chk sd-tg"><input type="checkbox" id="dd-tg" ${tgPref(u) ? "checked" : ""}> Send to my Telegram after Submit</label>` : ""}<button class="btn primary" id="dd-go">Submit</button></div>`;
-    openModal("My daily work · " + fmtDate(today()), body, (m) => {
-      const shots = [];
+    const ddName = "design-report-" + today(), ddd = DRAFT.get(u, ddName);
+    openModal("My daily work · " + fmtDate(today()), (ddd ? DRAFT.note(ddd) : "") + body, (m) => {
+      const shots = []; m.dataset.keep = "1";
       const tr = (el) => { if (typeof translateNow === "function") translateNow(el); };
       const mw = m.querySelector(".modal") || m.closest(".modal"); if (mw) mw.classList.add("modal-wide"); // v54: wide window on a computer
       m.addEventListener("change", (ev) => {
@@ -3851,7 +3907,36 @@
       m.addEventListener("input", (ev) => { const c = ev.target.closest(".ddp-stc"); if (c) c.closest(".ddp-st").querySelector(".ddp-stv").value = c.value.trim(); });
       $("#dd-addp", m).onclick = (ev) => { ev.preventDefault(); const bx = $("#dd-blocks", m); bx.insertAdjacentHTML("beforeend", blockHtml({ pid: "", pname: "", rows: [] })); tr(bx.lastElementChild); bx.lastElementChild.querySelector(".ddp-name").focus(); };
       if ($("#dd-tg", m)) $("#dd-tg", m).onchange = (ev) => { try { localStorage.setItem(tgPrefKey(u), ev.target.checked ? "1" : "0"); } catch (x) { /* ignore */ } };
-      $("#dd-ph", m).addEventListener("change", async (e) => { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } $("#dd-prev", m).innerHTML = shots.map((s) => `<span class="ph"><img src="${s}" alt=""></span>`).join(""); });
+      $("#dd-ph", m).addEventListener("change", async (e) => { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } $("#dd-prev", m).innerHTML = shots.map((s) => `<span class="ph"><img src="${esc(s)}" alt=""></span>`).join(""); });
+      // v74: draft of the whole form (projects, items, %, hours, plan, photos), kept on this phone for today
+      const ddSnap = () => ({ blocks: [...m.querySelectorAll(".ddp")].map((b) => ({ sv: b.querySelector(".ddp-name").value, pn: b.querySelector(".ddp-pn").value, stv: b.querySelector(".ddp-stv").value, stc: b.querySelector(".ddp-stc").value,
+          next: b.querySelector(".ddp-next").value, issue: b.querySelector(".ddp-issue").value,
+          rows: [...b.querySelectorAll(".ddp-items .ddi")].map((r) => ({ rt: r.dataset.rt, ri: r.dataset.ri || "", cur: r.dataset.cur, t: r.querySelector(".ddi-t").value, d: r.querySelector(".ddi-d").value, dc: r.querySelector(".ddi-dc").value,
+            a: r.querySelector(".ddi-a").value, r: r.querySelector(".ddi-r").value, pv: r.querySelector(".ddi-pv").value, hv: r.querySelector(".ddi-hv").value })) })),
+        plan: $("#dd-plan", m).value, other: $("#dd-other", m).value, oh: $("#dd-oh", m).value, shots: shots.slice() });
+      if (ddd && Array.isArray(ddd.v.blocks)) {
+        const v = ddd.v, bx = $("#dd-blocks", m);
+        bx.innerHTML = (v.blocks.length ? v.blocks : [{ rows: [] }]).map((b) => blockHtml({ pid: b.sv && b.sv !== OTHER_PROJECT ? b.sv : "", pname: b.sv === OTHER_PROJECT ? b.pn : "",
+          rows: (b.rows || []).map((x) => ({ ref_type: x.rt || "own", ref_id: x.ri || "", cur: x.cur === "" || x.cur == null ? "" : Number(x.cur), label: x.t || "", disc: x.d === "__own" ? x.dc : x.d || "", area: x.a || "", rev: x.r || "" })) })).join("");
+        [...bx.querySelectorAll(".ddp")].forEach((el, i) => { const b = v.blocks[i]; if (!b) return;
+          const sel = el.querySelector(".ddp-name"); if (b.sv && [...sel.options].some((o) => o.value === b.sv)) sel.value = b.sv; const pn = el.querySelector(".ddp-pn"); pn.value = b.pn || ""; pn.hidden = sel.value !== OTHER_PROJECT;
+          const st = el.querySelector(".ddp-st"); st.querySelector(".ddp-stv").value = b.stv || ""; st.querySelectorAll("[data-stage]").forEach((c) => c.classList.toggle("on", !!b.stv && (c.dataset.stage === b.stv || (c.dataset.stage === "__own" && !DD_STAGE.includes(b.stv)))));
+          const stc = st.querySelector(".ddp-stc"); stc.value = b.stc || (b.stv && !DD_STAGE.includes(b.stv) ? b.stv : ""); stc.hidden = !(b.stv && !DD_STAGE.includes(b.stv));
+          el.querySelector(".ddp-next").value = b.next || ""; el.querySelector(".ddp-issue").value = b.issue || "";
+          [...el.querySelectorAll(".ddp-items .ddi")].forEach((r, j) => { const x = (b.rows || [])[j]; if (!x) return; if (x.pv !== "" && x.pv != null) { r.querySelector(".ddi-pv").value = x.pv; r.querySelector(".ddi-pr").value = x.pv; } r.querySelector(".ddi-hv").value = x.hv || ""; if (x.rt === "own") r.dataset.cur = ""; }); });
+        $("#dd-plan", m).value = v.plan || ""; $("#dd-other", m).value = v.other || ""; $("#dd-oh", m).value = v.oh || "";
+        (Array.isArray(v.shots) ? v.shots : []).forEach((x) => { if (typeof x === "string") shots.push(x); });
+        $("#dd-prev", m).innerHTML = shots.map((x) => `<span class="ph"><img src="${esc(x)}" alt=""></span>`).join(""); tr(bx);
+      }
+      let ddTyped = !!ddd, ddTimer = 0;
+      const ddSave = () => { if (ddTyped && m.isConnected) DRAFT.put(u, ddName, ddSnap()); };
+      const ddLater = (e) => { if (e && e.isTrusted === false) return; ddTyped = true; clearTimeout(ddTimer); ddTimer = setTimeout(ddSave, 400); };
+      ["input", "change"].forEach((ev) => m.addEventListener(ev, ddLater));
+      m.addEventListener("click", (e) => { if (e.isTrusted && e.target.closest("[data-stage], .ddp-add, .ddi-x, .ddp-x, #dd-addp")) ddLater(e); });
+      const ddTick = setInterval(() => { if (!m.isConnected) { clearInterval(ddTick); return; } ddSave(); }, 3000);
+      const ddDrop = () => { ddTyped = false; clearTimeout(ddTimer); DRAFT.drop(u, ddName); m._beforeClose = null; };
+      m._beforeClose = () => { ddSave(); if (ddTyped && DRAFT.get(u, ddName)) toast("Kept as a draft. Open My daily work again to continue."); };
+      const ddFresh = m.querySelector(".draft-fresh"); if (ddFresh) ddFresh.onclick = () => { ddDrop(); m._dirty = false; modalBack(); newDesignDaily(u); };
       $("#dd-go", m).onclick = async (e) => {
         const entries = [], meta = []; let bad = "";
         for (const blk of m.querySelectorAll(".ddp")) {
@@ -3896,7 +3981,7 @@
           const photos = await storeFiles(shots, "design");
           const tgOn = !!($("#dd-tg", m) && $("#dd-tg", m).checked);
           const rec = await save("daily_reports", { kind: "Design", project_id: "", report_date: today(), author_id: u.id, weather: "", manpower: 0, work_done: "", plan: $("#dd-plan", m).value.trim(), issues: "", photo: "", photos, entries, design_meta: meta, status: "Submitted", reviewed_by: "" }, "Design daily report " + u.name);
-          closeModal(); render(); toast("Daily report sent" + (sum(entries, (x) => x.hours) ? ": " + sum(entries, (x) => x.hours) + " hours" : ""));
+          ddDrop(); closeModal(); render(); toast("Daily report sent" + (sum(entries, (x) => x.hours) ? ": " + sum(entries, (x) => x.hours) + " hours" : ""));
           if (tgOn && canTg(u)) reportToTelegram(rec.id);
         } catch (err) { toast(err.message, true); e.target.disabled = false; }
       };
@@ -5196,6 +5281,28 @@
     return "SVR-" + y + "-" + String(n + 1).padStart(4, "0");
   }
   const svrValue = (v) => v.quote_value || v.est_value || 0;
+  // ---- v74 (asked by Jack): a half-filled site visit report is kept as a draft on this device, so a tap outside the window or Cancel never loses it ----
+  const SVRD = "gid-svrd-";
+  const svrDraftPre = (u) => SVRD + Store.mode + "-" + u.id + "-"; // demo and real accounts never share drafts
+  const svrDraftKey = (u, vid) => svrDraftPre(u) + (vid || "new");
+  const svrDraftOk = (u, v) => v ? svrCanEdit(u, v) && v.status !== "Won" : can(u, "svr", "edit") && svrAccess(u);
+  const svrDraftGet = (u, vid) => { try { const d = JSON.parse(localStorage.getItem(svrDraftKey(u, vid)) || "null"); return d && d.f ? d : null; } catch (e) { return null; } };
+  const svrDraftDrop = (u, vid) => { try { localStorage.removeItem(svrDraftKey(u, vid)); } catch (e) { /* ignore */ } };
+  const svrDrafts = (u) => { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf(svrDraftPre(u)) === 0) { const d = JSON.parse(localStorage.getItem(k) || "null"); if (d && d.f) out.push(Object.assign({ vid: k.slice(svrDraftPre(u).length) }, d)); } } } catch (e) { /* ignore */ }
+    return out.filter((d) => (d.vid === "new" || byId("site_visits", d.vid)) && svrDraftOk(u, d.vid === "new" ? null : byId("site_visits", d.vid))).sort((a, b) => String(b.at).localeCompare(String(a.at))); };
+  let SVRD_WARNED = false;
+  function svrDraftPut(u, vid, f, loc) { // photos are big: up to about 1.2 MB of photos are kept; if the phone is full, the draft is kept without them
+    const d = { at: nowIso(), f, loc: loc || "" }, k = svrDraftKey(u, vid), big = JSON.stringify(f.photos || []).length > 1200000;
+    const lite = () => Object.assign({}, d, { f: Object.assign({}, f, { photos: f.photos.filter((p) => !/^data:/.test(p)), captions: f.captions.filter((c, i) => !/^data:/.test(f.photos[i] || "")) }), nophotos: true });
+    try { localStorage.setItem(k, JSON.stringify(big ? lite() : d)); return true; }
+    catch (e) { try { localStorage.setItem(k, JSON.stringify(lite())); return true; } catch (e2) { if (!SVRD_WARNED) { SVRD_WARNED = true; toast("The phone's storage is full: this draft could not be kept. Save the report when you can.", true); } return false; } }
+  }
+  function svrDraftCard(u) {
+    const list = svrDrafts(u); if (!list.length) return "";
+    return `<div class="card svr-drafts"><h3>${list.length === 1 ? "Draft" : "Drafts"} <small class="muted">kept on this device</small></h3>${list.map((d) => { const v = d.vid === "new" ? null : byId("site_visits", d.vid);
+      return `<div class="svr-draft"><div><b>${esc(v ? v.svr_no + " · unsaved changes" : "New site visit")}</b><br><small>${esc([d.f.client || "No client name yet", d.f.address, "saved " + draftWhen(d.at)].filter(Boolean).join(" · "))}</small></div>
+        <span>${btn("Continue", () => newSvr(u, v || undefined), "primary small")}${btn("Delete draft", () => { svrDraftDrop(u, d.vid); render(); toast("Draft deleted"); }, "small")}</span></div>`; }).join("")}</div>`;
+  }
   function newSvr(u, v) {
     const isNew = !v; v = v || {};
     const f = {
@@ -5206,6 +5313,9 @@
       risks: v.risks || "", opportunities: v.opportunities || "", photos: (v.photos || []).slice(), captions: (v.captions || []).slice(), decision: v.decision || "Go", est_value: v.est_value || "", proposed_team: v.proposed_team || "",
       actions: (v.actions && v.actions.length ? v.actions : [{ action: "Quotation to client", who: "", by: "" }]).map((x) => Object.assign({}, x)), quote_due: v.quote_due || ""
     };
+    const draft = svrDraftOk(u, isNew ? null : v) ? svrDraftGet(u, v.id) : null;
+    if (draft) Object.keys(f).forEach((k) => { const x = draft.f[k]; if (x === undefined || x === null) return; if (Array.isArray(f[k]) ? Array.isArray(x) : typeof x !== "object") f[k] = x; });
+    if (draft) f.captions = f.photos.map((p, i) => String(f.captions[i] || ""));
     const inp = (k, label, opt) => { opt = opt || {}; return `<label class="field${opt.cls ? " " + opt.cls : ""}"><span>${label}${opt.req ? " *" : ""}</span><input data-k="${k}" ${opt.type ? `type="${opt.type}"` : ""} ${opt.ph ? `placeholder="${esc(opt.ph)}"` : ""} ${opt.mode ? `inputmode="${opt.mode}"` : ""} value="${esc(f[k])}"></label>`; };
     const area = (k, label, ph) => `<label class="field"><span>${label}</span><textarea data-k="${k}" rows="3" ${ph ? `placeholder="${esc(ph)}"` : ""}>${esc(f[k])}</textarea></label>`;
     const sel = (k, label, opts) => `<label class="field"><span>${label}</span><select data-k="${k}">${opts.map((o) => { const [val, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${f[k] === val ? "selected" : ""}>${esc(t)}</option>`; }).join("")}</select></label>`;
@@ -5213,10 +5323,11 @@
     const condRows = () => f.scopes.length ? `<table class="scopet edit svrcond"><thead><tr><th>Scope</th><th>Condition</th><th>Notes</th></tr></thead><tbody>${f.scopes.map((k) => { const c = f.conditions.find((x) => x.scope === k) || { scope: k, cond: "", note: "" };
         return `<tr data-scope="${esc(k)}"><td><b>${esc(k)}</b></td><td><select class="c-cond"><option value="">–</option>${SVR_COND.map((o) => `<option ${c.cond === o ? "selected" : ""}>${o}</option>`).join("")}</select></td><td><input class="c-note" value="${esc(c.note || "")}" placeholder="What did you see?"></td></tr>`; }).join("")}</tbody></table>` : '<p class="muted small">Choose the scope above first.</p>';
     const actRows = () => f.actions.map((a, i) => `<div class="svract" data-i="${i}"><input class="a-act" placeholder="Action" value="${esc(a.action || "")}"><select class="a-who"><option value="">Who</option>${people.map((s) => `<option value="${s.id}" ${a.who === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select><input class="a-by" type="date" value="${esc(a.by || "")}"><button type="button" class="rm" data-arm="${i}" aria-label="Remove action">×</button></div>`).join("");
-    const photosHtml = () => `<div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>`;
+    const photosHtml = () => `<div class="capgrid">${f.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}" aria-label="Remove photo">×</button></span><input data-cap="${i}" placeholder="Caption for photo ${i + 1}" value="${esc(f.captions[i] || "")}"></div>`).join("")}</div>`;
     const sec = (n, t) => `<h4 class="svrh"><i>${n}</i>${t}</h4>`;
     const html = `<form id="svform" novalidate>
       <p class="muted small">${isNew ? "Report number is given when you save: " + esc(nextSvrNo()) : esc(v.svr_no)} · Option B: Site Visit &amp; Survey Report</p>
+      ${draft ? `<div class="svr-dnote">${esc(isNew ? "Your draft is back" : "Your unsaved changes are back")} <small>(saved ${esc(draftWhen(draft.at))}${draft.nophotos ? " · photos were too big to keep, please add them again" : ""})</small> <button type="button" class="linkb" id="sv-fresh">${isNew ? "Start new" : "Discard changes"}</button></div>` : `<p class="muted small svr-dhint">${esc("What you type is kept as a draft on this device until you save.")}</p>`}
       ${sec(1, "Visit details")}<div class="grid2f">${inp("client", "Client / prospect", { req: 1, ph: "Company or owner name" })}${inp("contact_name", "Contact person")}${inp("contact_phone", "Contact phone", { req: 1, mode: "tel", ph: "012 345 678" })}${inp("contact_telegram", "Telegram", { ph: "@username" })}</div>
       ${inp("address", "Site address", { req: 1, ph: "Street, Sangkat, Khan, city" })}<div class="grid2f">${inp("city", "City / province")}${sel("work_type", "Type of work", SVR_WORK)}</div>
       ${locationField({ lat: v.lat, lng: v.lng })}
@@ -5246,11 +5357,25 @@
         m.querySelectorAll("[data-cap]").forEach((x) => x.oninput = () => { f.captions[Number(x.dataset.cap)] = x.value; }); translateNow(m.querySelector("#sv-photos")); };
       const addPh = async (e) => { for (const file of e.target.files) { try { f.photos.push(await compressImage(file)); f.captions.push(""); } catch (x) { toast("Could not read a photo", true); } } e.target.value = ""; paintPh(); };
       m.querySelector("#sv-cam").onchange = addPh; m.querySelector("#sv-ph").onchange = addPh; paintPh(); paintActs();
+      if (draft && draft.loc) form.querySelector("#site_loc").value = draft.loc;
+      // draft: saved a moment after every change while the window is open
+      let touched = !!draft, last = "", timer = 0;
+      const snap = () => { if (!touched || !form.isConnected) return; readCond(); readActs();
+        f.scopes = pickedScopes(form); f.visited_by = [...form.querySelectorAll('input[name="vby"]:checked')].map((x) => x.value); f.constraints = [...form.querySelectorAll('input[name="cons"]:checked')].map((x) => x.value);
+        const loc = form.querySelector("#site_loc").value, key = JSON.stringify([f, loc]); if (key === last) return; last = key; svrDraftPut(u, v.id, f, loc); };
+      const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(snap, 400); };
+      ["input", "change"].forEach((ev) => form.addEventListener(ev, later));
+      m.querySelector("#sv-cam").addEventListener("change", () => setTimeout(later, 1500)); m.querySelector("#sv-ph").addEventListener("change", () => setTimeout(later, 1500));
+      form.addEventListener("click", (e) => { if (e.target.closest("button, .pick, .rm")) later(); });
+      const tick = setInterval(() => { if (!form.isConnected) { clearInterval(tick); return; } snap(); }, 3000);
+      m._beforeClose = () => { snap(); if (touched && svrDraftGet(u, v.id)) toast("Kept as a draft. Open Site visits to continue."); };
+      const fresh = m.querySelector("#sv-fresh"); if (fresh) fresh.onclick = () => { svrDraftDrop(u, v.id); touched = false; modalBack(); newSvr(u, isNew ? undefined : v); };
       form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) f[k] = e.target.value; });
       form.addEventListener("change", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) f[k] = e.target.value; if (e.target.name === "scope" || e.target.classList.contains("sc-full")) paintCond(); });
       m.querySelector("#sv-addact").onclick = () => { readActs(); f.actions.push({ action: "", who: "", by: "" }); paintActs(); };
       form.addEventListener("submit", async (e) => {
         e.preventDefault(); readCond(); readActs();
+        if (!svrDraftOk(me(), isNew ? null : byId("site_visits", v.id) || v)) { toast(RULE_MSG.notYours, true); return; }
         f.scopes = pickedScopes(form); f.visited_by = [...form.querySelectorAll('input[name="vby"]:checked')].map((x) => x.value); f.constraints = [...form.querySelectorAll('input[name="cons"]:checked')].map((x) => x.value);
         const miss = [!f.client.trim() && "client", !f.contact_phone.trim() && "contact phone", !f.address.trim() && "site address", !f.visit_date && "visit date", !f.visited_by.length && "who visited", !f.requirements.trim() && "what the client wants", !f.scopes.length && "scope", !f.photos.length && "at least one photo"].filter(Boolean);
         if (miss.length) { toast("Please fill in: " + miss.join(", ") + ".", true); return; }
@@ -5264,6 +5389,7 @@
             quote_due: f.quote_due || null, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null });
           if (isNew) { row.svr_no = nextSvrNo(); row.status = "Lead"; row.author_id = u.id; await save("site_visits", row, (r) => r.svr_no + " site visit: " + r.client); toast(row.svr_no + " saved"); }
           else { await patch("site_visits", v.id, row, v.svr_no + " updated"); toast(v.svr_no + " updated"); }
+          touched = false; clearTimeout(timer); svrDraftDrop(u, v.id); m._beforeClose = null;
           closeModal(); render();
         } catch (err) { b.disabled = false; b.textContent = "Save"; toast(err.message || String(err), true); }
       });
@@ -5329,7 +5455,7 @@
     return `<h1>Site visits</h1><p class="muted">Site Visit Reports (SVR) for possible new jobs. When a job is won, make it a project in one tap.</p>
       <div class="tiles"><div class="tile"><small>Open leads</small><b>${all.filter((v) => v.status === "Lead").length}</b></div><div class="tile ${due.length ? "warn" : ""}"><small>Quotations due in 7 days</small><b>${due.length}</b></div>
       <div class="tile"><small>Quoted, waiting</small><b>${all.filter((v) => v.status === "Quoted").length}</b></div><div class="tile"><small>Won ${y} (win rate)</small><b>${done.filter((v) => v.status === "Won").length} <small>${done.length ? Math.round(done.filter((v) => v.status === "Won").length * 100 / done.length) + "%" : ""}</small></b></div></div>
-      ${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
+      ${svrDraftCard(u)}${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
       ${table([{ label: "No.", get: (v) => `<small>${esc(v.svr_no)}</small>` }, { label: "Client", get: (v) => `<b>${esc(v.client)}</b><br><small>${esc(v.address)}</small>` }, { label: "Visit", get: (v) => fmtDate(v.visit_date) },
         { label: "Type", get: (v) => esc(v.work_type) }, { label: "Scope", get: (v) => `<small>${esc((v.scopes || []).join(", "))}</small>` }, { label: "Value", get: (v) => svrValue(v) ? money(svrValue(v)) : "" },
         { label: "Status", get: (v) => badge(v.status) + (v.project_id ? ` <small>${esc(projLabel(v.project_id))}</small>` : "") }], rows, openSvr)}`;
@@ -5716,7 +5842,7 @@
     const name = (s) => s.k === "custom" ? (s.title || "My slide") : SVP_NAMES[s.k];
     const keep = () => edit && svpKeep(v, { internal: list });
     const editCustom = (s, done) => formModal(s.title ? "Edit slide" : "Add my own slide", [{ name: "title", label: "Slide title", value: s.title || "", required: true }, { name: "text", label: "Points (one per line)", type: "textarea", value: s.text || "" }],
-      async (x) => { s.title = String(x.title || "").trim(); s.text = String(x.text || ""); modalBack(); done(); return false; }, "Save slide");
+      async (x) => { s.title = String(x.title || "").trim(); s.text = String(x.text || ""); modalBack(); done(); return false; }, "Save slide", { noDraft: true });
     const paint = (m) => {
       m.querySelector(".modal-body").innerHTML = `<p class="muted small">The full report for the team. Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.</p>
         <div class="pr-wrap"><ol class="pr-list">${list.map((s, i) => `<li class="${i === sel ? "on" : ""}" data-i="${i}"><label class="chk"><input type="checkbox" class="pr-on" data-i="${i}" ${s.on !== false ? "checked" : ""}> <span>${esc(name(s))}</span></label>
@@ -6135,7 +6261,7 @@
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save test</button></div></form>`;
     openModal(t.test_no + " · " + T.name, body(), (m) => {
       const f = m.querySelector("#tform");
-      const paintPh = () => { f.querySelector("#t-phs").innerHTML = t.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${p}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}">×</button></span></div>`).join(""); f.querySelectorAll("[data-prm]").forEach((b) => b.onclick = () => { t.photos.splice(Number(b.dataset.prm), 1); paintPh(); }); };
+      const paintPh = () => { f.querySelector("#t-phs").innerHTML = t.photos.map((p, i) => `<div class="cap"><span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-prm="${i}">×</button></span></div>`).join(""); f.querySelectorAll("[data-prm]").forEach((b) => b.onclick = () => { t.photos.splice(Number(b.dataset.prm), 1); paintPh(); }); };
       const repaint = () => { f.querySelector("#t-grid").innerHTML = grid(); f.querySelectorAll("[data-rmr]").forEach((b) => b.onclick = () => { t.rows.splice(Number(b.dataset.rmr), 1); repaint(); }); translateNow(f.querySelector("#t-grid")); };
       // update only the result of the line being typed in, so the phone keyboard and focus are never lost
       const resCell = (i) => { const row = f.querySelectorAll("#t-grid .tr")[i]; if (!row) return; const ps = rowPass(t, t.rows[i]); row.classList.toggle("bad", ps === false); row.classList.toggle("good", !!ps); row.querySelector(".res").innerHTML = ps == null ? "—" : ps ? chip("Pass", "g") : chip("Fail", "r"); translateNow(row); };

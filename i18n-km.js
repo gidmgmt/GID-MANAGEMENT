@@ -1342,3 +1342,16 @@ Object.assign(window.GID_KM, { "▶ Presentation (internal)": "▶ បទបង�
   "The full report for the team. Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.": "របាយការណ៍ពេញលេញសម្រាប់ក្រុម។ ធីកស្លាយដែលចង់បញ្ចូល ប្តូរលំដាប់ដោយព្រួញ ឬបន្ថែមស្លាយផ្ទាល់ខ្លួន។ បន្ទាប់មកបង្កើត PDF ស្លាយ ឬឯកសារ PowerPoint។" });
 window.GID_KM_PATTERNS.unshift([/^Presentation \(internal\) · (.+)$/, (m) => "បទបង្ហាញ (ផ្ទៃក្នុង) · " + m[1]], [/^Presentation for client · (.+)$/, (m) => "បទបង្ហាញសម្រាប់អតិថិជន · " + m[1]],
   [/^(\d+) slides$/, (m) => m[1] + " ស្លាយ"], [/^slide (\d+) of (\d+)$/, (m) => "ស្លាយ " + m[1] + " នៃ " + m[2]], [/^(\d+) of (\d+) · up to 6$/, (m) => m[1] + " នៃ " + m[2] + " · ច្រើនបំផុត ៦"]);
+// v74: site visit drafts
+Object.assign(window.GID_KM, { "Draft": "សេចក្តីព្រាង", "Drafts": "សេចក្តីព្រាង", "kept on this device": "រក្សាទុកនៅលើឧបករណ៍នេះ", "New site visit": window.GID_KM["New site visit"] || "ការចុះពិនិត្យទីតាំងថ្មី",
+  "Continue": window.GID_KM["Continue"] || "បន្ត", "Delete draft": "លុបសេចក្តីព្រាង", "Draft deleted": "បានលុបសេចក្តីព្រាង", "Your draft is back": "សេចក្តីព្រាងរបស់អ្នកបានត្រឡប់មកវិញ",
+  "Your unsaved changes are back": "ការកែប្រែដែលមិនទាន់រក្សាទុក បានត្រឡប់មកវិញ", "Start new": "ចាប់ផ្តើមថ្មី", "Discard changes": "បោះបង់ការកែប្រែ",
+  "What you type is kept as a draft on this device until you save.": "អ្វីដែលអ្នកវាយ ត្រូវបានរក្សាទុកជាសេចក្តីព្រាងនៅលើឧបករណ៍នេះ រហូតដល់អ្នករក្សាទុក។",
+  "Kept as a draft. Open Site visits to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក ការចុះពិនិត្យទីតាំង ដើម្បីបន្ត។",
+  "Not closed, so you keep what you typed. Use Cancel or × to close.": "មិនបានបិទទេ ដើម្បីរក្សាអ្វីដែលអ្នកបានវាយ។ ចុច បោះបង់ ឬ × ដើម្បីបិទ។",
+  "No client name yet": "មិនទាន់មានឈ្មោះអតិថិជន", "unsaved changes": "ការកែប្រែមិនទាន់រក្សាទុក" });
+window.GID_KM_PATTERNS.unshift([/^saved (.+)$/, (m) => "រក្សាទុក " + m[1]], [/^\(saved (.+?)( · photos were too big to keep, please add them again)?\)$/, (m) => "(រក្សាទុក " + m[1] + (m[2] ? " · រូបថតធំពេក សូមបន្ថែមម្តងទៀត" : "") + ")"]);
+Object.assign(window.GID_KM, { "The phone's storage is full: this draft could not be kept. Save the report when you can.": "ទំហំផ្ទុកទូរស័ព្ទពេញ៖ មិនអាចរក្សាសេចក្តីព្រាងនេះបានទេ។ សូមរក្សាទុករបាយការណ៍នៅពេលអាច។" });
+Object.assign(window.GID_KM, { "Kept as a draft. Open this window again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើកផ្ទាំងនេះម្តងទៀត ដើម្បីបន្ត។",
+  "Kept as a draft. Open Site report again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក របាយការណ៍ការដ្ឋាន ម្តងទៀត ដើម្បីបន្ត។",
+  "Kept as a draft. Open My daily work again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក ការងារប្រចាំថ្ងៃរបស់ខ្ញុំ ម្តងទៀត ដើម្បីបន្ត។" });
