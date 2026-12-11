@@ -11,6 +11,8 @@
   // ================= small helpers =================
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // a value placed inside style="...url('...')": quotes and line breaks encoded, then made safe for the attribute (v73 security review)
+  const cssUrl = (u) => esc(String(u || "").replace(/['"\\\n\r()]/g, (c) => encodeURIComponent(c)));
   const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "id" + Date.now().toString(36) + Math.random().toString(36).slice(2));
   const today = () => new Date().toLocaleDateString("en-CA");
   const nowIso = () => new Date().toISOString();
@@ -1046,7 +1048,7 @@
       await pdfLocalizeImgs(host);
       for (let i = 0; i < ph.length; i += 6) {
         const pg = document.createElement("div"); pg.className = cls;
-        pg.innerHTML = o.mini(o.photoTitle) + `<div class="rp-grid">${ph.slice(i, i + 6).map((x, j) => `<div class="rp-fig"><div class="rp-img" style="background-image:url('${String(x.src).replace(/'/g, "%27")}')"></div><div class="rp-cap"><b>${i + j + 1}</b><span>${esc(x.cap || "")}</span></div></div>`).join("")}</div><div class="rp-foot"></div>`;
+        pg.innerHTML = o.mini(o.photoTitle) + `<div class="rp-grid">${ph.slice(i, i + 6).map((x, j) => `<div class="rp-fig"><div class="rp-img" style="background-image:url('${cssUrl(x.src)}')"></div><div class="rp-cap"><b>${i + j + 1}</b><span>${esc(x.cap || "")}</span></div></div>`).join("")}</div><div class="rp-foot"></div>`;
         host.appendChild(pg); pages.push(pg); fitMini(pg);
       }
       pages.forEach((pg, i) => { pg.querySelector(".rp-foot").innerHTML = `<span>${o.footLeft}</span><span>${esc(o.no)} · ${o.pageLabel(i + 1, pages.length)}</span>`; });
@@ -1446,7 +1448,7 @@
         ${cl ? `<div style="margin-top:22px;background:#fff8e6;border-left:5px solid #e0a100;border-radius:10px;padding:14px 18px;font-size:17px"><b>${e(S.decision)}</b> ${e(cl.desc)}${cl.needed ? " · " + e(wDate(cl.needed, D.lang)) : ""}</div>` : ""}</div>${ft}</div>`; }
     if (s.k === "lookahead") { const l = D.look.slice(0, 8), cols = l.length > 4 ? 4 : Math.max(1, l.length);
       return `<div class="gs">${top(S.kLook, S.lookahead)}<div class="body" style="display:grid;grid-template-columns:repeat(${cols},1fr);gap:18px;align-content:start">${l.map((x, i) => `<div style="border:1px solid #dfe8e1;border-radius:18px;padding:22px;background:#fbfdfb;min-height:${l.length > 4 ? 190 : 400}px"><div style="width:44px;height:44px;border-radius:12px;background:#1f6b3a;color:#fff;font-weight:800;font-size:20px;line-height:44px;text-align:center">${i + 1}</div><div style="font-size:${l.length > 4 ? 18 : 21}px;font-weight:700;margin-top:16px;line-height:1.3">${e(x)}</div></div>`).join("") || `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`; }
-    if (s.k === "photos") return `<div class="gs">${top(S.kPh, S.tPh)}<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px 22px;align-content:start">${F.photos.slice(0, 6).map((x, i) => `<div><div style="height:200px;border-radius:14px;background:#eef3ee url('${String(x.src).replace(/'/g, "%27")}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${i + 1}</b> · ${e(x.cap || "")} <span style="color:#7b8b80">· ${e(wDate(x.date, D.lang))}</span></div></div>`).join("") || `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`;
+    if (s.k === "photos") return `<div class="gs">${top(S.kPh, S.tPh)}<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px 22px;align-content:start">${F.photos.slice(0, 6).map((x, i) => `<div><div style="height:200px;border-radius:14px;background:#eef3ee url('${cssUrl(x.src)}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${i + 1}</b> · ${e(x.cap || "")} <span style="color:#7b8b80">· ${e(wDate(x.date, D.lang))}</span></div></div>`).join("") || `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`;
     if (s.k === "thanks") return `<div class="gs green"><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="background:#fff;border-radius:16px;padding:14px 22px"><img src="${logo}" style="height:52px;display:block" alt=""></div>
       <div style="font-size:46px;font-weight:800;margin-top:36px">${e(S.thanks)}</div><div style="font-size:20px;color:#dceee0;margin-top:10px">${e(S.thanksSub((D.pm.name || "") + (D.pm.title ? ", " + D.pm.title : "")))}</div><div style="font-size:16px;color:#bfe3c8;margin-top:30px">${e(L.foot)}</div></div></div>`;
     // the PM's own slide: a title and points
@@ -4946,7 +4948,7 @@
   async function qaPdf(kind, r, lang) {
     const L = QAT[lang], p = byId("projects", r.project_id) || {}, tr = pdfTr(lang), T = (m, v) => esc((m && m[v]) || tr(v || ""));
     const imgs = (l) => (l || []).filter((x) => x.type !== "pdf"), pdfs = (l) => (l || []).filter((x) => x.type === "pdf");
-    const ph = (x, empty) => x ? `<div class="sf-img" style="background-image:url('${String(x.url).replace(/'/g, "%27")}')"></div>` : `<div class="sf-noimg">${empty}</div>`;
+    const ph = (x, empty) => x ? `<div class="sf-img" style="background-image:url('${cssUrl(x.url)}')"></div>` : `<div class="sf-noimg">${empty}</div>`;
     const person = (id) => byId("staff", id) || {};
     let no, title, form, stamp, blocks, before, after;
     if (kind === "defect") {
@@ -5099,8 +5101,8 @@
     const tick = sfTick;
     const typeRow = ["Toolbox talk", "Inspection", "PPE check", "Near miss", "Incident"].map((t) => tick(s.rec_type === t, T(L.types, t))).join("");
     const sevRow = ["Low", "Medium", "High"].map((v) => `<span class="sf-sev ${s.severity === v ? "sf-on sf-" + v.toLowerCase() : ""}">${T(L.sevs, v)}</span>`).join("");
-    const ba = `<div class="sf-ba"><div class="sf-bf"><div class="sf-hd">${L.before}</div>${b1 ? `<div class="sf-img" style="background-image:url('${String(b1.url).replace(/'/g, "%27")}')"></div>` : `<div class="sf-noimg">${L.none}</div>`}<p>${esc(who.name || "")} · ${esc(rDate(s.rec_date, lang))}</p></div>
-      <div class="sf-af"><div class="sf-hd">${L.after}</div>${a1 ? `<div class="sf-img" style="background-image:url('${String(a1.url).replace(/'/g, "%27")}')"></div>` : `<div class="sf-noimg">${L.noAfter}</div>`}<p>${closer ? esc(closer.name) + " · " + esc(rDT(s.closed_at, lang)) : "—"}</p></div></div>`;
+    const ba = `<div class="sf-ba"><div class="sf-bf"><div class="sf-hd">${L.before}</div>${b1 ? `<div class="sf-img" style="background-image:url('${cssUrl(b1.url)}')"></div>` : `<div class="sf-noimg">${L.none}</div>`}<p>${esc(who.name || "")} · ${esc(rDate(s.rec_date, lang))}</p></div>
+      <div class="sf-af"><div class="sf-hd">${L.after}</div>${a1 ? `<div class="sf-img" style="background-image:url('${cssUrl(a1.url)}')"></div>` : `<div class="sf-noimg">${L.noAfter}</div>`}<p>${closer ? esc(closer.name) + " · " + esc(rDT(s.closed_at, lang)) : "—"}</p></div></div>`;
     const files = pdfs(s.evidence).concat(pdfs(s.close_evidence));
     const verifier = s.status === "Closed" ? (byId("staff", p.pm_id) || {}) : null;
     const sign = `<div class="sf-sign"><div><small>${L.reporter}</small><b>${esc(who.name || "")}</b><em>${esc(tr(who.title || ""))} · ${esc(rDate(s.rec_date, lang))}</em></div>
@@ -5300,6 +5302,7 @@
       if (v.status === "Lost") acts.push(btn("Reopen", () => svrSetStatus(v, "Lead")));
     }
     if (hasTag(u, "MD") && !v.approved_by) acts.push(btn("Approve report", async () => { await patch("site_visits", v.id, { approved_by: u.id, approved_at: nowIso() }, v.svr_no + " approved by " + u.name); closeModal(); render(); }, "primary"));
+    if (svpCan(u)) acts.push(btn("▶ Presentation (internal)", () => svpOpenInternal(v)) + btn("▶ Presentation for client", () => svpOpenClient(v), "primary"));
     acts.push(btn("PDF English", () => svrPdf(v, "en")) + btn("PDF ខ្មែរ", () => svrPdf(v, "km")));
     const p = v.project_id ? byId("projects", v.project_id) : null;
     const cons = (v.constraints || []).map((k) => (SVR_CONSTRAINTS.find((c) => c[0] === k) || [k, k])[1]);
@@ -5398,6 +5401,382 @@
       contTitle: L.title + " (" + L.cont + ")", photoTitle: L.photos, blocks,
       photos: (v.photos || []).map((src, i) => ({ src, cap: (i + 1) + " · " + ((v.captions || [])[i] || "") })),
       footLeft: L.generated + " " + esc(pdfGenerated(lang)), pageLabel: L.page });
+  }
+
+  // ================= SVR PRESENTATIONS (v73, asked by Jack) =================
+  // Two decks from one site visit report: "internal" (the team, everything) and "for client" (the person ticks what the client may see;
+  // the slides arrange themselves to fit). Both make PDF slides (html2canvas) and an editable PowerPoint (pptxgenjs), English or Khmer.
+  // The choices are kept in site_visits.deck = { internal: [{k, on, title, text}], client: { sel: [keys], photos: [indexes] } }.
+  const SVP_KEYS = ["cover", "glance", "req", "cond", "cons", "risks", "photos", "rec", "thanks"];
+  const SVP_NAMES = { cover: "Cover", glance: "Visit at a glance", req: "Client requirements", cond: "Existing condition", cons: "Site constraints", risks: "Risks and opportunities",
+    photos: "Photo log", rec: "Recommendation and actions", thanks: "Thank you" };
+  // [group, [[key, label, on at the start, internal]]]
+  const SVP_FIELDS = [
+    ["Visit", [["addr", "Site address", 1], ["date", "Visit date and time", 1], ["team", "GID team on the visit", 1], ["map", "Site location map", 1], ["contact", "Client contact", 0]]],
+    ["Your requirements", [["req", "What the client wants", 1], ["scope", "Scope of work", 1], ["budget", "Budget range", 0], ["timeline", "Timeline", 1], ["meas", "Measurements", 1]]],
+    ["What we found", [["cond", "Condition by scope", 1], ["condnote", "Notes for each scope", 1], ["cons", "Site constraints", 1]]],
+    ["Our view", [["opp", "Opportunities", 0], ["risk", "Risks", 0]]],
+    ["Next steps", [["quote", "Quotation date", 1], ["pteam", "Proposed team", 1], ["acts", "Follow-up actions", 0, 1], ["decision", "Go / no-go decision", 0, 1], ["est", "Estimated value", 0, 1], ["lead", "Lead source", 0, 1]]]];
+  const SVP_DEFAULT = SVP_FIELDS.flatMap((g) => g[1].filter((f) => f[2]).map((f) => f[0]));
+  const SVP = {
+    en: { report: "SITE VISIT REPORT", summary: "SITE VISIT SUMMARY", budget: "Budget", area: "Floor area", recom: "Recommendation", visit: "Visit", scope: "Scope", trades: (n) => n + (n === 1 ? " trade" : " trades"),
+      visitedBy: "Visited by", kGlance: "VISIT AT A GLANCE", tGlance: "The site and the client", work: "Type of work", timeline: "Timeline", source: "Lead source", contact: "Contact", site: "Site", pin: "Site pin · GPS",
+      noMap: "Map not available offline", kReq: "CLIENT REQUIREMENTS", tReq: "What the client wants", words: "IN THE CLIENT'S WORDS", forGid: "SCOPE FOR GID", plot: "Plot", floors: "Floors", height: "Floor height", total: "Total area",
+      kCond: "EXISTING CONDITION", tCond: "What we found, by scope", cScope: "Scope", cCond: "Condition", cSaw: "What we saw", keep: "keep", repair: "repair", replace: "replace",
+      kCons: "SITE CONSTRAINTS", tCons: "Access, services and rules", kRisk: "RISKS AND OPPORTUNITIES", tRisk: "What to watch, what to win", risks: "RISKS", opps: "OPPORTUNITIES",
+      kPh: "PHOTO LOG", tPh: "What the site looks like", kRec: "RECOMMENDATION", tRec: "Our advice and next steps", decision: "DECISION", est: "Est. value", due: "Quote due", team: "PROPOSED TEAM",
+      aNo: "No.", aAct: "Action", aWho: "Who", aBy: "By", thanks: "Thank you", questions: "Questions", foot: "Green In Design · Site Visit Report", line: "Green In Design · Structure · Architecture · MEP · ELV",
+      cReq: "YOUR REQUIREMENTS", tcReq: "Your project, as we understood it", asked: "WHAT YOU ASKED FOR", cFound: "WHAT WE FOUND", tcFound: "The site today", tcFound2: "The condition of the site today",
+      notes: "SITE NOTES", tcNotes: "Access, services and rules", cView: "OUR VIEW", tcView: "What we suggest you consider", check: "POINTS TO CHECK", cPh: "PHOTOS", cNext: "NEXT STEPS", tcNext: "What happens next",
+      quote: "Quotation", quoteBy: (d) => "We send you our quotation by " + d, yourTeam: "Your GID team", dec: "Decision", value: "Estimated value", notExisting: "Not existing",
+      prepared: (c) => "Prepared for " + c + " by Green In Design" },
+    km: { report: "របាយការណ៍ចុះពិនិត្យទីតាំង", summary: "សង្ខេបការចុះពិនិត្យទីតាំង", budget: "ថវិកា", area: "ផ្ទៃក្រឡា", recom: "អនុសាសន៍", visit: "ថ្ងៃចុះពិនិត្យ", scope: "វិសាលភាព", trades: (n) => n + " ផ្នែក",
+      visitedBy: "ចុះពិនិត្យដោយ", kGlance: "ទិដ្ឋភាពទូទៅ", tGlance: "ទីតាំង និងអតិថិជន", work: "ប្រភេទការងារ", timeline: "ពេលវេលា", source: "ប្រភពអតិថិជន", contact: "ទំនាក់ទំនង", site: "ទីតាំង", pin: "ចំណុចទីតាំង · GPS",
+      noMap: "មិនមានផែនទីពេលគ្មានអ៊ីនធឺណិត", kReq: "តម្រូវការអតិថិជន", tReq: "អ្វីដែលអតិថិជនចង់បាន", words: "តាមសម្ដីអតិថិជន", forGid: "វិសាលភាពសម្រាប់ GID", plot: "ដី", floors: "ជាន់", height: "កម្ពស់ជាន់", total: "ផ្ទៃក្រឡាសរុប",
+      kCond: "ស្ថានភាពបច្ចុប្បន្ន", tCond: "អ្វីដែលយើងបានឃើញ តាមផ្នែក", cScope: "ផ្នែក", cCond: "ស្ថានភាព", cSaw: "អ្វីដែលបានឃើញ", keep: "រក្សាទុក", repair: "ជួសជុល", replace: "ប្តូរថ្មី",
+      kCons: "លក្ខខណ្ឌទីតាំង", tCons: "ផ្លូវចូល សេវា និងបទបញ្ជា", kRisk: "ហានិភ័យ និងឱកាស", tRisk: "អ្វីត្រូវប្រុងប្រយ័ត្ន អ្វីអាចឈ្នះ", risks: "ហានិភ័យ", opps: "ឱកាស",
+      kPh: "រូបថត", tPh: "ទិដ្ឋភាពទីតាំង", kRec: "អនុសាសន៍", tRec: "យោបល់ និងជំហានបន្ទាប់", decision: "ការសម្រេចចិត្ត", est: "តម្លៃប៉ាន់ស្មាន", due: "ផុតកំណត់តារាងតម្លៃ", team: "ក្រុមដែលស្នើ",
+      aNo: "ល.រ", aAct: "សកម្មភាព", aWho: "អ្នកទទួលខុសត្រូវ", aBy: "ត្រឹម", thanks: "សូមអរគុណ", questions: "សំណួរ", foot: "Green In Design · របាយការណ៍ចុះពិនិត្យទីតាំង", line: "Green In Design · រចនាសម្ព័ន្ធ · ស្ថាបត្យកម្ម · MEP · ELV",
+      cReq: "តម្រូវការរបស់លោកអ្នក", tcReq: "គម្រោងរបស់លោកអ្នក តាមការយល់ឃើញរបស់យើង", asked: "អ្វីដែលលោកអ្នកស្នើ", cFound: "អ្វីដែលយើងបានឃើញ", tcFound: "ទីតាំងបច្ចុប្បន្ន", tcFound2: "ស្ថានភាពទីតាំងបច្ចុប្បន្ន",
+      notes: "កំណត់ចំណាំទីតាំង", tcNotes: "ផ្លូវចូល សេវា និងបទបញ្ជា", cView: "យោបល់របស់យើង", tcView: "អ្វីដែលយើងស្នើឱ្យពិចារណា", check: "ចំណុចត្រូវពិនិត្យ", cPh: "រូបថត", cNext: "ជំហានបន្ទាប់", tcNext: "អ្វីនឹងកើតឡើងបន្ទាប់",
+      quote: "តារាងតម្លៃ", quoteBy: (d) => "យើងនឹងផ្ញើតារាងតម្លៃជូនមុនថ្ងៃ " + d, yourTeam: "ក្រុម GID របស់លោកអ្នក", dec: "ការសម្រេចចិត្ត", value: "តម្លៃប៉ាន់ស្មាន", notExisting: "មិនទាន់មាន",
+      prepared: (c) => "រៀបចំជូន " + c + " ដោយ Green In Design" } };
+  // a satellite picture of the site pin (Esri tiles drawn on a canvas); null when offline or blocked
+  const SVP_MAPS = {};
+  function svpMap(v) {
+    if (!hasSitePin(v) || window.GID_NO_TILES) return Promise.resolve(null);
+    const key = Number(v.lat).toFixed(5) + "," + Number(v.lng).toFixed(5);
+    if (SVP_MAPS[key] !== undefined) return Promise.resolve(SVP_MAPS[key]);
+    const Z = 18, n = 2 ** Z, r = Number(v.lat) * Math.PI / 180, W = 1024, H = 576;
+    const px = (Number(v.lng) + 180) / 360 * n * 256, py = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * 256, x0 = px - W / 2, y0 = py - H / 2;
+    const tiles = []; for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W) / 256); tx++) for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H) / 256); ty++) tiles.push([tx, ty]);
+    const one = ([tx, ty]) => new Promise((res) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => res([im, tx, ty]); im.onerror = () => res(null); im.src = `${ESRI}World_Imagery/MapServer/tile/${Z}/${ty}/${tx}`; });
+    const work = Promise.all(tiles.map(one)).then((list) => {
+      if (list.some((x) => !x)) return null;
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d");
+      list.forEach(([im, tx, ty]) => g.drawImage(im, tx * 256 - x0, ty * 256 - y0));
+      g.beginPath(); g.arc(W / 2, H / 2, 15, 0, 2 * Math.PI); g.fillStyle = "#e04b3c"; g.fill(); g.lineWidth = 5; g.strokeStyle = "#fff"; g.stroke();
+      try { return cv.toDataURL("image/jpeg", 0.86); } catch (e) { return null; }
+    }).catch(() => null);
+    return Promise.race([work, new Promise((res) => setTimeout(() => res(null), 6000))]).then((d) => { if (d) SVP_MAPS[key] = d; return d; });
+  }
+  const svpCan = (u) => svrAccess(u);
+  const svpInternalList = (v) => { const saved = (v.deck && Array.isArray(v.deck.internal) ? v.deck.internal : []).filter((x) => x && (SVP_KEYS.includes(x.k) || x.k === "custom")).map((x) => Object.assign({}, x));
+    SVP_KEYS.forEach((k, i) => { if (saved.some((x) => x.k === k)) return; const prev = i ? saved.findIndex((x) => x.k === SVP_KEYS[i - 1]) : -1; saved.splice(prev + 1, 0, { k, on: true }); }); return saved; };
+  const svpClientChoice = (v) => { const c = v.deck && v.deck.client; return { sel: c && Array.isArray(c.sel) ? c.sel.slice() : SVP_DEFAULT.slice(), photos: c && Array.isArray(c.photos) ? c.photos.filter((i) => i < (v.photos || []).length) : (v.photos || []).map((x, i) => i).slice(0, 6) }; };
+  // ---- the deck as data: a list of slides { k, ...what the slide shows } ----
+  function svpData(v, lang, mapImg) {
+    const S = SVP[lang], km = lang === "km", L = SVT[lang], T = (x) => (km ? kmText(x) : x);
+    const vis = svrVisitors(v), author = byId("staff", v.author_id) || vis[0] || {};
+    const money0 = (n) => money(n), kmoney = (a, b) => "$" + Math.round(a / 1000) + "k–" + Math.round(b / 1000) + "k";
+    return { S, km, lang, L, T, vis, author, v, money0, kmoney, D: (d) => rDate(d, lang), cond: (c) => (km ? L.condMap[c] || c : c), cons: (k) => L.consMap[k] || k, work: (w) => (km ? L.workMap[w] || w : w),
+      dec: (d) => L.decMap[d] || d || "", mapImg, photos: (v.photos || []).map((src, i) => ({ src, cap: (v.captions || [])[i] || "" })) };
+  }
+  function svpInternal(v, lang, list, mapImg) {
+    const X = svpData(v, lang, mapImg), { S } = X;
+    return list.filter((s) => s.on !== false && (s.k !== "custom" || s.title)).map((s) => Object.assign({ X, mode: "internal" }, s));
+  }
+  function svpClient(v, lang, sel, photoIdx, mapImg) {
+    const X = svpData(v, lang, mapImg), has = (k) => sel.includes(k), out = [], add = (o) => out.push(Object.assign({ X, mode: "client", has }, o));
+    add({ k: "ccover" });
+    if (has("req") || has("scope") || has("map") || has("budget") || has("timeline") || has("meas") || has("contact")) add({ k: "creq" });
+    const conds = (v.conditions || []).filter((c) => c.cond || c.note), cons = v.constraints || [];
+    if (has("cond") && conds.length && has("cons") && cons.length && !has("condnote")) add({ k: "cfound" });
+    else { if (has("cond") && conds.length) add({ k: "ccond" }); if (has("cons") && cons.length) add({ k: "cnotes" }); }
+    if ((has("opp") && v.opportunities) || (has("risk") && v.risks)) add({ k: "cview" });
+    const ph = photoIdx.map((i) => X.photos[i]).filter(Boolean).slice(0, 6); if (ph.length) add({ k: "cphotos", ph });
+    if ((has("quote") && v.quote_due) || (has("pteam") && v.proposed_team) || (has("decision") && v.decision) || (has("est") && v.est_value) || (has("lead") && v.lead_source) || (has("acts") && (v.actions || []).length)) add({ k: "cnext" });
+    add({ k: "thanks" });
+    return out;
+  }
+  // client tiles for the requirements slide
+  const svpReqTiles = (s) => { const { X, has } = s, v = X.v, S = X.S;
+    return [has("budget") && (v.budget_min || v.budget_max) && [S.budget, money(v.budget_min || 0) + " – " + money(v.budget_max || 0)], has("timeline") && v.timeline && [S.timeline, v.timeline],
+      has("meas") && v.plot_size && [S.plot, v.plot_size], has("meas") && v.floors && [S.floors, v.floors], has("meas") && v.floor_area && [S.total, v.floor_area],
+      has("contact") && v.contact_name && [S.contact, [v.contact_name, v.contact_phone].filter(Boolean).join(" · ")]].filter(Boolean); };
+  const svpSteps = (s) => { const { X, has } = s, v = X.v, S = X.S;
+    return [has("quote") && v.quote_due && [S.quote, S.quoteBy(X.D(v.quote_due))], has("pteam") && v.proposed_team && [S.yourTeam, v.proposed_team], has("decision") && v.decision && [S.dec, X.dec(v.decision)],
+      has("est") && v.est_value && [S.value, money(v.est_value)], has("lead") && v.lead_source && [S.source, v.lead_source]].filter(Boolean); };
+  // ---- HTML slides (preview and PDF), same look as the weekly deck ----
+  function svpHtml(s, n) {
+    const { X } = s, { S, v } = X, e = esc, logo = LOGO_DATA || "img/logo-landscape.png", bg = (u) => cssUrl(u || "");
+    const top = (k, t) => `<div class="top"><div><div class="k">${e(k)}</div><h2>${e(t)}</h2></div><img src="${logo}" alt=""></div>`;
+    const ft = `<div class="ft"><span>${e(s.mode === "client" ? S.prepared(v.client) : S.foot)}</span><span>${e(v.svr_no)}${s.mode === "client" ? "" : " · " + e(v.client)} · ${n}</span></div>`;
+    const kp = (items, small) => { const c = items.length, cols = small ? 2 : c <= 2 ? Math.max(1, c) : c === 4 ? 2 : 3, big = small ? 20 : c <= 2 ? 36 : c <= 4 ? 30 : 26;
+      return `<div class="kp" style="grid-template-columns:repeat(${cols},1fr);${small ? "gap:10px" : ""}">${items.map(([l, x]) => `<div ${small ? 'style="padding:10px 14px"' : ""}><small>${e(l)}</small><b style="font-size:${String(x).length > 20 ? big - 6 : big}px">${e(x)}</b></div>`).join("")}</div>`; };
+    const mapBox = (h) => X.mapImg ? `<div style="height:${h}px;border-radius:18px;background:#cfd9cf url('${X.mapImg}') center/cover"></div>`
+      : `<div style="height:${h}px;border-radius:18px;background:#eef3ee;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#5d6e63"><span style="width:26px;height:26px;border-radius:50%;background:#e04b3c;border:4px solid #fff"></span><span style="font-size:15px">${hasSitePin(v) ? e(Number(v.lat).toFixed(5) + ", " + Number(v.lng).toFixed(5)) : e(S.noMap)}</span></div>`;
+    const green = (inner) => `<div class="gs green"><div style="position:absolute;right:-120px;top:50%;transform:translateY(-50%);width:620px;height:620px;background:url('img/logo-mark.png') center/contain no-repeat;opacity:.08;filter:brightness(0) invert(1)"></div>${inner}</div>`;
+    const cover = (kick, chips, bottom) => green(`<div style="position:absolute;left:64px;top:60px;background:#fff;border-radius:14px;padding:10px 16px"><img src="${logo}" style="height:40px;display:block" alt=""></div>
+      <div style="position:absolute;left:64px;top:200px;right:380px"><div style="font-size:15px;font-weight:700;letter-spacing:.2em;color:#bfe3c8">${e(kick)}</div>
+      <div style="font-size:${String(v.client || "").length > 28 ? 38 : 48}px;font-weight:800;line-height:1.1;margin:14px 0 18px">${e(v.client)}</div>${s.mode === "internal" || s.has("addr") ? `<div style="font-size:20px;color:#dceee0">${e(v.address || "")}</div>` : ""}
+      ${s.mode === "internal" ? `<div style="font-size:20px;color:#dceee0;margin-top:6px">${e([X.D(v.visit_date), [v.time_from, v.time_to].filter(Boolean).join("–"), X.work(v.work_type)].filter(Boolean).join(" · "))}</div>` : ""}
+      ${chips.length ? `<div style="display:flex;gap:14px;margin-top:40px">${chips.map(([l, x]) => `<div class="gcp"><small>${e(String(l).toUpperCase())}</small><b style="font-size:26px">${e(x)}</b></div>`).join("")}</div>` : ""}</div>
+      ${bottom ? `<div style="position:absolute;left:64px;bottom:40px;color:#bfe3c8;font-size:14px">${e(bottom)}</div>` : ""}`);
+    const tagC = (c) => c === "Good" ? "ok" : c === "Fair" ? "wr" : c === "Poor" ? "bd" : "";
+    const condTag = (c) => !c ? "" : c === "None" ? `<span class="tag" style="background:#eef1ef;color:#5d6e63">${e(s.mode === "client" ? S.notExisting : X.cond(c))}</span>` : `<span class="tag ${tagC(c)}">${e(X.cond(c))}</span>`;
+    const conds = (v.conditions || []).filter((c) => c.cond || c.note);
+    const condTable = (notes) => `<table><thead><tr><th style="width:190px">${e(S.cScope)}</th><th style="width:150px">${e(S.cCond)}</th>${notes ? `<th>${e(S.cSaw)}</th>` : ""}</tr></thead><tbody>${conds.slice(0, 9).map((c) => `<tr><td><b>${e(X.T(c.scope))}</b></td><td>${condTag(c.cond)}</td>${notes ? `<td>${e(c.note || "")}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+    const chipsScope = (sz) => `<div style="display:flex;flex-wrap:wrap;gap:10px">${(v.scopes || []).map((x) => `<span style="border:2px solid #1f6b3a;color:#1f6b3a;border-radius:999px;padding:7px 16px;font-size:${sz}px;font-weight:700">${e(X.T(x))}</span>`).join("")}</div>`;
+    const photoGrid = (ph) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), h = c === 1 ? 430 : rows === 1 ? 380 : c === 4 ? 190 : 200;
+      return `<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(${cols},1fr);gap:18px 22px;align-content:start;${c === 1 ? "padding:0 160px" : c === 4 ? "padding:0 120px" : ""}">${ph.map((p, i) => `<div><div style="height:${h}px;border-radius:14px;background:#eef3ee url('${bg(p.src)}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${i + 1}</b> · ${e(p.cap)}</div></div>`).join("")}</div>`; };
+    const thanks = (who) => green(`<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="background:#fff;border-radius:16px;padding:14px 22px"><img src="${logo}" style="height:52px;display:block" alt=""></div>
+      <div style="font-size:46px;font-weight:800;margin-top:36px">${e(S.thanks)}</div><div style="font-size:20px;color:#dceee0;margin-top:10px">${e(who)}</div><div style="font-size:16px;color:#bfe3c8;margin-top:30px">${e(S.line)}</div></div>`);
+    const who = [X.author.name, X.author.title].filter(Boolean).join(", ");
+    const consAll = SVR_CONSTRAINTS.map(([k]) => k), on = v.constraints || [];
+    const consCards = (keys, cols, big, showOff) => `<div style="display:grid;grid-template-columns:repeat(${cols},1fr);gap:${big ? 16 : 10}px;align-content:start">${keys.map((k) => { const y = on.includes(k);
+      return `<div style="border:1px solid ${y ? "#cfe6d5" : "#e6ebe7"};background:${y ? "#f1f8f2" : "#fafbfa"};border-radius:${big ? 16 : 12}px;padding:${big ? "22px" : "12px 14px"};display:flex;gap:12px;align-items:center;${big ? "min-height:110px" : ""}">
+        <span style="flex:none;width:${big ? 40 : 24}px;height:${big ? 40 : 24}px;border-radius:50%;display:grid;place-items:center;font-size:${big ? 20 : 13}px;font-weight:800;color:#fff;background:${y ? "#2f8a4f" : "#c4ccc6"}">${y ? "✓" : "–"}</span><span style="font-size:${big ? 19 : 16}px;font-weight:700;color:${y ? "#17301f" : "#8a978e"}">${e(X.cons(k))}</span></div>`; }).join("")}</div>`;
+    const box = (k, t, bgc, col) => `<div style="background:${bgc};border-radius:20px;padding:30px;align-self:start;min-height:280px"><div class="k" style="color:${col}">${e(k)}</div><p style="font-size:${String(t).length > 380 ? 17 : 22}px;line-height:1.5;margin:12px 0 0">${e(t)}</p></div>`;
+    switch (s.k) {
+      case "cover": return cover(S.report + " · " + v.svr_no, [(v.budget_min || v.budget_max) && [S.budget, X.kmoney(v.budget_min || 0, v.budget_max || 0)], v.floor_area && [S.area, String(v.floor_area).replace(/^about /, "~")], v.decision && [S.recom, v.decision === "More info" ? "Info" : v.decision]].filter(Boolean),
+        S.visitedBy + " " + X.vis.map((x) => x.name).join(", "));
+      case "glance": return `<div class="gs">${top(S.kGlance, S.tGlance)}<div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:34px">
+        <div class="kp" style="grid-template-columns:1fr 1fr;align-content:start"><div><small>${e(S.work)}</small><b style="font-size:26px">${e(X.work(v.work_type || "—"))}</b></div><div><small>${e(S.budget)}</small><b style="font-size:24px">${v.budget_min || v.budget_max ? e(money(v.budget_min || 0) + " – " + money(v.budget_max || 0)) : "—"}</b></div>
+        <div><small>${e(S.timeline)}</small><b style="font-size:21px">${e(v.timeline || "—")}</b></div><div><small>${e(S.source)}</small><b style="font-size:21px">${e(v.lead_source || "—")}</b></div>
+        <div style="grid-column:1/3"><small>${e(S.contact)}</small><b style="font-size:22px">${e([v.contact_name, v.contact_phone, v.contact_telegram].filter(Boolean).join(" · ") || "—")}</b></div></div>
+        <div>${mapBox(300)}<div style="font-size:17px;margin-top:14px"><b>${e(S.site)}:</b> ${e(v.address || "")}</div><div style="font-size:15px;color:#5d6e63;margin-top:6px">${e(S.scope)}: ${e((v.scopes || []).map(X.T).join(" · "))}</div></div></div>${ft}</div>`;
+      case "req": return `<div class="gs">${top(S.kReq, S.tReq)}<div class="body" style="display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:start">
+        <div style="background:#f3f8f3;border-radius:18px;padding:28px 30px"><div class="k">${e(S.words)}</div><p style="font-size:${String(v.requirements || "").length > 300 ? 18 : 23}px;line-height:1.45;margin:10px 0 0;font-weight:600">${e(v.requirements || "—")}</p></div>
+        <div><div class="k" style="margin-bottom:10px">${e(S.forGid)}</div>${chipsScope(18)}<div style="margin-top:28px">${kp([[S.plot, v.plot_size || "—"], [S.floors, v.floors || "—"], [S.height, v.floor_height || "—"], [S.total, v.floor_area || "—"]])}</div></div></div>${ft}</div>`;
+      case "cond": return `<div class="gs">${top(S.kCond, S.tCond)}<div class="body">${conds.length ? condTable(true) : `<p style="font-size:20px">—</p>`}
+        <div style="display:flex;gap:18px;margin-top:20px;font-size:14px;color:#5d6e63"><span><span class="tag ok">${e(X.cond("Good"))}</span> ${e(S.keep)}</span><span><span class="tag wr">${e(X.cond("Fair"))}</span> ${e(S.repair)}</span><span><span class="tag bd">${e(X.cond("Poor"))}</span> ${e(S.replace)}</span></div></div>${ft}</div>`;
+      case "cons": return `<div class="gs">${top(S.kCons, S.tCons)}<div class="body">${consCards(consAll, 3, true, true)}</div>${ft}</div>`;
+      case "risks": return `<div class="gs">${top(S.kRisk, S.tRisk)}<div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:30px">${box(S.risks, v.risks || "—", "#fdf1ef", "#a3302b")}${box(S.opps, v.opportunities || "—", "#eef7f0", "#2f8a4f")}</div>${ft}</div>`;
+      case "photos": return `<div class="gs">${top(S.kPh, S.tPh)}${X.photos.length ? photoGrid(X.photos.slice(0, 6)) : `<div class="body"><p style="font-size:20px">—</p></div>`}${ft}</div>`;
+      case "rec": return `<div class="gs">${top(S.kRec, S.tRec)}<div class="body" style="display:grid;grid-template-columns:440px 1fr;gap:32px">
+        <div style="display:flex;flex-direction:column;gap:14px"><div style="background:linear-gradient(135deg,#1f6b3a,#2f8a4f);color:#fff;border-radius:20px;padding:24px 26px"><div style="font-size:13px;letter-spacing:.14em;font-weight:700;color:#cfeed8">${e(S.decision)}</div><div style="font-size:32px;font-weight:800;margin-top:6px">${e(X.dec(v.decision) || "—")}</div></div>
+        <div class="kp" style="grid-template-columns:1fr 1fr"><div><small>${e(S.est)}</small><b style="font-size:28px">${v.est_value ? e(money(v.est_value)) : "—"}</b></div><div><small>${e(S.due)}</small><b style="font-size:24px">${v.quote_due ? e(X.D(v.quote_due)) : "—"}</b></div></div>
+        <div style="border:1px solid #dfe8e1;border-radius:16px;padding:14px 18px;font-size:15px;line-height:1.45"><b style="display:block;font-size:12px;letter-spacing:.08em;color:#5d6e63">${e(S.team)}</b>${e(v.proposed_team || "—")}</div></div>
+        <div><table><thead><tr><th style="width:44px">${e(S.aNo)}</th><th>${e(S.aAct)}</th><th style="width:210px">${e(S.aWho)}</th><th style="width:150px">${e(S.aBy)}</th></tr></thead><tbody>
+        ${(v.actions || []).slice(0, 8).map((a, i) => { const p = byId("staff", a.who) || {}; return `<tr><td>${i + 1}</td><td><b>${e(a.action)}</b></td><td>${e(p.name || "")}<br><small style="color:#7b8b80">${e(p.title || "")}</small></td><td>${a.by ? e(X.D(a.by)) : ""}</td></tr>`; }).join("")}</tbody></table></div></div>${ft}</div>`;
+      case "thanks": return thanks(s.mode === "client" ? (s.has("team") || s.has("pteam") ? who : "") : S.questions + ": " + who);
+      case "ccover": return cover(S.summary, [s.has("date") && v.visit_date && [S.visit, X.D(v.visit_date)], s.has("scope") && (v.scopes || []).length && [S.scope, S.trades(v.scopes.length)], s.has("meas") && v.floor_area && [S.area, String(v.floor_area).replace(/^about /, "~")]].filter(Boolean),
+        s.has("team") ? S.visitedBy + " " + X.vis.map((x) => x.name).join(", ") : "");
+      case "creq": { const tiles = svpReqTiles(s), map = s.has("map") && hasSitePin(v);
+        const left = `<div>${s.has("req") && v.requirements ? `<div style="background:#f3f8f3;border-radius:18px;padding:26px 28px"><div class="k">${e(S.asked)}</div><p style="font-size:${String(v.requirements).length > 260 ? 17 : map ? 21 : 24}px;line-height:1.45;margin:10px 0 0;font-weight:600">${e(v.requirements)}</p></div>` : ""}
+          ${s.has("scope") && (v.scopes || []).length ? `<div style="margin-top:20px">${chipsScope(17)}</div>` : ""}</div>`;
+        const right = map ? `<div>${mapBox(tiles.length > 2 ? 230 : 300)}${tiles.length ? `<div style="margin-top:14px">${kp(tiles, true)}</div>` : ""}</div>` : tiles.length ? kp(tiles) : "";
+        return `<div class="gs">${top(S.cReq, S.tcReq)}<div class="body" style="display:grid;grid-template-columns:${right ? (map ? "1fr 1fr" : "1.1fr 1fr") : "1fr"};gap:36px;align-items:start">${left}${right}</div>${ft}</div>`; }
+      case "cfound": return `<div class="gs">${top(S.cFound, S.tcFound)}<div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:start"><div>${condTable(false)}</div><div><div class="k" style="margin-bottom:10px">${e(S.notes)}</div>${consCards(on, 1, false)}</div></div>${ft}</div>`;
+      case "ccond": return `<div class="gs">${top(S.cFound, S.tcFound2)}<div class="body">${condTable(s.has("condnote"))}</div>${ft}</div>`;
+      case "cnotes": return `<div class="gs">${top(S.notes, S.tcNotes)}<div class="body">${consCards(on, 3, true)}</div>${ft}</div>`;
+      case "cview": { const b = [s.has("opp") && v.opportunities && box(S.opps, v.opportunities, "#eef7f0", "#2f8a4f"), s.has("risk") && v.risks && box(S.check, v.risks, "#fff6e6", "#9a6a00")].filter(Boolean);
+        return `<div class="gs">${top(S.cView, S.tcView)}<div class="body" style="display:grid;grid-template-columns:repeat(${b.length},1fr);gap:30px">${b.join("")}</div>${ft}</div>`; }
+      case "cphotos": return `<div class="gs">${top(S.cPh, S.tPh)}${photoGrid(s.ph)}${ft}</div>`;
+      case "cnext": { const st = svpSteps(s), acts = s.has("acts") && (v.actions || []).length;
+        return `<div class="gs">${top(S.cNext, S.tcNext)}<div class="body" style="display:grid;grid-template-columns:${acts ? (st.length ? "420px 1fr" : "1fr") : "1fr"};gap:32px;align-items:start">
+          ${st.length ? `<div style="display:grid;grid-template-columns:${acts ? "1fr" : "repeat(" + Math.min(st.length, 3) + ",1fr)"};gap:16px;${!acts && st.length === 1 ? "max-width:640px" : ""}">${st.map(([l, t], i) => `<div style="border:1px solid #dfe8e1;border-radius:18px;padding:22px;background:#fbfdfb"><div style="width:40px;height:40px;border-radius:12px;background:#1f6b3a;color:#fff;font-weight:800;font-size:18px;line-height:40px;text-align:center">${i + 1}</div><div style="font-size:13px;font-weight:700;letter-spacing:.08em;color:#5d6e63;margin-top:14px;text-transform:uppercase">${e(l)}</div><div style="font-size:${acts ? 18 : 21}px;font-weight:700;margin-top:6px;line-height:1.35">${e(t)}</div></div>`).join("")}</div>` : ""}
+          ${acts ? `<table><thead><tr><th>${e(S.aAct)}</th><th style="width:190px">${e(S.aWho)}</th><th style="width:150px">${e(S.aBy)}</th></tr></thead><tbody>${v.actions.slice(0, 8).map((a) => `<tr><td><b>${e(a.action)}</b></td><td>${e(staffName(a.who))}</td><td>${a.by ? e(X.D(a.by)) : ""}</td></tr>`).join("")}</tbody></table>` : ""}</div>${ft}</div>`; }
+      default: { const pts = wLines(s.text);
+        return `<div class="gs">${top(S.report, s.title || "")}<div class="body"><ul>${pts.slice(0, 14).map((x) => `<li style="font-size:${pts.length > 7 ? 18 : 22}px;margin:10px 0">${e(x)}</li>`).join("")}</ul></div>${ft}</div>`; }
+    }
+  }
+  async function svpPdf(slides, fileName, lang) {
+    ensureSlideCss(); toast(lang === "km" ? "កំពុងបង្កើត PDF…" : "Making the slides…");
+    const host = document.createElement("div"); host.className = "notr nonames"; host.style.cssText = "position:fixed;left:-20000px;top:0;width:1280px"; document.body.appendChild(host);
+    try {
+      await Promise.all(PDF_LIBS.map(loadScript));
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      host.innerHTML = slides.map((s, i) => svpHtml(s, i + 1)).join("");
+      await resolveRefsIn(host).catch(() => {});
+      await pdfLocalizeImgs(host);
+      await new Promise((r) => setTimeout(r, 300));
+      const pdf = new window.jspdf.jsPDF({ orientation: "landscape", unit: "px", format: [1280, 720], compress: true, hotfixes: ["px_scaling"] });
+      const pages = [...host.querySelectorAll(".gs")];
+      for (let i = 0; i < pages.length; i++) {
+        const cv = await pdfCanvas(pages[i], { scale: isIOS() ? 1.2 : 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false });
+        if (i) pdf.addPage([1280, 720], "landscape");
+        pdf.addImage(cv.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 1280, 720); cv.width = cv.height = 0;
+      }
+      host.remove();
+      pdfDeliver(pdf.output("blob"), fileName);
+    } catch (err) { host.remove(); toast("Could not make the slides: " + ((err && err.message) || err), true); }
+  }
+  async function svpPptx(slides, fileName, lang) {
+    toast(lang === "km" ? "កំពុងបង្កើត PowerPoint…" : "Making the PowerPoint…");
+    try {
+      await loadScript(PPTX_LIB);
+      const X = slides[0].X, { S, v } = X, P = new window.PptxGenJS(); P.layout = "LAYOUT_WIDE"; P.title = v.svr_no + " " + (v.client || ""); P.company = "Green In Design Co., Ltd";
+      const FONT = X.km ? "Noto Sans Khmer" : "Calibri", G = "1F6B3A", G2 = "2F8A4F", INK = "17301F", MUTE = "5D6E63", LINE = "DFE8E1";
+      const logo = await asDataUrl("img/logo-landscape.png"), mark = await asDataUrl("img/logo-mark.png");
+      // photos go in as JPEG (an SVG or a very large photo is turned into a normal picture first)
+      const asJpeg = async (src) => { const d = await asDataUrl(src); if (!d) return null;
+        try { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d; });
+          const k = Math.min(1, 1600 / (im.naturalWidth || 1600)), cv = document.createElement("canvas"); cv.width = Math.round((im.naturalWidth || 1600) * k); cv.height = Math.round((im.naturalHeight || 1000) * k);
+          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); return cv.toDataURL("image/jpeg", 0.85); } catch (e) { return /^data:image\/(png|jpe?g)/.test(d) ? d : null; } };
+      const pics = {}; for (const s of slides) for (const p of (s.k === "photos" ? X.photos.slice(0, 6) : s.ph || [])) if (!(p.src in pics)) pics[p.src] = await asJpeg(p.src);
+      const head = (sl, k, t) => { sl.addText(k, { x: 0.6, y: 0.35, w: 9, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2, charSpacing: 2 }); sl.addText(t, { x: 0.6, y: 0.62, w: 10, h: 0.6, fontFace: FONT, fontSize: 28, bold: true, color: INK, fit: "shrink" });
+        if (logo) sl.addImage({ data: logo, x: 11.0, y: 0.42, w: 1.75, h: 0.45, sizing: { type: "contain", w: 1.75, h: 0.45 } }); };
+      const foot = (sl, s, n) => { sl.addShape(P.ShapeType.line, { x: 0.6, y: 6.95, w: 12.13, h: 0, line: { color: "E3EAE4", width: 0.75 } });
+        sl.addText(s.mode === "client" ? S.prepared(v.client) : S.foot, { x: 0.6, y: 7.0, w: 7, h: 0.3, fontFace: FONT, fontSize: 9, color: "7B8B80" }); sl.addText(v.svr_no + (s.mode === "client" ? "" : " · " + v.client) + " · " + n, { x: 6.7, y: 7.0, w: 6.03, h: 0.3, fontFace: FONT, fontSize: 9, color: "7B8B80", align: "right" }); };
+      const tile = (sl, x, y, w, h, label, value, fs) => { sl.addShape(P.ShapeType.roundRect, { x, y, w, h, fill: { color: "FBFDFB" }, line: { color: LINE, width: 0.75 }, rectRadius: 0.12 });
+        sl.addText(String(label).toUpperCase(), { x: x + 0.18, y: y + 0.1, w: w - 0.3, h: 0.28, fontFace: FONT, fontSize: 9, bold: true, color: MUTE });
+        sl.addText(String(value), { x: x + 0.18, y: y + 0.36, w: w - 0.3, h: h - 0.45, fontFace: FONT, fontSize: fs || 20, bold: true, color: "1F5133", valign: "top", fit: "shrink" }); };
+      const tiles = (sl, items, x, y, w, cols, h, fs) => { const gw = 0.2, cw = (w - (cols - 1) * gw) / cols; items.forEach(([l, val], j) => tile(sl, x + (j % cols) * (cw + gw), y + Math.floor(j / cols) * (h + gw), cw, h, l, val, fs)); };
+      const green = (sl) => { sl.background = { color: G }; sl.addShape(P.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 7.5, fill: { type: "solid", color: "0F3A22", transparency: 55 }, line: { color: "0F3A22", transparency: 100 } }); if (mark) sl.addImage({ data: mark, x: 8.6, y: 1.1, w: 5.3, h: 5.3, transparency: 92 }); };
+      const mapPic = (sl, x, y, w, h) => { if (X.mapImg) sl.addImage({ data: X.mapImg, x, y, w, h, sizing: { type: "cover", w, h } });
+        else { sl.addShape(P.ShapeType.roundRect, { x, y, w, h, fill: { color: "EEF3EE" }, line: { color: "EEF3EE" }, rectRadius: 0.18 }); sl.addText(hasSitePin(v) ? S.pin + " " + Number(v.lat).toFixed(5) + ", " + Number(v.lng).toFixed(5) : S.noMap, { x, y, w, h, fontFace: FONT, fontSize: 12, color: MUTE, align: "center", valign: "middle" }); } };
+      const card = (sl, x, y, w, h, fill) => sl.addShape(P.ShapeType.roundRect, { x, y, w, h, fill: { color: fill }, line: { color: fill }, rectRadius: 0.18 });
+      const textBox = (sl, x, y, w, h, kick, txt, col, fill, fs) => { card(sl, x, y, w, h, fill); sl.addText([{ text: kick, options: { fontSize: 11, bold: true, color: col, breakLine: true } }, { text: " ", options: { fontSize: 6, breakLine: true } }, { text: txt, options: { fontSize: fs || 18, color: INK, bold: !!fs } }], { x: x + 0.25, y: y + 0.2, w: w - 0.5, h: h - 0.4, fontFace: FONT, valign: "top", fit: "shrink" }); };
+      const condRows = (notes) => { const conds = (v.conditions || []).filter((c) => c.cond || c.note).slice(0, 9);
+        return [[S.cScope, S.cCond].concat(notes ? [S.cSaw] : []).map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat(conds.map((c) => [{ text: X.T(c.scope), options: { bold: true } },
+          { text: c.cond === "None" && v && slides[0].mode === "client" ? S.notExisting : X.cond(c.cond || ""), options: { bold: true, color: c.cond === "Good" ? "1F6B38" : c.cond === "Fair" ? "8A5A00" : c.cond === "Poor" ? "A3302B" : MUTE } }].concat(notes ? [c.note || ""] : []))); };
+      const consList = (sl, keys, x, y, w, cols, h, showOff) => { const gw = 0.18, cw = (w - (cols - 1) * gw) / cols; keys.forEach((k, j) => { const y2 = y + Math.floor(j / cols) * (h + gw), x2 = x + (j % cols) * (cw + gw), on = (v.constraints || []).includes(k);
+        sl.addShape(P.ShapeType.roundRect, { x: x2, y: y2, w: cw, h, fill: { color: on ? "F1F8F2" : "FAFBFA" }, line: { color: on ? "CFE6D5" : "E6EBE7", width: 0.75 }, rectRadius: 0.12 });
+        sl.addText((on ? "✓  " : "–  ") + X.cons(k), { x: x2 + 0.15, y: y2, w: cw - 0.3, h, fontFace: FONT, fontSize: h > 0.8 ? 15 : 12, bold: true, color: on ? INK : "8A978E", valign: "middle", fit: "shrink" }); }); };
+      const photoGrid = (sl, ph) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), pad = c === 1 ? 1.7 : c === 4 ? 1.25 : 0, W = 12.13 - 2 * pad, cw = (W - (cols - 1) * 0.25) / cols, ph2 = c === 1 ? 4.5 : rows === 1 ? 3.9 : 2.05;
+        ph.forEach((p, j) => { const x = 0.6 + pad + (j % cols) * (cw + 0.25), y = 1.4 + Math.floor(j / cols) * (ph2 + 0.55), d = pics[p.src];
+          if (d) sl.addImage({ data: d, x, y, w: cw, h: ph2, sizing: { type: "cover", w: cw, h: ph2 } }); else sl.addShape(P.ShapeType.rect, { x, y, w: cw, h: ph2, fill: { color: "EEF3EE" }, line: { color: "EEF3EE" } });
+          sl.addText([{ text: String(j + 1), options: { bold: true, color: G } }, { text: " · " + (p.cap || "") }], { x, y: y + ph2 + 0.03, w: cw, h: 0.35, fontFace: FONT, fontSize: 11, color: INK }); }); };
+      const cover = (sl, kick, chips, bottom, s) => { green(sl);
+        sl.addShape(P.ShapeType.roundRect, { x: 0.65, y: 0.6, w: 2.3, h: 0.75, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.12 }); if (logo) sl.addImage({ data: logo, x: 0.8, y: 0.68, w: 2.0, h: 0.58, sizing: { type: "contain", w: 2.0, h: 0.58 } });
+        sl.addText(kick, { x: 0.65, y: 2.0, w: 8, h: 0.35, fontFace: FONT, fontSize: 13, bold: true, color: "BFE3C8", charSpacing: 3 });
+        sl.addText(v.client || "", { x: 0.65, y: 2.4, w: 8.2, h: 1.0, fontFace: FONT, fontSize: 40, bold: true, color: "FFFFFF", fit: "shrink" });
+        const sub = [s.mode === "internal" || s.has("addr") ? v.address : "", s.mode === "internal" ? [X.D(v.visit_date), [v.time_from, v.time_to].filter(Boolean).join("–"), X.work(v.work_type)].filter(Boolean).join(" · ") : ""].filter(Boolean).join("\n");
+        if (sub) sl.addText(sub, { x: 0.65, y: 3.4, w: 8, h: 0.8, fontFace: FONT, fontSize: 16, color: "DCEEE0", valign: "top" });
+        chips.forEach(([k, val], j) => { const x = 0.65 + j * 2.45;
+          sl.addShape(P.ShapeType.roundRect, { x, y: 4.45, w: 2.25, h: 0.95, fill: { color: "FFFFFF", transparency: 88 }, line: { color: "FFFFFF", transparency: 70 }, rectRadius: 0.12 });
+          sl.addText(String(k).toUpperCase(), { x: x + 0.15, y: 4.52, w: 2.0, h: 0.25, fontFace: FONT, fontSize: 8.5, color: "BFE3C8" }); sl.addText(String(val), { x: x + 0.15, y: 4.77, w: 2.0, h: 0.5, fontFace: FONT, fontSize: 20, bold: true, color: "FFFFFF", fit: "shrink" }); });
+        if (bottom) sl.addText(bottom, { x: 0.65, y: 6.85, w: 11, h: 0.3, fontFace: FONT, fontSize: 11, color: "BFE3C8" }); };
+      const who = [X.author.name, X.author.title].filter(Boolean).join(", ");
+      slides.forEach((s, i) => {
+        const n = i + 1, sl = P.addSlide();
+        switch (s.k) {
+          case "cover": cover(sl, S.report + " · " + v.svr_no, [(v.budget_min || v.budget_max) && [S.budget, X.kmoney(v.budget_min || 0, v.budget_max || 0)], v.floor_area && [S.area, String(v.floor_area).replace(/^about /, "~")], v.decision && [S.recom, v.decision === "More info" ? "Info" : v.decision]].filter(Boolean), S.visitedBy + " " + X.vis.map((x) => x.name).join(", "), s); return;
+          case "ccover": cover(sl, S.summary, [s.has("date") && v.visit_date && [S.visit, X.D(v.visit_date)], s.has("scope") && (v.scopes || []).length && [S.scope, S.trades(v.scopes.length)], s.has("meas") && v.floor_area && [S.area, String(v.floor_area).replace(/^about /, "~")]].filter(Boolean), s.has("team") ? S.visitedBy + " " + X.vis.map((x) => x.name).join(", ") : "", s); return;
+          case "thanks": green(sl); sl.addShape(P.ShapeType.roundRect, { x: 5.17, y: 2.0, w: 3.0, h: 0.95, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.14 }); if (logo) sl.addImage({ data: logo, x: 5.35, y: 2.1, w: 2.64, h: 0.75, sizing: { type: "contain", w: 2.64, h: 0.75 } });
+            sl.addText(S.thanks, { x: 0, y: 3.3, w: 13.33, h: 0.8, fontFace: FONT, fontSize: 38, bold: true, color: "FFFFFF", align: "center" });
+            sl.addText(s.mode === "client" ? (s.has("team") || s.has("pteam") ? who : "") : S.questions + ": " + who, { x: 0, y: 4.1, w: 13.33, h: 0.4, fontFace: FONT, fontSize: 16, color: "DCEEE0", align: "center" });
+            sl.addText(S.line, { x: 0, y: 4.75, w: 13.33, h: 0.35, fontFace: FONT, fontSize: 12, color: "BFE3C8", align: "center" }); return;
+          case "glance": head(sl, S.kGlance, S.tGlance);
+            tiles(sl, [[S.work, X.work(v.work_type || "—")], [S.budget, v.budget_min || v.budget_max ? money(v.budget_min || 0) + " – " + money(v.budget_max || 0) : "—"], [S.timeline, v.timeline || "—"], [S.source, v.lead_source || "—"]], 0.6, 1.55, 5.9, 2, 1.25, 18);
+            tile(sl, 0.6, 4.25, 5.9, 1.0, S.contact, [v.contact_name, v.contact_phone, v.contact_telegram].filter(Boolean).join(" · ") || "—", 16);
+            mapPic(sl, 6.85, 1.55, 5.88, 3.3); sl.addText([{ text: S.site + ": ", options: { bold: true } }, { text: v.address || "" }], { x: 6.85, y: 4.95, w: 5.88, h: 0.4, fontFace: FONT, fontSize: 13, color: INK });
+            sl.addText(S.scope + ": " + (v.scopes || []).map(X.T).join(" · "), { x: 6.85, y: 5.35, w: 5.88, h: 0.35, fontFace: FONT, fontSize: 11, color: MUTE }); foot(sl, s, n); return;
+          case "req": head(sl, S.kReq, S.tReq); textBox(sl, 0.6, 1.55, 6.6, 5.1, S.words, v.requirements || "—", G2, "F3F8F3", 18);
+            sl.addText(S.forGid, { x: 7.6, y: 1.55, w: 5, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2 });
+            sl.addText((v.scopes || []).map(X.T).join("  ·  "), { x: 7.6, y: 1.9, w: 5.13, h: 0.9, fontFace: FONT, fontSize: 15, bold: true, color: G, valign: "top", fit: "shrink" });
+            tiles(sl, [[S.plot, v.plot_size || "—"], [S.floors, v.floors || "—"], [S.height, v.floor_height || "—"], [S.total, v.floor_area || "—"]], 7.6, 3.0, 5.13, 2, 1.2, 18); foot(sl, s, n); return;
+          case "cond": case "ccond": { head(sl, s.k === "cond" ? S.kCond : S.cFound, s.k === "cond" ? S.tCond : S.tcFound2); const notes = s.k === "cond" || s.has("condnote");
+            sl.addTable(condRows(notes), { x: 0.6, y: 1.55, w: 12.13, fontFace: FONT, fontSize: 13, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45, colW: notes ? [2.2, 1.6, 8.33] : [6, 6.13] }); foot(sl, s, n); return; }
+          case "cfound": head(sl, S.cFound, S.tcFound);
+            sl.addTable(condRows(false), { x: 0.6, y: 1.55, w: 5.9, fontFace: FONT, fontSize: 13, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45, colW: [3.2, 2.7] });
+            sl.addText(S.notes, { x: 6.85, y: 1.55, w: 5, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2 }); consList(sl, v.constraints || [], 6.85, 1.95, 5.88, 1, 0.5); foot(sl, s, n); return;
+          case "cons": head(sl, S.kCons, S.tCons); consList(sl, SVR_CONSTRAINTS.map((c) => c[0]), 0.6, 1.6, 12.13, 3, 1.2, true); foot(sl, s, n); return;
+          case "cnotes": head(sl, S.notes, S.tcNotes); consList(sl, v.constraints || [], 0.6, 1.6, 12.13, 3, 1.2); foot(sl, s, n); return;
+          case "risks": head(sl, S.kRisk, S.tRisk); textBox(sl, 0.6, 1.55, 5.95, 3.6, S.risks, v.risks || "—", "A3302B", "FDF1EF"); textBox(sl, 6.78, 1.55, 5.95, 3.6, S.opps, v.opportunities || "—", G2, "EEF7F0"); foot(sl, s, n); return;
+          case "cview": { head(sl, S.cView, S.tcView); const b = [s.has("opp") && v.opportunities && [S.opps, v.opportunities, G2, "EEF7F0"], s.has("risk") && v.risks && [S.check, v.risks, "9A6A00", "FFF6E6"]].filter(Boolean), w = (12.13 - (b.length - 1) * 0.25) / b.length;
+            b.forEach(([k, t, c, f], j) => textBox(sl, 0.6 + j * (w + 0.25), 1.55, w, 3.6, k, t, c, f)); foot(sl, s, n); return; }
+          case "photos": head(sl, S.kPh, S.tPh); photoGrid(sl, X.photos.slice(0, 6)); foot(sl, s, n); return;
+          case "cphotos": head(sl, S.cPh, S.tPh); photoGrid(sl, s.ph); foot(sl, s, n); return;
+          case "creq": { head(sl, S.cReq, S.tcReq); const t = svpReqTiles(s), map = s.has("map") && hasSitePin(v), right = map || t.length, lw = right ? 5.9 : 12.13; let y = 1.55;
+            if (s.has("req") && v.requirements) { textBox(sl, 0.6, y, lw, 2.6, S.asked, v.requirements, G2, "F3F8F3", 17); y += 2.8; }
+            if (s.has("scope") && (v.scopes || []).length) sl.addText((v.scopes || []).map(X.T).join("  ·  "), { x: 0.6, y, w: lw, h: 0.9, fontFace: FONT, fontSize: 15, bold: true, color: G, valign: "top", fit: "shrink" });
+            if (map) { mapPic(sl, 6.85, 1.55, 5.88, t.length > 2 ? 2.6 : 3.4); if (t.length) tiles(sl, t, 6.85, t.length > 2 ? 4.35 : 5.15, 5.88, 2, 0.95, 14); }
+            else if (t.length) tiles(sl, t, 6.85, 1.55, 5.88, t.length <= 2 ? 1 : 2, 1.2, 18);
+            foot(sl, s, n); return; }
+          case "rec": { head(sl, S.kRec, S.tRec); card(sl, 0.6, 1.55, 4.4, 1.45, G);
+            sl.addText([{ text: S.decision, options: { fontSize: 10, bold: true, color: "CFEED8", breakLine: true } }, { text: X.dec(v.decision) || "—", options: { fontSize: 24, bold: true, color: "FFFFFF" } }], { x: 0.85, y: 1.65, w: 4.0, h: 1.25, fontFace: FONT, valign: "top", fit: "shrink" });
+            tiles(sl, [[S.est, v.est_value ? money(v.est_value) : "—"], [S.due, v.quote_due ? X.D(v.quote_due) : "—"]], 0.6, 3.2, 4.4, 2, 1.15, 18);
+            tile(sl, 0.6, 4.55, 4.4, 1.6, S.team, v.proposed_team || "—", 12);
+            const rows = [[S.aNo, S.aAct, S.aWho, S.aBy].map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat((v.actions || []).slice(0, 8).map((a, j) => [String(j + 1), { text: a.action || "", options: { bold: true } }, staffName(a.who), a.by ? X.D(a.by) : ""]));
+            sl.addTable(rows, { x: 5.3, y: 1.55, w: 7.43, fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45, colW: [0.5, 3.4, 1.9, 1.63] }); foot(sl, s, n); return; }
+          case "cnext": { head(sl, S.cNext, S.tcNext); const st = svpSteps(s), acts = s.has("acts") && (v.actions || []).length;
+            if (acts) { st.forEach(([l, t], j) => tile(sl, 0.6, 1.55 + j * 1.1, 4.4, 0.95, l, t, 13));
+              const rows = [[S.aAct, S.aWho, S.aBy].map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat(v.actions.slice(0, 8).map((a) => [{ text: a.action || "", options: { bold: true } }, staffName(a.who), a.by ? X.D(a.by) : ""]));
+              sl.addTable(rows, { x: st.length ? 5.3 : 0.6, y: 1.55, w: st.length ? 7.43 : 12.13, fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45 }); }
+            else tiles(sl, st, 0.6, 1.55, st.length === 1 ? 6 : 12.13, Math.min(3, st.length), 1.7, 16);
+            foot(sl, s, n); return; }
+          default: head(sl, S.report, s.title || "");
+            sl.addText(wLines(s.text).map((t) => ({ text: t, options: { bullet: true, breakLine: true } })), { x: 0.6, y: 1.6, w: 12.13, h: 5.1, fontFace: FONT, fontSize: 18, color: INK, valign: "top", paraSpaceAfter: 8, fit: "shrink" }); foot(sl, s, n);
+        }
+      });
+      const PT = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+      let blob = await P.write({ outputType: "blob" });
+      try { await loadScript(ZIP_LIB); const z = await window.JSZip.loadAsync(blob), out = new window.JSZip();
+        for (const k of Object.keys(z.files)) { const f = z.files[k]; if (!f.dir) out.file(k, await f.async("uint8array"), { createFolders: false }); }
+        blob = await out.generateAsync({ type: "blob", mimeType: PT, compression: "DEFLATE" }); } catch (e) { /* keep the file as made */ }
+      deliverFile(blob instanceof Blob ? blob : new Blob([blob], { type: PT }), fileName);
+    } catch (err) { toast("Could not make the PowerPoint: " + ((err && err.message) || err), true); }
+  }
+  const svpFile = (v, mode, lang, ext) => v.svr_no + (mode === "client" ? "-client" : "-internal") + "-" + (lang === "km" ? "KH" : "EN") + "." + ext;
+  const svpPaint = (sc, html) => { ensureSlideCss(); sc.innerHTML = html; sc.classList.add("notr", "nonames"); resolveRefsIn(sc).catch(() => {});
+    const fit = () => { if (sc.parentElement) sc.style.transform = "scale(" + (sc.parentElement.clientWidth / 1280) + ")"; }; fit(); requestAnimationFrame(fit); };
+  async function svpKeep(v, patchObj) { // saved quietly: the choice still works this time if saving fails
+    if (!svrCanEdit(me(), v)) return;
+    const deck = Object.assign({}, v.deck || {}, patchObj);
+    try { await Store.update("site_visits", v.id, { deck }); v.deck = deck; } catch (e) { /* keep going */ }
+  }
+  // ---- internal: tick, order, own slides (like the weekly deck) ----
+  function svpOpenInternal(v) {
+    if (!svpCan(me())) return;
+    const edit = svrCanEdit(me(), v);
+    let list = svpInternalList(v), lang = window.I18N && I18N.lang === "km" ? "km" : "en", sel = 0, mapImg = null;
+    const name = (s) => s.k === "custom" ? (s.title || "My slide") : SVP_NAMES[s.k];
+    const keep = () => edit && svpKeep(v, { internal: list });
+    const editCustom = (s, done) => formModal(s.title ? "Edit slide" : "Add my own slide", [{ name: "title", label: "Slide title", value: s.title || "", required: true }, { name: "text", label: "Points (one per line)", type: "textarea", value: s.text || "" }],
+      async (x) => { s.title = String(x.title || "").trim(); s.text = String(x.text || ""); modalBack(); done(); return false; }, "Save slide");
+    const paint = (m) => {
+      m.querySelector(".modal-body").innerHTML = `<p class="muted small">The full report for the team. Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.</p>
+        <div class="pr-wrap"><ol class="pr-list">${list.map((s, i) => `<li class="${i === sel ? "on" : ""}" data-i="${i}"><label class="chk"><input type="checkbox" class="pr-on" data-i="${i}" ${s.on !== false ? "checked" : ""}> <span>${esc(name(s))}</span></label>
+          <span class="pr-act"><button type="button" class="btn small pr-up" data-i="${i}" aria-label="Move up" ${i ? "" : "disabled"}>↑</button><button type="button" class="btn small pr-dn" data-i="${i}" aria-label="Move down" ${i < list.length - 1 ? "" : "disabled"}>↓</button>${s.k === "custom" ? `<button type="button" class="btn small pr-ed" data-i="${i}">Edit</button><button type="button" class="btn small pr-rm" data-i="${i}" aria-label="Remove slide">×</button>` : ""}</span></li>`).join("")}</ol>
+        <div class="pr-prev"><div class="pr-scale"></div></div></div>
+        <button type="button" class="btn small" id="pr-add">+ Add my own slide</button>
+        <div class="form-actions"><label class="field pr-lang"><span>Language</span><select id="pr-lang"><option value="en" ${lang === "en" ? "selected" : ""}>English</option><option value="km" ${lang === "km" ? "selected" : ""}>ខ្មែរ</option></select></label>
+          <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
+      if (typeof translateNow === "function") translateNow(m);
+      const s = list[sel], chosen = () => svpInternal(v, lang, list, mapImg);
+      if (s) { const one = svpInternal(v, lang, [Object.assign({}, s, { on: true, title: s.title || (s.k === "custom" ? "…" : "") })], mapImg)[0]; const idx = list.filter((x) => x.on !== false).indexOf(s) + 1;
+        svpPaint(m.querySelector(".pr-scale"), one ? svpHtml(one, idx || "–") : ""); }
+      m.querySelectorAll(".pr-list li").forEach((li) => li.addEventListener("click", (e) => { if (e.target.closest("button, input")) return; sel = Number(li.dataset.i); paint(m); }));
+      m.querySelectorAll(".pr-on").forEach((c) => c.onchange = () => { list[c.dataset.i].on = c.checked; keep(); });
+      m.querySelectorAll(".pr-up").forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); [list[i - 1], list[i]] = [list[i], list[i - 1]]; sel = i - 1; keep(); paint(m); });
+      m.querySelectorAll(".pr-dn").forEach((b) => b.onclick = () => { const i = Number(b.dataset.i); [list[i + 1], list[i]] = [list[i], list[i + 1]]; sel = i + 1; keep(); paint(m); });
+      m.querySelectorAll(".pr-rm").forEach((b) => b.onclick = () => { list.splice(Number(b.dataset.i), 1); sel = Math.max(0, sel - 1); keep(); paint(m); });
+      m.querySelectorAll(".pr-ed").forEach((b) => b.onclick = () => editCustom(list[b.dataset.i], () => { keep(); paint($("#modal")); }));
+      m.querySelector("#pr-add").onclick = () => { const s2 = { k: "custom", id: "c" + Date.now().toString(36), title: "", text: "", on: true }; editCustom(s2, () => { const at = list.findIndex((x) => x.k === "thanks"); list.splice(at < 0 ? list.length : at, 0, s2); sel = list.indexOf(s2); keep(); paint($("#modal")); }); };
+      m.querySelector("#pr-lang").onchange = (e) => { lang = e.target.value; paint(m); };
+      m.querySelector("#pr-pdf").onclick = () => { const c = chosen(); if (!c.length) return toast("Tick at least one slide.", true); svpPdf(c, svpFile(v, "internal", lang, "pdf"), lang); };
+      m.querySelector("#pr-pptx").onclick = () => { const c = chosen(); if (!c.length) return toast("Tick at least one slide.", true); svpPptx(c, svpFile(v, "internal", lang, "pptx"), lang); };
+    };
+    openModal("Presentation (internal) · " + v.svr_no, "", (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide"); paint(m);
+      svpMap(v).then((d) => { mapImg = d; const md = $("#modal"); if (d && md && md.querySelector("#pr-pptx") && md.querySelector(".pr-list")) paint(md); }); });
+  }
+  // ---- for the client: choose what to show, the slides fit the choice ----
+  function svpOpenClient(v) {
+    if (!svpCan(me())) return;
+    const edit = svrCanEdit(me(), v), ch = svpClientChoice(v);
+    let sel = ch.sel, photos = ch.photos, lang = window.I18N && I18N.lang === "km" ? "km" : "en", at = 1, mapImg = null, remember = true;
+    const deck = () => svpClient(v, lang, sel, photos, mapImg);
+    const paint = (m) => {
+      const d = deck(); at = Math.min(at, d.length - 1);
+      m.querySelector(".modal-body").innerHTML = `<p class="muted small">Choose what the client may see. Things marked <b>Internal</b> are off at the start. The slides arrange themselves to fit what you choose.</p>
+        <div class="svp-wrap"><div class="svp-pick">${SVP_FIELDS.map(([g, fs]) => `<fieldset class="svp-g"><legend>${esc(g)}</legend><span class="svp-all"><button type="button" class="linkb" data-all="${esc(g)}">All</button> · <button type="button" class="linkb" data-none="${esc(g)}">None</button></span>
+          <div class="svp-fs">${fs.map(([k, l, , int]) => `<label class="chk"><input type="checkbox" class="svp-f" value="${k}" ${sel.includes(k) ? "checked" : ""}> <span>${esc(l)}${int ? ' <span class="tag bad svp-int">Internal</span>' : ""}</span></label>`).join("")}</div></fieldset>`).join("")}
+          <fieldset class="svp-g"><legend>Photos</legend><span class="svp-all muted small">${photos.length} of ${(v.photos || []).length} · up to 6</span>
+          <div class="svp-ph">${(v.photos || []).map((p, i) => `<button type="button" class="svp-p ${photos.includes(i) ? "on" : ""}" data-p="${i}" aria-pressed="${photos.includes(i)}" aria-label="Photo ${i + 1}" style="background-image:url('${cssUrl(p)}')"></button>`).join("") || '<span class="muted small">No photos in this report.</span>'}</div></fieldset></div>
+        <div class="svp-side"><div class="pr-prev"><div class="pr-scale"></div></div><div class="svp-nav"><b>${d.length} slides</b><span><button type="button" class="btn small" id="svp-prev" aria-label="Previous slide" ${at ? "" : "disabled"}>‹</button> slide ${at + 1} of ${d.length} <button type="button" class="btn small" id="svp-next" aria-label="Next slide" ${at < d.length - 1 ? "" : "disabled"}>›</button></span></div>
+          <div class="svp-warn">Budget, risks, decision, estimated value, lead source and internal actions are hidden unless you tick them. Read the photo captions and scope notes before sending.</div>
+          ${edit ? `<label class="chk svp-rem"><input type="checkbox" id="svp-rem" ${remember ? "checked" : ""}> <span>Remember my choice for this report</span></label>` : ""}</div></div>
+        <div class="form-actions"><label class="field pr-lang"><span>Language</span><select id="pr-lang"><option value="en" ${lang === "en" ? "selected" : ""}>English</option><option value="km" ${lang === "km" ? "selected" : ""}>ខ្មែរ</option></select></label>
+          <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
+      if (typeof translateNow === "function") translateNow(m);
+      svpPaint(m.querySelector(".pr-scale"), svpHtml(d[at], at + 1));
+      const fields = (g) => (SVP_FIELDS.find((x) => x[0] === g) || [0, []])[1].map((f) => f[0]);
+      m.querySelectorAll(".svp-f").forEach((c) => c.onchange = () => { sel = c.checked ? sel.concat(c.value) : sel.filter((k) => k !== c.value); paint(m); });
+      m.querySelectorAll("[data-all]").forEach((b) => b.onclick = () => { sel = [...new Set(sel.concat(fields(b.dataset.all)))]; paint(m); });
+      m.querySelectorAll("[data-none]").forEach((b) => b.onclick = () => { const f = fields(b.dataset.none); sel = sel.filter((k) => !f.includes(k)); paint(m); });
+      m.querySelectorAll(".svp-p").forEach((b) => b.onclick = () => { const i = Number(b.dataset.p); if (photos.includes(i)) photos = photos.filter((x) => x !== i); else if (photos.length >= 6) return toast("Up to 6 photos.", true); else photos = photos.concat(i).sort((a, c) => a - c); paint(m); });
+      const pv = m.querySelector("#svp-prev"), nx = m.querySelector("#svp-next"); pv.onclick = () => { at--; paint(m); }; nx.onclick = () => { at++; paint(m); };
+      const rem = m.querySelector("#svp-rem"); if (rem) rem.onchange = () => { remember = rem.checked; };
+      m.querySelector("#pr-lang").onchange = (e) => { lang = e.target.value; paint(m); };
+      const go = (fn, ext) => { if (edit && remember) svpKeep(v, { client: { sel: sel.slice(), photos: photos.slice() } }); fn(deck(), svpFile(v, "client", lang, ext), lang); };
+      m.querySelector("#pr-pdf").onclick = () => go(svpPdf, "pdf");
+      m.querySelector("#pr-pptx").onclick = () => go(svpPptx, "pptx");
+    };
+    openModal("Presentation for client · " + v.svr_no, "", (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide", "svp-modal"); paint(m);
+      svpMap(v).then((d) => { mapImg = d; const md = $("#modal"); if (d && md && md.querySelector(".svp-pick")) paint(md); }); });
   }
 
   // ================= SHARED for the new modules =================

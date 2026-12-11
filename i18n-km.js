@@ -1329,3 +1329,16 @@ Object.assign(window.GID_KM, { "Other (type your own)…": "ផ្សេងទ�
   "Example: Shop drawing, BOQ, Specification": "ឧទាហរណ៍៖ គំនូរផលិត, BOQ, លក្ខណៈបច្ចេកទេស", "Example: Landscape, Signage, Lighting design": "ឧទាហរណ៍៖ សួនច្បារ, ស្លាកសញ្ញា, រចនាភ្លើង",
   "Shop drawing": "គំនូរផលិត", "Material approval": "អនុម័តសម្ភារៈ", "Specification": "លក្ខណៈបច្ចេកទេស", "Report": "របាយការណ៍", "Landscape": "សួនច្បារ", "Civil": "សំណង់ស៊ីវិល",
   "Type the type.": "សូមវាយប្រភេទ។", "Type the discipline.": "សូមវាយជំនាញ។" });
+// v73: site visit report presentations (internal / for client)
+Object.assign(window.GID_KM, { "▶ Presentation (internal)": "▶ បទបង្ហាញ (ផ្ទៃក្នុង)", "▶ Presentation for client": "▶ បទបង្ហាញសម្រាប់អតិថិជន",
+  "Visit at a glance": "ទិដ្ឋភាពទូទៅនៃការចុះពិនិត្យ", "Existing condition": "ស្ថានភាពបច្ចុប្បន្ន", "Recommendation and actions": "អនុសាសន៍ និងសកម្មភាព",
+  "Visit date and time": "កាលបរិច្ឆេទ និងម៉ោងចុះពិនិត្យ", "GID team on the visit": "ក្រុម GID ដែលចុះពិនិត្យ", "Site location map": "ផែនទីទីតាំង", "Client contact": "ទំនាក់ទំនងអតិថិជន",
+  "Your requirements": "តម្រូវការរបស់លោកអ្នក", "What the client wants": "អ្វីដែលអតិថិជនចង់បាន", "Budget range": "ថវិកាប្រហាក់ប្រហែល", "What we found": "អ្វីដែលយើងបានឃើញ",
+  "Condition by scope": "ស្ថានភាពតាមផ្នែក", "Notes for each scope": "កំណត់ចំណាំតាមផ្នែក", "Our view": "យោបល់របស់យើង", "Next steps": "ជំហានបន្ទាប់", "Quotation date": "ថ្ងៃផ្ញើតារាងតម្លៃ",
+  "Go / no-go decision": "ការសម្រេចចិត្ត ធ្វើ / មិនធ្វើ", "Up to 6 photos.": "រូបថតច្រើនបំផុត ៦។", "No photos in this report.": "របាយការណ៍នេះគ្មានរូបថត។",
+  "Remember my choice for this report": "ចងចាំជម្រើសរបស់ខ្ញុំសម្រាប់របាយការណ៍នេះ", "Previous slide": "ស្លាយមុន", "Next slide": "ស្លាយបន្ទាប់",
+  "Budget, risks, decision, estimated value, lead source and internal actions are hidden unless you tick them. Read the photo captions and scope notes before sending.": "ថវិកា ហានិភ័យ ការសម្រេចចិត្ត តម្លៃប៉ាន់ស្មាន ប្រភពអតិថិជន និងសកម្មភាពផ្ទៃក្នុង ត្រូវបានលាក់ លុះត្រាតែអ្នកធីក។ សូមអានចំណងជើងរូបថត និងកំណត់ចំណាំតាមផ្នែក មុនពេលផ្ញើ។",
+  "Choose what the client may see. Things marked Internal are off at the start. The slides arrange themselves to fit what you choose.": "ជ្រើសរើសអ្វីដែលអតិថិជនអាចឃើញ។ ចំណុចដែលមានសញ្ញា ផ្ទៃក្នុង មិនត្រូវបានធីកពីដំបូង។ ស្លាយរៀបចំខ្លួនឯងតាមអ្វីដែលអ្នកជ្រើសរើស។",
+  "The full report for the team. Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.": "របាយការណ៍ពេញលេញសម្រាប់ក្រុម។ ធីកស្លាយដែលចង់បញ្ចូល ប្តូរលំដាប់ដោយព្រួញ ឬបន្ថែមស្លាយផ្ទាល់ខ្លួន។ បន្ទាប់មកបង្កើត PDF ស្លាយ ឬឯកសារ PowerPoint។" });
+window.GID_KM_PATTERNS.unshift([/^Presentation \(internal\) · (.+)$/, (m) => "បទបង្ហាញ (ផ្ទៃក្នុង) · " + m[1]], [/^Presentation for client · (.+)$/, (m) => "បទបង្ហាញសម្រាប់អតិថិជន · " + m[1]],
+  [/^(\d+) slides$/, (m) => m[1] + " ស្លាយ"], [/^slide (\d+) of (\d+)$/, (m) => "ស្លាយ " + m[1] + " នៃ " + m[2]], [/^(\d+) of (\d+) · up to 6$/, (m) => m[1] + " នៃ " + m[2] + " · ច្រើនបំផុត ៦"]);

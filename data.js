@@ -60,7 +60,7 @@
       requirements: "text", budget_min: "numeric", budget_max: "numeric", timeline: "text", scopes: "jsonb", conditions: "jsonb", constraints: "jsonb",
       plot_size: "text", floors: "text", floor_height: "text", floor_area: "text", risks: "text", opportunities: "text", photos: "jsonb", captions: "jsonb",
       decision: "text", est_value: "numeric", proposed_team: "text", actions: "jsonb", quote_due: "date", quote_value: "numeric", lost_reason: "text",
-      project_id: "text", author_id: "text", approved_by: "text", approved_at: "timestamptz" },
+      project_id: "text", author_id: "text", approved_by: "text", approved_at: "timestamptz", deck: "jsonb" },
     // Variation orders: changes to the contract. Raised → QS price → PM check → MD approves the price → sent to client → client approves → added to an IPC claim
     variations: { vo_no: "text", project_id: "text", title: "text", reason: "text", asked_by: "text", asked_date: "date", time_days: "int", lines: "jsonb", markup_pct: "numeric",
       amount: "numeric", status: "text", evidence: "jsonb", client_evidence: "jsonb", client_ref: "text", claim_id: "text", raised_by: "text", history: "jsonb" },

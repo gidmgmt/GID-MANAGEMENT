@@ -475,7 +475,8 @@ create table public.site_visits (
   project_id text,
   author_id text,
   approved_by text,
-  approved_at timestamptz
+  approved_at timestamptz,
+  deck jsonb
 );
 
 create table public.variations (
@@ -2840,3 +2841,6 @@ alter table public.requests add column if not exists received_photos jsonb;
 alter table public.requests add column if not exists received_by text;
 alter table public.requests add column if not exists received_at timestamptz;
 alter table public.purchase_orders add column if not exists delivered_photos jsonb;
+
+-- v73 (asked by Jack): site visit report presentations. The slide choice (internal deck order, and what the client may see) is kept on the report.
+alter table public.site_visits add column if not exists deck jsonb;

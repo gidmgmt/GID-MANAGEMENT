@@ -266,6 +266,14 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 73
+- **Site visit presentations (asked by Jack):** open a site visit report and there are two new buttons.
+  - **Presentation (internal):** the full report for the team (9 slides: cover, visit at a glance, requirements, condition, constraints, risks and opportunities, photos, recommendation and actions, thank you). Tick, reorder or add your own slide.
+  - **Presentation for client:** tick what the client may see. Budget, risks, opportunities, go / no-go decision, estimated value, lead source, actions and client contact start unticked. Pick up to 6 photos. The slides arrange themselves to fit what you tick. "Remember my choice" keeps the ticks for that report.
+  - Both make **PDF slides** or an editable **PowerPoint**, in English or Khmer. The site pin shows as a satellite picture when there is internet.
+  - Read the photo captions and scope notes before sending to a client.
+- Security: photo links inside pictures are now made safe everywhere.
+
 ## Version 72
 - **Exact amounts (asked by Jack):** money is no longer rounded anywhere: $9,749.50 shows as $9,749.50 (whole amounts stay $9,750). Chart labels show the exact amount.
 - **BOQ budget from Excel:** Cost & Claims → Set BOQ budget → **Upload Excel**. The sections and amounts are filled from the file (summary sheet, or the sub-totals of a detailed BOQ); check and edit them, then Save budget. Typing by hand still works.
