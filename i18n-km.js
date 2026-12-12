@@ -1341,7 +1341,7 @@ Object.assign(window.GID_KM, { "▶ Presentation (internal)": "▶ បទបង�
   "Choose what the client may see. Things marked Internal are off at the start. The slides arrange themselves to fit what you choose.": "ជ្រើសរើសអ្វីដែលអតិថិជនអាចឃើញ។ ចំណុចដែលមានសញ្ញា ផ្ទៃក្នុង មិនត្រូវបានធីកពីដំបូង។ ស្លាយរៀបចំខ្លួនឯងតាមអ្វីដែលអ្នកជ្រើសរើស។",
   "The full report for the team. Tick the slides to include, change their order with the arrows, or add your own slide. Then make the PDF slides or the PowerPoint file.": "របាយការណ៍ពេញលេញសម្រាប់ក្រុម។ ធីកស្លាយដែលចង់បញ្ចូល ប្តូរលំដាប់ដោយព្រួញ ឬបន្ថែមស្លាយផ្ទាល់ខ្លួន។ បន្ទាប់មកបង្កើត PDF ស្លាយ ឬឯកសារ PowerPoint។" });
 window.GID_KM_PATTERNS.unshift([/^Presentation \(internal\) · (.+)$/, (m) => "បទបង្ហាញ (ផ្ទៃក្នុង) · " + m[1]], [/^Presentation for client · (.+)$/, (m) => "បទបង្ហាញសម្រាប់អតិថិជន · " + m[1]],
-  [/^(\d+) slides$/, (m) => m[1] + " ស្លាយ"], [/^slide (\d+) of (\d+)$/, (m) => "ស្លាយ " + m[1] + " នៃ " + m[2]], [/^(\d+) of (\d+) · up to 6$/, (m) => m[1] + " នៃ " + m[2] + " · ច្រើនបំផុត ៦"]);
+  [/^(\d+) slides$/, (m) => m[1] + " ស្លាយ"], [/^slide (\d+) of (\d+)$/, (m) => "ស្លាយ " + m[1] + " នៃ " + m[2]], [/^(\d+) of (\d+) selected$/, (m) => m[1] + " នៃ " + m[2] + " បានជ្រើស"]);
 // v74: site visit drafts
 Object.assign(window.GID_KM, { "Draft": "សេចក្តីព្រាង", "Drafts": "សេចក្តីព្រាង", "kept on this device": "រក្សាទុកនៅលើឧបករណ៍នេះ", "New site visit": window.GID_KM["New site visit"] || "ការចុះពិនិត្យទីតាំងថ្មី",
   "Continue": window.GID_KM["Continue"] || "បន្ត", "Delete draft": "លុបសេចក្តីព្រាង", "Draft deleted": "បានលុបសេចក្តីព្រាង", "Your draft is back": "សេចក្តីព្រាងរបស់អ្នកបានត្រឡប់មកវិញ",

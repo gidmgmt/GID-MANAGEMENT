@@ -266,6 +266,13 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **New tasks panel:** in Projects → Tasks, "New task" now lets you add several tasks at once. For each one you pick or type the task, choose who does it (only people on that project's team), the due date and the priority. "Pick from list" lets you tick many common tasks in one go. When you press **Save and assign**, every person gets an alert for their own task straight away (bell and Telegram).
 - **Project org chart:** always laid out side by side (landscape), on computer and phone. On a phone the whole chart shrinks to fit the screen. Teams the project doesn't have (for example no QS) are left out, so the chart stays tidy.
 
+## Version 75
+- **More than 6 photos in site visit presentations (asked by Jack):** in **Presentation for client** you can now tick as many photos as you need.
+  - Each photo slide holds up to 6 photos. More photos continue on the next slide, shared out evenly (7 photos = 4 + 3) and marked "1/3", "2/3"… in the title. Photo numbers keep counting (7, 8, 9…), so captions stay in order.
+  - New **All** and **None** buttons for photos. The first 6 are still ticked at the start; your choice is remembered for the report as before.
+  - **Presentation (internal)** now shows every photo too (it showed only the first 6).
+  - PDF slides and PowerPoint both follow. The PowerPoint maker now fetches all the photos together, so it is quicker with many photos.
+
 ## Version 74
 - **Drafts (asked by Jack):** what you type in a window is kept on this phone or computer until you save or send it.
   - A tap outside a window, or the phone Back button, no longer closes it once something is typed. Use **Cancel** or **×** to close.

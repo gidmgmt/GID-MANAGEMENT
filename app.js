@@ -5598,9 +5598,17 @@
     return { S, km, lang, L, T, vis, author, v, money0, kmoney, D: (d) => rDate(d, lang), cond: (c) => (km ? L.condMap[c] || c : c), cons: (k) => L.consMap[k] || k, work: (w) => (km ? L.workMap[w] || w : w),
       dec: (d) => L.decMap[d] || d || "", mapImg, photos: (v.photos || []).map((src, i) => ({ src, cap: (v.captions || [])[i] || "" })) };
   }
+  // v75 (asked by Jack): any number of photos. A photo slide holds up to 6; more photos continue on the next slide, shared out evenly (7 = 4 + 3).
+  const svpPhotoPages = (list) => { const n = list.length, pages = Math.ceil(n / 6), per = pages ? Math.ceil(n / pages) : 1, out = []; for (let i = 0; i < n; i += per) out.push({ ph: list.slice(i, i + per), off: i }); return out; };
   function svpInternal(v, lang, list, mapImg) {
-    const X = svpData(v, lang, mapImg), { S } = X;
-    return list.filter((s) => s.on !== false && (s.k !== "custom" || s.title)).map((s) => Object.assign({ X, mode: "internal" }, s));
+    const X = svpData(v, lang, mapImg), out = [];
+    list.filter((s) => s.on !== false && (s.k !== "custom" || s.title)).forEach((s) => {
+      if (s.k !== "photos") return out.push(Object.assign({ X, mode: "internal" }, s));
+      const pp = svpPhotoPages(X.photos);
+      if (!pp.length) return out.push(Object.assign({ X, mode: "internal", ph: [], off: 0, part: 1, parts: 1 }, s));
+      pp.forEach((g, k) => out.push(Object.assign({ X, mode: "internal" }, s, { ph: g.ph, off: g.off, part: k + 1, parts: pp.length })));
+    });
+    return out;
   }
   function svpClient(v, lang, sel, photoIdx, mapImg) {
     const X = svpData(v, lang, mapImg), has = (k) => sel.includes(k), out = [], add = (o) => out.push(Object.assign({ X, mode: "client", has }, o));
@@ -5610,7 +5618,7 @@
     if (has("cond") && conds.length && has("cons") && cons.length && !has("condnote")) add({ k: "cfound" });
     else { if (has("cond") && conds.length) add({ k: "ccond" }); if (has("cons") && cons.length) add({ k: "cnotes" }); }
     if ((has("opp") && v.opportunities) || (has("risk") && v.risks)) add({ k: "cview" });
-    const ph = photoIdx.map((i) => X.photos[i]).filter(Boolean).slice(0, 6); if (ph.length) add({ k: "cphotos", ph });
+    const pp = svpPhotoPages(photoIdx.map((i) => X.photos[i]).filter(Boolean)); pp.forEach((g, k) => add({ k: "cphotos", ph: g.ph, off: g.off, part: k + 1, parts: pp.length }));
     if ((has("quote") && v.quote_due) || (has("pteam") && v.proposed_team) || (has("decision") && v.decision) || (has("est") && v.est_value) || (has("lead") && v.lead_source) || (has("acts") && (v.actions || []).length)) add({ k: "cnext" });
     add({ k: "thanks" });
     return out;
@@ -5644,8 +5652,9 @@
     const conds = (v.conditions || []).filter((c) => c.cond || c.note);
     const condTable = (notes) => `<table><thead><tr><th style="width:190px">${e(S.cScope)}</th><th style="width:150px">${e(S.cCond)}</th>${notes ? `<th>${e(S.cSaw)}</th>` : ""}</tr></thead><tbody>${conds.slice(0, 9).map((c) => `<tr><td><b>${e(X.T(c.scope))}</b></td><td>${condTag(c.cond)}</td>${notes ? `<td>${e(c.note || "")}</td>` : ""}</tr>`).join("")}</tbody></table>`;
     const chipsScope = (sz) => `<div style="display:flex;flex-wrap:wrap;gap:10px">${(v.scopes || []).map((x) => `<span style="border:2px solid #1f6b3a;color:#1f6b3a;border-radius:999px;padding:7px 16px;font-size:${sz}px;font-weight:700">${e(X.T(x))}</span>`).join("")}</div>`;
-    const photoGrid = (ph) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), h = c === 1 ? 430 : rows === 1 ? 380 : c === 4 ? 190 : 200;
-      return `<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(${cols},1fr);gap:18px 22px;align-content:start;${c === 1 ? "padding:0 160px" : c === 4 ? "padding:0 120px" : ""}">${ph.map((p, i) => `<div><div style="height:${h}px;border-radius:14px;background:#eef3ee url('${bg(p.src)}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${i + 1}</b> · ${e(p.cap)}</div></div>`).join("")}</div>`; };
+    const photoGrid = (ph, off) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), h = c === 1 ? 430 : rows === 1 ? 380 : c === 4 ? 190 : 200;
+      return `<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(${cols},1fr);gap:18px 22px;align-content:start;${c === 1 ? "padding:0 160px" : c === 4 ? "padding:0 120px" : ""}">${ph.map((p, i) => `<div><div style="height:${h}px;border-radius:14px;background:#eef3ee url('${bg(p.src)}') center/cover"></div><div style="font-size:15px;margin-top:8px"><b style="color:#1f6b3a">${(off || 0) + i + 1}</b> · ${e(p.cap)}</div></div>`).join("")}</div>`; };
+    const pageOf = (s) => (s.parts > 1 ? " · " + s.part + "/" + s.parts : ""); // "Site photos · 2/4"
     const thanks = (who) => green(`<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center"><div style="background:#fff;border-radius:16px;padding:14px 22px"><img src="${logo}" style="height:52px;display:block" alt=""></div>
       <div style="font-size:46px;font-weight:800;margin-top:36px">${e(S.thanks)}</div><div style="font-size:20px;color:#dceee0;margin-top:10px">${e(who)}</div><div style="font-size:16px;color:#bfe3c8;margin-top:30px">${e(S.line)}</div></div>`);
     const who = [X.author.name, X.author.title].filter(Boolean).join(", ");
@@ -5669,7 +5678,7 @@
         <div style="display:flex;gap:18px;margin-top:20px;font-size:14px;color:#5d6e63"><span><span class="tag ok">${e(X.cond("Good"))}</span> ${e(S.keep)}</span><span><span class="tag wr">${e(X.cond("Fair"))}</span> ${e(S.repair)}</span><span><span class="tag bd">${e(X.cond("Poor"))}</span> ${e(S.replace)}</span></div></div>${ft}</div>`;
       case "cons": return `<div class="gs">${top(S.kCons, S.tCons)}<div class="body">${consCards(consAll, 3, true, true)}</div>${ft}</div>`;
       case "risks": return `<div class="gs">${top(S.kRisk, S.tRisk)}<div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:30px">${box(S.risks, v.risks || "—", "#fdf1ef", "#a3302b")}${box(S.opps, v.opportunities || "—", "#eef7f0", "#2f8a4f")}</div>${ft}</div>`;
-      case "photos": return `<div class="gs">${top(S.kPh, S.tPh)}${X.photos.length ? photoGrid(X.photos.slice(0, 6)) : `<div class="body"><p style="font-size:20px">—</p></div>`}${ft}</div>`;
+      case "photos": return `<div class="gs">${top(S.kPh, S.tPh + pageOf(s))}${(s.ph || []).length ? photoGrid(s.ph, s.off) : `<div class="body"><p style="font-size:20px">—</p></div>`}${ft}</div>`;
       case "rec": return `<div class="gs">${top(S.kRec, S.tRec)}<div class="body" style="display:grid;grid-template-columns:440px 1fr;gap:32px">
         <div style="display:flex;flex-direction:column;gap:14px"><div style="background:linear-gradient(135deg,#1f6b3a,#2f8a4f);color:#fff;border-radius:20px;padding:24px 26px"><div style="font-size:13px;letter-spacing:.14em;font-weight:700;color:#cfeed8">${e(S.decision)}</div><div style="font-size:32px;font-weight:800;margin-top:6px">${e(X.dec(v.decision) || "—")}</div></div>
         <div class="kp" style="grid-template-columns:1fr 1fr"><div><small>${e(S.est)}</small><b style="font-size:28px">${v.est_value ? e(money(v.est_value)) : "—"}</b></div><div><small>${e(S.due)}</small><b style="font-size:24px">${v.quote_due ? e(X.D(v.quote_due)) : "—"}</b></div></div>
@@ -5689,7 +5698,7 @@
       case "cnotes": return `<div class="gs">${top(S.notes, S.tcNotes)}<div class="body">${consCards(on, 3, true)}</div>${ft}</div>`;
       case "cview": { const b = [s.has("opp") && v.opportunities && box(S.opps, v.opportunities, "#eef7f0", "#2f8a4f"), s.has("risk") && v.risks && box(S.check, v.risks, "#fff6e6", "#9a6a00")].filter(Boolean);
         return `<div class="gs">${top(S.cView, S.tcView)}<div class="body" style="display:grid;grid-template-columns:repeat(${b.length},1fr);gap:30px">${b.join("")}</div>${ft}</div>`; }
-      case "cphotos": return `<div class="gs">${top(S.cPh, S.tPh)}${photoGrid(s.ph)}${ft}</div>`;
+      case "cphotos": return `<div class="gs">${top(S.cPh, S.tPh + pageOf(s))}${photoGrid(s.ph, s.off)}${ft}</div>`;
       case "cnext": { const st = svpSteps(s), acts = s.has("acts") && (v.actions || []).length;
         return `<div class="gs">${top(S.cNext, S.tcNext)}<div class="body" style="display:grid;grid-template-columns:${acts ? (st.length ? "420px 1fr" : "1fr") : "1fr"};gap:32px;align-items:start">
           ${st.length ? `<div style="display:grid;grid-template-columns:${acts ? "1fr" : "repeat(" + Math.min(st.length, 3) + ",1fr)"};gap:16px;${!acts && st.length === 1 ? "max-width:640px" : ""}">${st.map(([l, t], i) => `<div style="border:1px solid #dfe8e1;border-radius:18px;padding:22px;background:#fbfdfb"><div style="width:40px;height:40px;border-radius:12px;background:#1f6b3a;color:#fff;font-weight:800;font-size:18px;line-height:40px;text-align:center">${i + 1}</div><div style="font-size:13px;font-weight:700;letter-spacing:.08em;color:#5d6e63;margin-top:14px;text-transform:uppercase">${e(l)}</div><div style="font-size:${acts ? 18 : 21}px;font-weight:700;margin-top:6px;line-height:1.35">${e(t)}</div></div>`).join("")}</div>` : ""}
@@ -5731,7 +5740,8 @@
         try { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d; });
           const k = Math.min(1, 1600 / (im.naturalWidth || 1600)), cv = document.createElement("canvas"); cv.width = Math.round((im.naturalWidth || 1600) * k); cv.height = Math.round((im.naturalHeight || 1000) * k);
           cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); return cv.toDataURL("image/jpeg", 0.85); } catch (e) { return /^data:image\/(png|jpe?g)/.test(d) ? d : null; } };
-      const pics = {}; for (const s of slides) for (const p of (s.k === "photos" ? X.photos.slice(0, 6) : s.ph || [])) if (!(p.src in pics)) pics[p.src] = await asJpeg(p.src);
+      const pics = {}, want = [...new Set(slides.flatMap((s) => (s.ph || []).map((p) => p.src)))]; // every photo of the chosen slides, fetched together
+      await Promise.all(want.map(async (src) => { pics[src] = await asJpeg(src); }));
       const head = (sl, k, t) => { sl.addText(k, { x: 0.6, y: 0.35, w: 9, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: G2, charSpacing: 2 }); sl.addText(t, { x: 0.6, y: 0.62, w: 10, h: 0.6, fontFace: FONT, fontSize: 28, bold: true, color: INK, fit: "shrink" });
         if (logo) sl.addImage({ data: logo, x: 11.0, y: 0.42, w: 1.75, h: 0.45, sizing: { type: "contain", w: 1.75, h: 0.45 } }); };
       const foot = (sl, s, n) => { sl.addShape(P.ShapeType.line, { x: 0.6, y: 6.95, w: 12.13, h: 0, line: { color: "E3EAE4", width: 0.75 } });
@@ -5751,10 +5761,11 @@
       const consList = (sl, keys, x, y, w, cols, h, showOff) => { const gw = 0.18, cw = (w - (cols - 1) * gw) / cols; keys.forEach((k, j) => { const y2 = y + Math.floor(j / cols) * (h + gw), x2 = x + (j % cols) * (cw + gw), on = (v.constraints || []).includes(k);
         sl.addShape(P.ShapeType.roundRect, { x: x2, y: y2, w: cw, h, fill: { color: on ? "F1F8F2" : "FAFBFA" }, line: { color: on ? "CFE6D5" : "E6EBE7", width: 0.75 }, rectRadius: 0.12 });
         sl.addText((on ? "✓  " : "–  ") + X.cons(k), { x: x2 + 0.15, y: y2, w: cw - 0.3, h, fontFace: FONT, fontSize: h > 0.8 ? 15 : 12, bold: true, color: on ? INK : "8A978E", valign: "middle", fit: "shrink" }); }); };
-      const photoGrid = (sl, ph) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), pad = c === 1 ? 1.7 : c === 4 ? 1.25 : 0, W = 12.13 - 2 * pad, cw = (W - (cols - 1) * 0.25) / cols, ph2 = c === 1 ? 4.5 : rows === 1 ? 3.9 : 2.05;
+      const pageOf = (s) => (s.parts > 1 ? " · " + s.part + "/" + s.parts : "");
+      const photoGrid = (sl, ph, off) => { const c = ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), pad = c === 1 ? 1.7 : c === 4 ? 1.25 : 0, W = 12.13 - 2 * pad, cw = (W - (cols - 1) * 0.25) / cols, ph2 = c === 1 ? 4.5 : rows === 1 ? 3.9 : 2.05;
         ph.forEach((p, j) => { const x = 0.6 + pad + (j % cols) * (cw + 0.25), y = 1.4 + Math.floor(j / cols) * (ph2 + 0.55), d = pics[p.src];
           if (d) sl.addImage({ data: d, x, y, w: cw, h: ph2, sizing: { type: "cover", w: cw, h: ph2 } }); else sl.addShape(P.ShapeType.rect, { x, y, w: cw, h: ph2, fill: { color: "EEF3EE" }, line: { color: "EEF3EE" } });
-          sl.addText([{ text: String(j + 1), options: { bold: true, color: G } }, { text: " · " + (p.cap || "") }], { x, y: y + ph2 + 0.03, w: cw, h: 0.35, fontFace: FONT, fontSize: 11, color: INK }); }); };
+          sl.addText([{ text: String((off || 0) + j + 1), options: { bold: true, color: G } }, { text: " · " + (p.cap || "") }], { x, y: y + ph2 + 0.03, w: cw, h: 0.35, fontFace: FONT, fontSize: 11, color: INK }); }); };
       const cover = (sl, kick, chips, bottom, s) => { green(sl);
         sl.addShape(P.ShapeType.roundRect, { x: 0.65, y: 0.6, w: 2.3, h: 0.75, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.12 }); if (logo) sl.addImage({ data: logo, x: 0.8, y: 0.68, w: 2.0, h: 0.58, sizing: { type: "contain", w: 2.0, h: 0.58 } });
         sl.addText(kick, { x: 0.65, y: 2.0, w: 8, h: 0.35, fontFace: FONT, fontSize: 13, bold: true, color: "BFE3C8", charSpacing: 3 });
@@ -5794,8 +5805,8 @@
           case "risks": head(sl, S.kRisk, S.tRisk); textBox(sl, 0.6, 1.55, 5.95, 3.6, S.risks, v.risks || "—", "A3302B", "FDF1EF"); textBox(sl, 6.78, 1.55, 5.95, 3.6, S.opps, v.opportunities || "—", G2, "EEF7F0"); foot(sl, s, n); return;
           case "cview": { head(sl, S.cView, S.tcView); const b = [s.has("opp") && v.opportunities && [S.opps, v.opportunities, G2, "EEF7F0"], s.has("risk") && v.risks && [S.check, v.risks, "9A6A00", "FFF6E6"]].filter(Boolean), w = (12.13 - (b.length - 1) * 0.25) / b.length;
             b.forEach(([k, t, c, f], j) => textBox(sl, 0.6 + j * (w + 0.25), 1.55, w, 3.6, k, t, c, f)); foot(sl, s, n); return; }
-          case "photos": head(sl, S.kPh, S.tPh); photoGrid(sl, X.photos.slice(0, 6)); foot(sl, s, n); return;
-          case "cphotos": head(sl, S.cPh, S.tPh); photoGrid(sl, s.ph); foot(sl, s, n); return;
+          case "photos": head(sl, S.kPh, S.tPh + pageOf(s)); photoGrid(sl, s.ph || [], s.off); foot(sl, s, n); return;
+          case "cphotos": head(sl, S.cPh, S.tPh + pageOf(s)); photoGrid(sl, s.ph, s.off); foot(sl, s, n); return;
           case "creq": { head(sl, S.cReq, S.tcReq); const t = svpReqTiles(s), map = s.has("map") && hasSitePin(v), right = map || t.length, lw = right ? 5.9 : 12.13; let y = 1.55;
             if (s.has("req") && v.requirements) { textBox(sl, 0.6, y, lw, 2.6, S.asked, v.requirements, G2, "F3F8F3", 17); y += 2.8; }
             if (s.has("scope") && (v.scopes || []).length) sl.addText((v.scopes || []).map(X.T).join("  ·  "), { x: 0.6, y, w: lw, h: 0.9, fontFace: FONT, fontSize: 15, bold: true, color: G, valign: "top", fit: "shrink" });
@@ -5853,7 +5864,8 @@
           <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
       if (typeof translateNow === "function") translateNow(m);
       const s = list[sel], chosen = () => svpInternal(v, lang, list, mapImg);
-      if (s) { const one = svpInternal(v, lang, [Object.assign({}, s, { on: true, title: s.title || (s.k === "custom" ? "…" : "") })], mapImg)[0]; const idx = list.filter((x) => x.on !== false).indexOf(s) + 1;
+      if (s) { const one = svpInternal(v, lang, [Object.assign({}, s, { on: true, title: s.title || (s.k === "custom" ? "…" : "") })], mapImg)[0];
+        const idx = list.slice(0, sel).filter((x) => x.on !== false).reduce((a, x) => a + svpInternal(v, lang, [x], mapImg).length, 0) + 1; // photo slides can be several
         svpPaint(m.querySelector(".pr-scale"), one ? svpHtml(one, idx || "–") : ""); }
       m.querySelectorAll(".pr-list li").forEach((li) => li.addEventListener("click", (e) => { if (e.target.closest("button, input")) return; sel = Number(li.dataset.i); paint(m); }));
       m.querySelectorAll(".pr-on").forEach((c) => c.onchange = () => { list[c.dataset.i].on = c.checked; keep(); });
@@ -5880,7 +5892,7 @@
       m.querySelector(".modal-body").innerHTML = `<p class="muted small">Choose what the client may see. Things marked <b>Internal</b> are off at the start. The slides arrange themselves to fit what you choose.</p>
         <div class="svp-wrap"><div class="svp-pick">${SVP_FIELDS.map(([g, fs]) => `<fieldset class="svp-g"><legend>${esc(g)}</legend><span class="svp-all"><button type="button" class="linkb" data-all="${esc(g)}">All</button> · <button type="button" class="linkb" data-none="${esc(g)}">None</button></span>
           <div class="svp-fs">${fs.map(([k, l, , int]) => `<label class="chk"><input type="checkbox" class="svp-f" value="${k}" ${sel.includes(k) ? "checked" : ""}> <span>${esc(l)}${int ? ' <span class="tag bad svp-int">Internal</span>' : ""}</span></label>`).join("")}</div></fieldset>`).join("")}
-          <fieldset class="svp-g"><legend>Photos</legend><span class="svp-all muted small">${photos.length} of ${(v.photos || []).length} · up to 6</span>
+          <fieldset class="svp-g"><legend>Photos</legend><span class="svp-all"><span class="svp-cnt muted small">${photos.length} of ${(v.photos || []).length} selected</span> · <button type="button" class="linkb" data-pall>All</button> · <button type="button" class="linkb" data-pnone>None</button></span>
           <div class="svp-ph">${(v.photos || []).map((p, i) => `<button type="button" class="svp-p ${photos.includes(i) ? "on" : ""}" data-p="${i}" aria-pressed="${photos.includes(i)}" aria-label="Photo ${i + 1}" style="background-image:url('${cssUrl(p)}')"></button>`).join("") || '<span class="muted small">No photos in this report.</span>'}</div></fieldset></div>
         <div class="svp-side"><div class="pr-prev"><div class="pr-scale"></div></div><div class="svp-nav"><b>${d.length} slides</b><span><button type="button" class="btn small" id="svp-prev" aria-label="Previous slide" ${at ? "" : "disabled"}>‹</button> slide ${at + 1} of ${d.length} <button type="button" class="btn small" id="svp-next" aria-label="Next slide" ${at < d.length - 1 ? "" : "disabled"}>›</button></span></div>
           <div class="svp-warn">Budget, risks, decision, estimated value, lead source and internal actions are hidden unless you tick them. Read the photo captions and scope notes before sending.</div>
@@ -5893,7 +5905,9 @@
       m.querySelectorAll(".svp-f").forEach((c) => c.onchange = () => { sel = c.checked ? sel.concat(c.value) : sel.filter((k) => k !== c.value); paint(m); });
       m.querySelectorAll("[data-all]").forEach((b) => b.onclick = () => { sel = [...new Set(sel.concat(fields(b.dataset.all)))]; paint(m); });
       m.querySelectorAll("[data-none]").forEach((b) => b.onclick = () => { const f = fields(b.dataset.none); sel = sel.filter((k) => !f.includes(k)); paint(m); });
-      m.querySelectorAll(".svp-p").forEach((b) => b.onclick = () => { const i = Number(b.dataset.p); if (photos.includes(i)) photos = photos.filter((x) => x !== i); else if (photos.length >= 6) return toast("Up to 6 photos.", true); else photos = photos.concat(i).sort((a, c) => a - c); paint(m); });
+      m.querySelectorAll(".svp-p").forEach((b) => b.onclick = () => { const i = Number(b.dataset.p); if (photos.includes(i)) photos = photos.filter((x) => x !== i); else photos = photos.concat(i).sort((a, c) => a - c); paint(m); }); // v75: no limit, 6 to a slide
+      m.querySelector("[data-pall]").onclick = () => { photos = (v.photos || []).map((x, i) => i); paint(m); };
+      m.querySelector("[data-pnone]").onclick = () => { photos = []; paint(m); };
       const pv = m.querySelector("#svp-prev"), nx = m.querySelector("#svp-next"); pv.onclick = () => { at--; paint(m); }; nx.onclick = () => { at++; paint(m); };
       const rem = m.querySelector("#svp-rem"); if (rem) rem.onchange = () => { remember = rem.checked; };
       m.querySelector("#pr-lang").onchange = (e) => { lang = e.target.value; paint(m); };
