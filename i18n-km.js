@@ -1355,3 +1355,10 @@ Object.assign(window.GID_KM, { "The phone's storage is full: this draft could no
 Object.assign(window.GID_KM, { "Kept as a draft. Open this window again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើកផ្ទាំងនេះម្តងទៀត ដើម្បីបន្ត។",
   "Kept as a draft. Open Site report again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក របាយការណ៍ការដ្ឋាន ម្តងទៀត ដើម្បីបន្ត។",
   "Kept as a draft. Open My daily work again to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក ការងារប្រចាំថ្ងៃរបស់ខ្ញុំ ម្តងទៀត ដើម្បីបន្ត។" });
+// v76: site visit PDF for the team or for the client
+Object.assign(window.GID_KM, { "Who is this PDF for?": "PDF នេះសម្រាប់អ្នកណា?", "For the team (internal)": "សម្រាប់ក្រុម (ផ្ទៃក្នុង)", "For the client": "សម្រាប់អតិថិជន",
+  "The full report: budget, risks, decision, estimated value, lead source, actions and signatures.": "របាយការណ៍ពេញលេញ៖ ថវិកា ហានិភ័យ ការសម្រេចចិត្ត តម្លៃប៉ាន់ស្មាន ប្រភពអតិថិជន សកម្មភាព និងហត្ថលេខា។",
+  "You choose what the client may see. Internal items start unticked.": "អ្នកជ្រើសរើសអ្វីដែលអតិថិជនអាចឃើញ។ ចំណុចផ្ទៃក្នុងមិនត្រូវបានធីកពីដំបូង។",
+  "Choose what the client may see. Things marked Internal are off at the start. The PDF arranges itself to fit what you choose.": "ជ្រើសរើសអ្វីដែលអតិថិជនអាចឃើញ។ ចំណុចដែលមានសញ្ញា ផ្ទៃក្នុង មិនត្រូវបានធីកពីដំបូង។ PDF រៀបចំខ្លួនឯងតាមអ្វីដែលអ្នកជ្រើសរើស។",
+  "Make PDF": "បង្កើត PDF" });
+window.GID_KM_PATTERNS.unshift([/^PDF for client · (.+)$/, (m) => "PDF សម្រាប់អតិថិជន · " + m[1]], [/^PDF English · (.+)$/, (m) => "PDF អង់គ្លេស · " + m[1]]);

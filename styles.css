@@ -2322,3 +2322,16 @@ html[data-theme="dark"] .svr-dnote { background: #3a2f12; border-color: #6b5520;
 .modal.nudge { animation: gidNudge .35s ease; }
 @media (prefers-reduced-motion: reduce) { .modal.nudge { animation: none; } }
 @media (max-width: 640px) { .svr-draft { flex-direction: column; align-items: stretch; } .svr-draft > span { justify-content: flex-start; } }
+/* v76 site visit PDF: who is it for, client outline */
+.pdf-who { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 4px; }
+.pdf-w { text-align: left; border: 1.5px solid var(--line, #dfe8e1); background: var(--card, #fff); border-radius: 14px; padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; font: inherit; color: inherit; }
+.pdf-w b { font-size: 16px; }
+.pdf-w small { color: var(--muted, #5d6e63); line-height: 1.4; }
+.pdf-w:hover, .pdf-w:focus-visible { border-color: #2f8a4f; box-shadow: 0 0 0 3px rgba(47, 138, 79, .18); }
+.pdf-w.on { border-color: #2f8a4f; background: #f1f8f2; }
+html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
+.svp-outline { border: 1px solid var(--line, #dfe8e1); border-radius: 14px; padding: 16px 18px; background: var(--card, #fff); }
+.svp-outline > b { display: block; font-size: 17px; }
+.svp-outline > small { color: var(--muted, #5d6e63); }
+.svp-outline ol { margin: 12px 0 0; padding-left: 22px; line-height: 1.9; }
+@media (max-width: 640px) { .pdf-who { grid-template-columns: 1fr; } }

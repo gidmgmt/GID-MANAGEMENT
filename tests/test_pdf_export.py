@@ -69,6 +69,7 @@ async def one(b, name, user, rt, how, lang, dark=False):
     ctx = await new_context(b); pg = await ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     await ctx.add_init_script(HOOK)
+    await ctx.add_init_script("window.GID_RASTER_PDF = 1;")  # v76: this test checks the page layout through the picture maker; the real-text PDF uses the same pages (test_v76_real_pdf.py)
     await login(pg, user, rt)
     await pg.evaluate(LONG)
     if dark: await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'en'}))")
@@ -88,6 +89,8 @@ async def one(b, name, user, rt, how, lang, dark=False):
     try:
         async with pg.expect_download(timeout=20000):
             await pg.locator("#modal .btn", has_text=label).first.click()
+            if name == "SVR":  # v76: the site visit PDF first asks who it is for
+                await pg.locator("#pw-int").click()
         issues = await pg.evaluate("window.__pdfIssues")
     except Exception as e:
         issues = ["no PDF within 20 s: " + str(e)[:120]]

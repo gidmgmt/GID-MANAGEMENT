@@ -823,7 +823,8 @@
 
   let LOGO_DATA = "";
   try { fetch("img/logo-landscape.png").then((r) => r.ok ? r.blob() : null).then((b) => { if (!b) return; const fr = new FileReader(); fr.onload = () => { LOGO_DATA = fr.result; }; fr.readAsDataURL(b); }).catch(() => {}); } catch (e) { /* use the file path */ }
-  const RP_FONT = `"Plus Jakarta Sans","GID Khmer",Arial,sans-serif`;
+  const RP_FONT = `"GID Jakarta","Plus Jakarta Sans","GID Khmer",Arial,sans-serif`; // v76: the same font files are written into the real PDF
+  const RP_FACES = [400, 600, 700, 800].map((w) => `@font-face{font-family:"GID Jakarta";font-weight:${w};font-display:block;src:url("fonts/plus-jakarta-sans-${w}.woff") format("woff");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join("");
   const RP_CSS = `.rp-host{position:fixed;left:-12000px;top:0;width:794px;z-index:-1;color-scheme:light}
   .rp-page{width:794px;height:1123px;padding:53px 53px 60px;position:relative;background:#fff;color:#121a2c;font:13px/1.45 ${RP_FONT};box-sizing:border-box;text-align:left}
   .rp-page *{box-sizing:border-box}.rp-blk{display:flow-root}
@@ -854,7 +855,7 @@
   .rp-page.km b,.rp-page.km strong,.rp-page.km th,.rp-page.km .rp-sess{font-weight:700}.rp-page.km .rp-kpis small{font-size:11.5px;font-weight:400;line-height:1.5}.rp-page.km .rp-kpis{margin-top:9px}.rp-page.km .rp-kpis>div{padding:6px 11px}.rp-page.km .rp-kpis b{line-height:1.25}.rp-page.km td{padding:3px 7px}
   .rp-page.km .rp-info>div{grid-template-columns:132px 1fr;line-height:1.55;padding:4px 11px}.rp-page.km td,.rp-page.km th{line-height:1.5}.rp-page.km th{font-size:11.5px}.rp-page.km li{margin:0}
   .rp-page.km .rp-sign span{font-size:11.5px}.rp-page.km .rp-sess{padding:3px 12px 5px;font-size:12px}.rp-page.km .rp-foot{font-size:10.5px}`;
-  const pdfCss = () => { if (!document.getElementById("rp-css")) { const st = document.createElement("style"); st.id = "rp-css"; st.textContent = RP_CSS; document.head.appendChild(st); } };
+  const pdfCss = () => { if (!document.getElementById("rp-css")) { const st = document.createElement("style"); st.id = "rp-css"; st.textContent = RP_FACES + RP_CSS; document.head.appendChild(st); } };
 
   // ---- Page breaking: a block that does not fit is split (lists by item, tables by row with the header row repeated,
   // text by line); only blocks that must stay whole (sign-off, photos, key figures) move to the next page.
@@ -1007,6 +1008,129 @@
   // Khmer needs care: the Khmer font is bundled with the app, weights are limited to regular and bold, and no letter
   // spacing or capitals are used, so every Khmer syllable is drawn as one piece and keeps its correct shape.
   // Every page lists the Khmer font, so Khmer typed by staff also prints correctly in English PDFs.
+
+  // ================= v76 (asked by Jack): real PDF documents =================
+  // The pages are still laid out as HTML (so the look stays the same), but instead of taking a picture of each page,
+  // every word is written into the PDF as real text (sharp at any zoom, can be searched and copied), boxes and lines are drawn,
+  // and photos go in as photos. Khmer is shaped by fontkit with the same Noto Sans Khmer font the app uses.
+  // If anything goes wrong the old picture-PDF is made instead, so a report is never lost.
+  const FONTKIT_LIB = "https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js";
+  const REGEN_LIB = "https://cdn.jsdelivr.net/npm/regenerator-runtime@0.14.1/runtime.js";
+  const VEC_FILES = { k400: "fonts/noto-sans-khmer-400.woff", k700: "fonts/noto-sans-khmer-700.woff", j400: "fonts/plus-jakarta-sans-400.woff", j600: "fonts/plus-jakarta-sans-600.woff", j700: "fonts/plus-jakarta-sans-700.woff", j800: "fonts/plus-jakarta-sans-800.woff" };
+  let VEC_BYTES = null;
+  const KM_CH = /[ក-៿᧠-᧿​-‍◌]/;
+  async function vecLibs() {
+    await loadScript(PDFLIB); if (!window.regeneratorRuntime) await loadScript(REGEN_LIB); await loadScript(FONTKIT_LIB);
+    if (!window.PDFLib || !window.fontkit) throw new Error("PDF text tools did not load");
+    if (!VEC_BYTES) { const out = {}; await Promise.all(Object.entries(VEC_FILES).map(async ([k, u]) => { const r = await fetch(u); if (!r.ok) throw new Error("font " + u); out[k] = new Uint8Array(await r.arrayBuffer()); })); VEC_BYTES = out; }
+    if (!window.fontkit._gidFix) { // fontkit stops on Khmer marks that have no attachment point (ំ with ា or ់): skip those, as browsers do
+      try { const f = window.fontkit.create(VEC_BYTES.k400); f.layout("ក"); const gp = f._layoutEngine && f._layoutEngine.engine && f._layoutEngine.engine.GPOSProcessor, pr = gp && Object.getPrototypeOf(gp);
+        if (pr && pr.applyAnchor && pr.getAnchor) { const oa = pr.applyAnchor, og = pr.getAnchor;
+          pr.applyAnchor = function (mark, base, i) { if (!base || !mark || !mark.markAnchor) return; return oa.call(this, mark, base, i); };
+          pr.getAnchor = function (a) { return a ? og.call(this, a) : { x: 0, y: 0 }; }; }
+        window.fontkit._gidFix = true; } catch (e) { console.warn("fontkit fix", e); }
+    }
+  }
+  const vecColor = (s) => { const m = String(s || "").match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); const a = p.length > 3 ? p[3] : 1; return a > 0.01 ? { r: p[0] / 255, g: p[1] / 255, b: p[2] / 255, a } : null; };
+  const vecRound = (w, h, r) => { r = Math.max(0, Math.min(r, w / 2, h / 2)); if (!r) return `M0,0 H${w} V${h} H0 Z`;
+    return `M${r},0 H${w - r} A${r},${r} 0 0 1 ${w},${r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${r} A${r},${r} 0 0 1 0,${h - r} V${r} A${r},${r} 0 0 1 ${r},0 Z`; };
+  // a picture drawn to fit its box (cover or contain), at about 2.5× the box size, as JPEG (PNG when it has see-through parts)
+  async function vecPicture(src, bw, bh, mode, png) {
+    const im = await new Promise((res, rej) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => rej(new Error("image")); i.src = src; });
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height; if (!iw || !ih) return null;
+    const sc = Math.min(3, Math.max(1, 1800 / Math.max(bw, bh))), cw = Math.max(1, Math.round(bw * sc)), ch = Math.max(1, Math.round(bh * sc));
+    const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch; const g = cv.getContext("2d");
+    if (!png) { g.fillStyle = "#fff"; g.fillRect(0, 0, cw, ch); }
+    let dw, dh; if (mode === "contain") { const f = Math.min(cw / iw, ch / ih); dw = iw * f; dh = ih * f; } else if (mode === "fill") { dw = cw; dh = ch; } else { const f = Math.max(cw / iw, ch / ih); dw = iw * f; dh = ih * f; }
+    g.drawImage(im, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    const url = png ? cv.toDataURL("image/png") : cv.toDataURL("image/jpeg", 0.9); cv.width = cv.height = 0; return url;
+  }
+  async function vecSvg(el, w, h) { // an SVG chart or icon: its colours copied in, then drawn as a sharp picture
+    const c = el.cloneNode(true), src = [el, ...el.querySelectorAll("*")], dst = [c, ...c.querySelectorAll("*")];
+    src.forEach((s, i) => { const cs = getComputedStyle(s), d = dst[i]; ["fill", "stroke", "stroke-width", "opacity", "font-size", "font-weight", "font-family", "stop-color", "stroke-dasharray"].forEach((p) => { const v = cs.getPropertyValue(p); if (v) d.style.setProperty(p, v); }); });
+    c.setAttribute("width", w); c.setAttribute("height", h); if (!c.getAttribute("xmlns")) c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(c));
+    return vecPicture(url, w, h, "fill", true);
+  }
+  async function vecPdf(pages) {
+    await vecLibs();
+    const { PDFDocument, rgb, pushOperators, setCharacterSpacing } = window.PDFLib;
+    const doc = await PDFDocument.create(); doc.registerFontkit(window.fontkit);
+    const F = {}; for (const k of Object.keys(VEC_BYTES)) F[k] = await doc.embedFont(VEC_BYTES[k], { subset: true });
+    const fk = {}; for (const k of Object.keys(VEC_BYTES)) { try { fk[k] = window.fontkit.create(VEC_BYTES[k]); } catch (e) { fk[k] = null; } }
+    const has = (k, ch) => { try { return !fk[k] || fk[k].hasGlyphForCodePoint(ch.codePointAt(0)); } catch (e) { return true; } };
+    const latinFor = (w) => (w >= 760 ? "j800" : w >= 650 ? "j700" : w >= 550 ? "j600" : "j400"), kmFor = (w) => (w >= 550 ? "k700" : "k400");
+    const imgCache = new Map();
+    const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+    const graphemes = (t) => (seg ? [...seg.segment(t)].map((x) => [x.segment, x.index]) : [...t].reduce((a, ch) => { const i = a.length ? a[a.length - 1][1] + a[a.length - 1][0].length : 0; a.push([ch, i]); return a; }, []));
+    for (const pg of pages) {
+      const R = pg.getBoundingClientRect(), k = 595.28 / R.width, PH = R.height * k, page = doc.addPage([595.28, PH]);
+      const X = (x) => (x - R.left) * k, Yt = (y) => PH - (y - R.top) * k;
+      const fill = (x, y, w, h, c, radius) => { if (!c || w <= 0 || h <= 0) return; if (radius > 0.3) page.drawSvgPath(vecRound(w * k, h * k, radius * k), { x: X(x), y: Yt(y), color: rgb(c.r, c.g, c.b), opacity: c.a, borderWidth: 0 });
+        else page.drawRectangle({ x: X(x), y: Yt(y + h), width: w * k, height: h * k, color: rgb(c.r, c.g, c.b), opacity: c.a }); };
+      const image = async (url, x, y, w, h, mode, png) => { if (!url || w < 1 || h < 1) return; const key = url + "|" + Math.round(w) + "x" + Math.round(h) + mode;
+        let em = imgCache.get(key); if (em === undefined) { try { const d = await vecPicture(url, w, h, mode, png); em = d ? (png ? await doc.embedPng(d) : await doc.embedJpg(d)) : null; } catch (e) { console.warn("GID PDF picture skipped:", String(url).slice(0, 80), e && e.message); em = null; } imgCache.set(key, em); }
+        if (em) page.drawImage(em, { x: X(x), y: Yt(y + h), width: w * k, height: h * k }); };
+      let CL = null; // the visible area: parts hidden by "overflow: hidden" on screen are left out of the PDF too
+      const inClip = (t, b, l, r2) => !CL || (b > CL.t + 0.5 && t < CL.b - 0.5 && r2 > CL.l + 0.5 && l < CL.r - 0.5);
+      const text = (node, cs) => {
+        const t = node.nodeValue; if (!t || !t.trim()) return; const col = vecColor(cs.color); if (!col) return;
+        const fs = parseFloat(cs.fontSize) || 13, w = parseInt(cs.fontWeight, 10) || 400, up = cs.textTransform === "uppercase", ls = parseFloat(cs.letterSpacing) || 0;
+        const lines = [], range = document.createRange(); let cur = null, space = false;
+        for (const [g, i] of graphemes(t)) {
+          range.setStart(node, i); range.setEnd(node, i + g.length); const rs = range.getClientRects(); if (!rs.length) continue; const r = rs[0];
+          if (/^\s+$/.test(g)) { space = true; continue; }
+          if (!cur || Math.abs(r.top - cur.top) > Math.max(2, r.height * 0.45)) { cur = { top: r.top, bottom: r.bottom, left: r.left, h: r.height, s: "", km: KM_CH.test(g) }; lines.push(cur); }
+          else if (space) cur.s += " ";
+          space = false; cur.s += g;
+        }
+        for (const L of lines) {
+          if (CL && (L.bottom > CL.b + 1 || L.top < CL.t - 1)) continue;
+          const s = up ? L.s.toUpperCase() : L.s, runs = []; // runs of Khmer and of other text, each with its font
+          for (const ch of [...s]) { let f = KM_CH.test(ch) ? kmFor(w) : latinFor(w); if (!has(f, ch)) f = has(kmFor(w), ch) ? kmFor(w) : has(latinFor(w), ch) ? latinFor(w) : null; if (!f) continue;
+            if (runs.length && (runs[runs.length - 1].f === f || /\s/.test(ch))) runs[runs.length - 1].t += ch; else runs.push({ f, t: ch }); }
+          const pf = L.km ? kmFor(w) : latinFor(w), m = fk[pf] ? fk[pf] : null, asc = m ? m.ascent / (m.ascent - m.descent) : 0.8;
+          let x = X(L.left); const base = Yt(L.top + L.h * asc), size = fs * k;
+          if (ls) pushOperators && page.pushOperators(setCharacterSpacing(ls * k));
+          for (const r of runs) { if (!r.t) continue; try { page.drawText(r.t, { x, y: base, size, font: F[r.f], color: rgb(col.r, col.g, col.b), opacity: col.a }); x += F[r.f].widthOfTextAtSize(r.t, size) + (ls ? ls * k * [...r.t].length : 0); } catch (e) { console.warn("GID PDF text skipped:", r.t, e && e.message); } }
+          if (ls) page.pushOperators(setCharacterSpacing(0));
+        }
+      };
+      const walk = async (el) => {
+        const cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return;
+        const r = el.getBoundingClientRect(), tag = el.tagName;
+        if (!inClip(r.top, r.bottom, r.left, r.right) && r.width > 0) return;
+        if (r.width > 0 && r.height > 0) {
+          const rad = parseFloat(cs.borderTopLeftRadius) || 0, bg = vecColor(cs.backgroundColor), bimg = cs.backgroundImage || "none";
+          if (bg) fill(r.left, r.top, r.width, r.height, bg, rad);
+          if (bimg !== "none") {
+            const u = (() => { const q = bimg.match(/url\("((?:[^"\\]|\\.)*)"\)/) || bimg.match(/url\(([^)"]+)\)/); return q ? [q[0], q[1].replace(/\\(.)/g, "$1")] : null; })(), gr = bimg.match(/gradient\((.*)\)/);
+            if (u) await image(u[1], r.left, r.top, r.width, r.height, /contain/.test(cs.backgroundSize) ? "contain" : "cover", /\.png|image\/png|svg/i.test(u[1]));
+            else if (gr && !bg) { const c = vecColor((gr[1].match(/rgba?\([^)]+\)/) || [])[0]); if (c) fill(r.left, r.top, r.width, r.height, c, rad); }
+          }
+          const bw = ["Top", "Right", "Bottom", "Left"].map((s) => (cs["border" + s + "Style"] === "none" ? 0 : parseFloat(cs["border" + s + "Width"]) || 0)), bc = ["Top", "Right", "Bottom", "Left"].map((s) => vecColor(cs["border" + s + "Color"]));
+          const dash = /dash|dott/.test(cs.borderTopStyle) ? [3, 2] : undefined;
+          if (bw.every((x) => x > 0 && x === bw[0]) && bc.every((c) => c && bc[0] && c.r === bc[0].r && c.g === bc[0].g && c.b === bc[0].b)) {
+            const b = bw[0], c = bc[0]; page.drawSvgPath(vecRound((r.width - b) * k, (r.height - b) * k, Math.max(0, rad - b / 2) * k), { x: X(r.left + b / 2), y: Yt(r.top + b / 2), borderColor: rgb(c.r, c.g, c.b), borderWidth: b * k, borderOpacity: c.a, borderDashArray: dash });
+          } else {
+            if (bw[0] && bc[0]) fill(r.left, r.top, r.width, bw[0], bc[0], 0); if (bw[2] && bc[2]) fill(r.left, r.bottom - bw[2], r.width, bw[2], bc[2], 0);
+            if (bw[3] && bc[3]) fill(r.left, r.top, bw[3], r.height, bc[3], 0); if (bw[1] && bc[1]) fill(r.right - bw[1], r.top, bw[1], r.height, bc[1], 0);
+          }
+          if (el.matches && el.matches("i.sf-on")) { // the tick inside a ticked box (drawn with ::after on screen)
+            const s = r.width; page.drawSvgPath(`M${0.22 * s * k},${0.52 * s * k} L${0.42 * s * k},${0.72 * s * k} L${0.78 * s * k},${0.28 * s * k}`, { x: X(r.left), y: Yt(r.top), borderColor: rgb(1, 1, 1), borderWidth: Math.max(0.8, 0.16 * s * k) }); }
+          if (tag === "IMG") { const src = el.currentSrc || el.src; await image(src, r.left, r.top, r.width, r.height, cs.objectFit === "cover" ? "cover" : cs.objectFit === "fill" ? "fill" : "contain", /\.png|image\/png|svg/i.test(src)); return; }
+          if (tag === "svg" || tag === "SVG") { try { const d = await vecSvg(el, Math.round(r.width), Math.round(r.height)); if (d) { const em = await doc.embedPng(d); page.drawImage(em, { x: X(r.left), y: Yt(r.bottom), width: r.width * k, height: r.height * k }); } } catch (e) { /* skip */ } return; }
+          if (tag === "CANVAS") { try { const em = await doc.embedPng(el.toDataURL("image/png")); page.drawImage(em, { x: X(r.left), y: Yt(r.bottom), width: r.width * k, height: r.height * k }); } catch (e) { /* skip */ } return; }
+        }
+        const keep = CL; if (cs.overflow !== "visible" || cs.overflowY !== "visible") { const c = { t: r.top, b: r.bottom, l: r.left, r: r.right }; CL = CL ? { t: Math.max(c.t, CL.t), b: Math.min(c.b, CL.b), l: Math.max(c.l, CL.l), r: Math.min(c.r, CL.r) } : c; }
+        for (const n of el.childNodes) { if (n.nodeType === 3) text(n, cs); else if (n.nodeType === 1) await walk(n); }
+        CL = keep;
+      };
+      await walk(pg);
+    }
+    doc.setProducer("GID Management System"); doc.setCreator("Green In Design");
+    return new Blob([await doc.save()], { type: "application/pdf" });
+  }
   async function makePdf(o) {
     const lang = o.lang, km = lang === "km";
     toast(km ? "កំពុងបង្កើត PDF…" : "Making the PDF…");
@@ -1016,21 +1140,26 @@
       await Promise.all(PDF_LIBS.map(loadScript));
       pdfTrace("2 PDF tools loaded");
       pdfCss();
-      const fontLoads = ['400 13px "GID Khmer"', '700 13px "GID Khmer"', '400 13px "Plus Jakarta Sans"', '700 13px "Plus Jakarta Sans"', '800 13px "Plus Jakarta Sans"'].map((f) => document.fonts.load(f, f.includes("Khmer") ? "កខគ" : "Ag"));
-      await Promise.race([Promise.all(fontLoads).then(() => document.fonts.ready), new Promise((r) => setTimeout(r, 6000))]).catch(() => {});
+      const fontLoads = ['400 13px "GID Jakarta"', '600 13px "GID Jakarta"', '700 13px "GID Jakarta"', '800 13px "GID Jakarta"', '400 13px "GID Khmer"', '700 13px "GID Khmer"', '400 13px "Plus Jakarta Sans"', '700 13px "Plus Jakarta Sans"', '800 13px "Plus Jakarta Sans"'].map((f) => document.fonts.load(f, f.includes("Khmer") ? "កខគ" : "Ag"));
+      await Promise.race([Promise.allSettled(fontLoads).then(() => document.fonts.ready), new Promise((r) => setTimeout(r, 6000))]).catch(() => {});
       const pages = [], cls = "rp-page" + (km ? " km" : "");
       // the small header on continuation and photo pages stays on one line: long project names are shortened with …
       const fitMini = (pg) => { const sp = pg.querySelector(".rp-mini > span"); if (!sp) return; const tn = [...sp.childNodes].filter((x) => x.nodeType === 3 && x.nodeValue.trim()).pop(); if (!tn) return;
         let t = tn.nodeValue; while (sp.scrollWidth > sp.clientWidth + 1 && t.length > 4) { t = t.slice(0, -2).replace(/[\s·]+$/, ""); tn.nodeValue = t + "…"; } };
-      const newPage = (first) => { const pg = document.createElement("div"); pg.className = cls; pg.innerHTML = (first ? o.head : o.mini(o.contTitle)) + '<div class="rp-body"></div><div class="rp-foot"><span>&nbsp;</span></div>'; host.appendChild(pg); pages.push(pg); if (!first) fitMini(pg); return pg.querySelector(".rp-body"); };
+      // v76: each page gets its real footer text while laying out, so a two-line footer never covers the last line
+      const newPage = (first) => { const pg = document.createElement("div"); pg.className = cls; pg.innerHTML = (first ? o.head : o.mini(o.contTitle)) + `<div class="rp-body"></div><div class="rp-foot"><span>${o.footLeft}</span><span>${esc(o.no)} · ${o.pageLabel(88, 88)}</span></div>`; host.appendChild(pg); pages.push(pg); if (!first) fitMini(pg); return pg.querySelector(".rp-body"); };
       // content may run down to just above the page footer
       let body = newPage(true);
+      // v76: the logo and other pictures in the heading must have their size before measuring, or the page grows later and covers the footer
+      await Promise.all([...host.querySelectorAll("img")].map((im) => (im.complete && im.naturalWidth ? 0 : new Promise((r) => { im.onload = im.onerror = r; setTimeout(r, 4000); }))));
       const lineY = () => body.parentElement.querySelector(".rp-foot").getBoundingClientRect().top - 8;
       const over = (el) => el.getBoundingClientRect().bottom > lineY() + 0.5;
       for (const b of o.blocks) {
         let el = document.createElement("div"); el.className = "rp-blk"; el.innerHTML = b; signWrap(el); body.appendChild(el);
         for (let guard = 0; over(el) && guard < 500; guard++) {
-          const parts = trySplit(el, lineY());
+          let parts = trySplit(el, lineY());
+          // v76: after a split the first part can grow (a shorter table gets new column widths): split higher until it fits
+          for (let y = lineY(), g = 0; parts && over(parts[0]) && g < 8; g++) { const ov = parts[0].getBoundingClientRect().bottom - lineY(); parts.undo(); y -= Math.max(8, ov); parts = trySplit(el, y); }
           if (parts) { body = newPage(false); body.appendChild(parts[1]); el = parts[1]; continue; }
           if (body.children.length > 1) {
             // a sign-off never stands alone on a page: the section before it (or its last lines) comes along
@@ -1055,17 +1184,22 @@
       await Promise.all(ph.map((x) => new Promise((r) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = im.onerror = r; im.src = x.src; })));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       pdfTrace("3 pages laid out: " + pages.length + " pages, " + ph.length + " photos");
-      const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
-      const scale = isIOS() ? 1.6 : 2; // iPhones have a small drawing memory: a little lighter, still sharp
-      for (let i = 0; i < pages.length; i++) {
-        const canvas = await pdfCanvas(pages[i], { scale, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
-        pdfTrace("4 page " + (i + 1) + " drawn");
-        if (i) pdf.addPage();
-        pdf.addImage(canvas.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 210, 297);
-        canvas.width = canvas.height = 0; // free the memory at once (Safari keeps it otherwise)
+      // v76: a real PDF (text, lines and photos); the old picture PDF only if that fails
+      let out = null;
+      if (!window.GID_RASTER_PDF) { try { out = await vecPdf(pages); pdfTrace("4 real-text PDF made"); } catch (vErr) { pdfTrace("4 real-text PDF failed, using pictures: " + ((vErr && vErr.message) || vErr)); console.warn("GID real PDF failed:", vErr); out = null; } }
+      if (!out) {
+        const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", compress: true });
+        const scale = isIOS() ? 1.6 : 2; // iPhones have a small drawing memory: a little lighter, still sharp
+        for (let i = 0; i < pages.length; i++) {
+          const canvas = await pdfCanvas(pages[i], { scale, useCORS: true, backgroundColor: "#ffffff", logging: false, letterRendering: false });
+          pdfTrace("4 page " + (i + 1) + " drawn");
+          if (i) pdf.addPage();
+          pdf.addImage(canvas.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 210, 297);
+          canvas.width = canvas.height = 0; // free the memory at once (Safari keeps it otherwise)
+        }
+        out = pdf.output("blob");
       }
       host.remove(); pdfLocalUrls.splice(0).forEach((b) => setTimeout(() => URL.revokeObjectURL(b), 60000));
-      const out = pdf.output("blob");
       pdfTrace("5 PDF made, " + Math.round(out.size / 1024) + " KB");
       if (o.returnBlob) return out; // v46: the close-out package keeps the PDF instead of offering it for download
       pdfDeliver(out, o.fileName);
@@ -5429,7 +5563,7 @@
     }
     if (hasTag(u, "MD") && !v.approved_by) acts.push(btn("Approve report", async () => { await patch("site_visits", v.id, { approved_by: u.id, approved_at: nowIso() }, v.svr_no + " approved by " + u.name); closeModal(); render(); }, "primary"));
     if (svpCan(u)) acts.push(btn("▶ Presentation (internal)", () => svpOpenInternal(v)) + btn("▶ Presentation for client", () => svpOpenClient(v), "primary"));
-    acts.push(btn("PDF English", () => svrPdf(v, "en")) + btn("PDF ខ្មែរ", () => svrPdf(v, "km")));
+    acts.push(btn("PDF English", () => svrPdfAsk(v, "en")) + btn("PDF ខ្មែរ", () => svrPdfAsk(v, "km")));
     const p = v.project_id ? byId("projects", v.project_id) : null;
     const cons = (v.constraints || []).map((k) => (SVR_CONSTRAINTS.find((c) => c[0] === k) || [k, k])[1]);
     const condT = (v.conditions || []).length ? `<table class="scopet"><thead><tr><th>Scope</th><th>Condition</th><th>Notes</th></tr></thead><tbody>${v.conditions.map((c) => `<tr><td><b>${esc(c.scope)}</b></td><td>${c.cond ? badge(c.cond) : ""}</td><td>${esc(c.note || "")}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">Not recorded.</p>';
@@ -5496,7 +5630,48 @@
       consMap: { truck: "ឡានធំចូលបាន", crane: "អាចប្រើស្ទូច", parking: "មានចំណតក្បែរ", neighbours: "ផ្ទះជិតខាង៖ គ្រប់គ្រងសំឡេង/ធូលី", power: "មានភ្លើង EDC", power3: "ភ្លើង 3 ហ្វាស", water: "ទឹករដ្ឋ", sewer: "ភ្ជាប់លូក្រុង", hours: "ម៉ោងការងារកំណត់ដោយសង្កាត់" },
       generated: "បង្កើតដោយប្រព័ន្ធគ្រប់គ្រង GID ·", page: (a, b) => "ទំព័រ " + a + "/" + b, cont: "បន្ត", lost: "មូលហេតុមិនបាន" }
   };
-  async function svrPdf(v, lang) {
+  function svrCss() { if (document.getElementById("svr-css")) return; const st = document.createElement("style"); st.id = "svr-css"; st.textContent = ".svc{font-weight:700;padding:1px 7px;border-radius:4px;font-size:11px}.svc.svc-good{background:#e3f4e8;color:#1a7f42}.svc.svc-fair{background:#fff4d6;color:#8a5a00}.svc.svc-poor{background:#fdeceb;color:#c0362c}.svc.svc-none{background:#eef1ef;color:#5b6b61}.svconv{border:1.5px dashed #2e8540;border-radius:8px;padding:7px 10px;margin-top:8px;background:#f4f8f2;font-size:12px}.svmap{margin:8px 0 2px;text-align:center}.svmap img{width:100%;max-height:300px;object-fit:cover;border-radius:8px;display:block}.svmap small{color:#5b6b61;font-size:10px}.sf-sign2{grid-template-columns:1fr 1fr!important}"; document.head.appendChild(st); }
+  // v76 (asked by Jack): PDF English / Khmer first ask who the PDF is for. Internal = the full form below. Client = only what was ticked.
+  function svrPdfAsk(v, lang) {
+    openModal(lang === "km" ? "PDF ខ្មែរ · " + v.svr_no : "PDF English · " + v.svr_no, `<p class="muted">Who is this PDF for?</p>
+      <div class="pdf-who"><button type="button" class="pdf-w" id="pw-int"><b>For the team (internal)</b><small>The full report: budget, risks, decision, estimated value, lead source, actions and signatures.</small></button>
+      <button type="button" class="pdf-w on" id="pw-cl"><b>For the client</b><small>You choose what the client may see. Internal items start unticked.</small></button></div>
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button></div>`, (m) => {
+      m.querySelector("#pw-int").onclick = () => { modalBack(); svrPdf(v, lang); };
+      m.querySelector("#pw-cl").onclick = () => { modalBack(); svpOpenClient(v, lang); };
+    });
+  }
+  const SVC_PDF = { en: { title: "Site Visit Summary", prepared: (c) => "Prepared for " + c, notExisting: "Not existing", check: "Points to check", next: "Next steps", quote: "Quotation by", gid: "Prepared by (Green In Design)", ack: "Client acknowledgement", map: "Site location", photos: "Site photos" },
+    km: { title: "សង្ខេបការចុះពិនិត្យទីតាំង", prepared: (c) => "រៀបចំជូន " + c, notExisting: "មិនទាន់មាន", check: "ចំណុចត្រូវពិនិត្យ", next: "ជំហានបន្ទាប់", quote: "ផ្ញើតារាងតម្លៃមុនថ្ងៃ", gid: "រៀបចំដោយ (Green In Design)", ack: "ការទទួលស្គាល់របស់អតិថិជន", map: "ទីតាំង", photos: "រូបថតទីតាំង" } };
+  // the sections a client PDF will hold for this choice: [title, html] (empty sections are left out, numbers follow)
+  function svrClientSections(v, lang, sel, mapImg) {
+    const L = SVT[lang], C = SVC_PDF[lang], tr = pdfTr(lang), T = (m, x) => esc((m && m[x]) || tr(x || "")), has = (k) => sel.includes(k), vis = svrVisitors(v), tick = sfTick, out = [];
+    const rows = (cells) => { const c = cells.filter(Boolean); let h = ""; for (let i = 0; i < c.length; i += 2) h += `<tr><th>${c[i][0]}</th><td ${c[i + 1] ? "" : 'colspan="3"'}>${c[i][1]}</td>${c[i + 1] ? `<th>${c[i + 1][0]}</th><td>${c[i + 1][1]}</td>` : ""}</tr>`; return h; };
+    const det = rows([[L.client, esc(v.client)], has("contact") && (v.contact_name || v.contact_phone) && [L.contact, esc([v.contact_name, v.contact_phone].filter(Boolean).join(" · "))],
+      has("addr") && v.address && [L.address, esc(v.address)], has("map") && hasSitePin(v) && [L.gps, esc(Number(v.lat).toFixed(5) + ", " + Number(v.lng).toFixed(5))],
+      has("date") && v.visit_date && [L.visit, esc(rDate(v.visit_date, lang)) + (v.time_from ? " · " + esc([v.time_from, v.time_to].filter(Boolean).join("–")) : "")], has("team") && vis.length && [L.by, esc(vis.map((x) => x.name).join(", "))],
+      v.work_type && [L.work, T(L.workMap, v.work_type)], has("lead") && v.lead_source && [L.source, esc(tr(v.lead_source))]]);
+    out.push([L.details, `<table class="sf-t">${det}</table>${has("map") && mapImg ? `<div class="svmap"><img src="${mapImg}" alt=""><small>${esc(C.map)}</small></div>` : ""}`]);
+    const req = [has("req") && v.requirements && `<tr><th>${L.wants}</th><td colspan="3">${esc(v.requirements)}</td></tr>`,
+      rows([has("budget") && (v.budget_min || v.budget_max) && [L.budget, esc(money(v.budget_min || 0) + " – " + money(v.budget_max || 0))], has("timeline") && v.timeline && [L.timeline, esc(v.timeline)]]),
+      has("scope") && (v.scopes || []).length && `<tr><th>${L.scope}</th><td colspan="3">${(v.scopes || []).map((k) => tick(true, esc(tr(k)))).join("")}</td></tr>`].filter(Boolean).join("");
+    if (req) out.push([L.req, `<table class="sf-t">${req}</table>`]);
+    const conds = (v.conditions || []).filter((c) => c.cond || c.note);
+    if (has("cond") && conds.length) out.push([L.cond, `<table class="sf-t sf-cols"><tr><th>${L.cScope}</th><th>${L.cCond}</th>${has("condnote") ? `<th class="sf-wide">${L.cNote}</th>` : ""}</tr>${conds.map((c) => `<tr><td><b>${esc(tr(c.scope))}</b></td><td>${c.cond ? `<span class="svc svc-${esc(String(c.cond).toLowerCase())}">${c.cond === "None" ? esc(C.notExisting) : T(L.condMap, c.cond)}</span>` : ""}</td>${has("condnote") ? `<td>${esc(c.note || "")}</td>` : ""}</tr>`).join("")}</table>`]);
+    if (has("cons") && (v.constraints || []).length) out.push([L.cons, `<div class="sf-box">${(v.constraints || []).map((k) => tick(true, esc(L.consMap[k] || k))).join("")}</div>`]);
+    const meas = rows([v.plot_size && [L.plot, esc(v.plot_size)], v.floors && [L.floors, esc(v.floors)], v.floor_height && [L.height, esc(v.floor_height)], v.floor_area && [L.area, esc(v.floor_area)]]);
+    if (has("meas") && meas) out.push([L.meas, `<table class="sf-t">${meas}</table>`]);
+    const view = [has("opp") && v.opportunities && `<b>${L.opp}:</b> ${esc(v.opportunities)}`, has("risk") && v.risks && `<b>${esc(C.check)}:</b> ${esc(v.risks)}`].filter(Boolean);
+    if (view.length) out.push([has("risk") && v.risks ? L.risks : L.opp, `<div class="sf-box">${view.join("<br>")}</div>`]);
+    const nx = [has("quote") && v.quote_due && `<tr><th>${esc(C.quote)}</th><td>${esc(rDate(v.quote_due, lang))}</td></tr>`, has("pteam") && v.proposed_team && `<tr><th>${L.team}</th><td>${esc(v.proposed_team)}</td></tr>`,
+      has("decision") && v.decision && `<tr><th>${L.go}</th><td>${esc(L.decMap[v.decision] || v.decision)}</td></tr>`, has("est") && v.est_value && `<tr><th>${L.est}</th><td>${esc(money(v.est_value))}</td></tr>`].filter(Boolean).join("");
+    if (nx) out.push([C.next, `<table class="sf-t">${nx}</table>`]);
+    if (has("acts") && (v.actions || []).length) out.push([L.acts, `<table class="sf-t sf-cols"><tr><th class="sf-wide">${L.aAct}</th><th>${L.aWho}</th><th>${L.aBy}</th></tr>${v.actions.map((a) => `<tr><td>${esc(a.action)}</td><td>${esc(staffName(a.who))}</td><td>${esc(a.by ? rDate(a.by, lang) : "")}</td></tr>`).join("")}</table>`]);
+    const who = has("team") || has("pteam") ? (byId("staff", v.author_id) || vis[0] || {}).name || "" : "";
+    out.push([L.sign, `<div class="sf-sign sf-sign2"><div><small>${esc(C.gid)}</small><b>${esc(who)}</b><em>${L.sig}</em></div><div><small>${esc(C.ack)}</small><b>${esc(has("contact") ? v.contact_name || "" : "")}</b><em>${L.sig}</em></div></div>`]);
+    return out;
+  }
+  async function svrPdf(v, lang, cl) {
     const L = SVT[lang], tr = pdfTr(lang), T = (m, x) => esc((m && m[x]) || tr(x || "")), vis = svrVisitors(v), qs = vis.find((s) => groupsOf(s).includes("QS")), md = withTag("MD")[0] || {};
     const tick = sfTick;
     const proj = v.project_id ? byId("projects", v.project_id) : null;
@@ -5518,8 +5693,20 @@
         <div class="svconv">${proj ? L.convDone(esc(proj.code + " " + proj.name)) : L.conv}</div>`,
       `<h2><i>9</i>${L.sign}</h2><div class="sf-sign"><div><small>${L.sVisit}</small><b>${esc((byId("staff", v.author_id) || vis[0] || {}).name || "")}</b><em>${L.sig}</em></div><div><small>${L.sQs}</small><b>${esc(qs ? qs.name : "")}</b><em>${L.sig}</em></div>
         <div><small>${L.sAppr}</small><b>${esc(v.approved_by ? staffName(v.approved_by) : md.name || "")}</b><em>${v.approved_at ? esc(rDate(v.approved_at, lang)) : L.md}</em></div><div><small>${L.sClient}</small><b>${esc(v.contact_name || "")}</b><em>${L.sig}</em></div></div>`];
-    sfCss();
-    if (!document.getElementById("svr-css")) { const st = document.createElement("style"); st.id = "svr-css"; st.textContent = ".svc{font-weight:700;padding:1px 7px;border-radius:4px;font-size:11px}.svc.svc-good{background:#e3f4e8;color:#1a7f42}.svc.svc-fair{background:#fff4d6;color:#8a5a00}.svc.svc-poor{background:#fdeceb;color:#c0362c}.svc.svc-none{background:#eef1ef;color:#5b6b61}.svconv{border:1.5px dashed #2e8540;border-radius:8px;padding:7px 10px;margin-top:8px;background:#f4f8f2;font-size:12px}"; document.head.appendChild(st); }
+    let photosOut = (v.photos || []).map((src, i) => ({ src, cap: (i + 1) + " · " + ((v.captions || [])[i] || "") }));
+    if (cl) { // for the client: only what was ticked, numbered again
+      const mapImg = cl.sel.includes("map") ? await svpMap(v) : null, C = SVC_PDF[lang];
+      blocks.length = 0; svrClientSections(v, lang, cl.sel, mapImg).forEach(([t, h], i) => blocks.push(`<h2><i>${i + 1}</i>${t}</h2>${h}`));
+      photosOut = cl.photos.map((i, n) => ({ src: v.photos[i], cap: (n + 1) + " · " + ((v.captions || [])[i] || "") })).filter((p) => p.src);
+      sfCss(); svrCss();
+      await makePdf({ lang, no: v.svr_no, fileName: v.svr_no + "-client-" + (lang === "km" ? "KH" : "EN") + ".pdf",
+        head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1 class="sf-h1">${kmTitle(C.title, lang)}</h1><small>${esc(C.prepared(v.client))}</small></div></div>`,
+        mini: (t) => `<div class="rp-mini"><span><b>${t}</b> · ${esc(v.client)}</span><span>Green In Design</span></div>`,
+        contTitle: C.title + " (" + L.cont + ")", photoTitle: C.photos, blocks, photos: photosOut,
+        footLeft: esc(C.prepared(v.client)) + " · " + esc(pdfGenerated(lang)), pageLabel: L.page });
+      return;
+    }
+    sfCss(); svrCss();
     const stamp = (L.status[v.status] || v.status) + (v.status === "Lead" && v.quote_due ? " · " + L.due + " " + esc(rDate(v.quote_due, lang)) : "");
     await makePdf({ lang, no: v.svr_no, fileName: v.svr_no + "-" + (lang === "km" ? "KH" : "EN") + ".pdf",
       head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1 class="sf-h1">${kmTitle(L.title, lang)}</h1><small>${esc(v.svr_no)} · ${L.form}</small><span class="rp-sess ${v.status === "Lost" ? "sf-open" : ""}">${stamp}</span></div></div>`,
@@ -5589,6 +5776,7 @@
   const svpCan = (u) => svrAccess(u);
   const svpInternalList = (v) => { const saved = (v.deck && Array.isArray(v.deck.internal) ? v.deck.internal : []).filter((x) => x && (SVP_KEYS.includes(x.k) || x.k === "custom")).map((x) => Object.assign({}, x));
     SVP_KEYS.forEach((k, i) => { if (saved.some((x) => x.k === k)) return; const prev = i ? saved.findIndex((x) => x.k === SVP_KEYS[i - 1]) : -1; saved.splice(prev + 1, 0, { k, on: true }); }); return saved; };
+  const svpPdfChoice = (v) => { const c = v.deck && v.deck.pdf; return { sel: c && Array.isArray(c.sel) ? c.sel.slice() : SVP_DEFAULT.slice(), photos: c && Array.isArray(c.photos) ? c.photos.filter((i) => i < (v.photos || []).length) : (v.photos || []).map((x, i) => i) }; };
   const svpClientChoice = (v) => { const c = v.deck && v.deck.client; return { sel: c && Array.isArray(c.sel) ? c.sel.slice() : SVP_DEFAULT.slice(), photos: c && Array.isArray(c.photos) ? c.photos.filter((i) => i < (v.photos || []).length) : (v.photos || []).map((x, i) => i).slice(0, 6) }; };
   // ---- the deck as data: a list of slides { k, ...what the slide shows } ----
   function svpData(v, lang, mapImg) {
@@ -5882,25 +6070,28 @@
       svpMap(v).then((d) => { mapImg = d; const md = $("#modal"); if (d && md && md.querySelector("#pr-pptx") && md.querySelector(".pr-list")) paint(md); }); });
   }
   // ---- for the client: choose what to show, the slides fit the choice ----
-  function svpOpenClient(v) {
+  function svpOpenClient(v, pdfLang) { // v76: with pdfLang the same chooser makes the client PDF (choice kept in deck.pdf)
     if (!svpCan(me())) return;
-    const edit = svrCanEdit(me(), v), ch = svpClientChoice(v);
-    let sel = ch.sel, photos = ch.photos, lang = window.I18N && I18N.lang === "km" ? "km" : "en", at = 1, mapImg = null, remember = true;
+    const pdf = !!pdfLang, edit = svrCanEdit(me(), v), ch = pdf ? svpPdfChoice(v) : svpClientChoice(v);
+    let sel = ch.sel, photos = ch.photos, lang = pdf ? pdfLang : window.I18N && I18N.lang === "km" ? "km" : "en", at = 1, mapImg = null, remember = true;
     const deck = () => svpClient(v, lang, sel, photos, mapImg);
     const paint = (m) => {
-      const d = deck(); at = Math.min(at, d.length - 1);
-      m.querySelector(".modal-body").innerHTML = `<p class="muted small">Choose what the client may see. Things marked <b>Internal</b> are off at the start. The slides arrange themselves to fit what you choose.</p>
+      const d = pdf ? [] : deck(); at = Math.min(at, Math.max(0, d.length - 1));
+      const secs = pdf ? svrClientSections(v, lang, sel, mapImg).map((x) => x[0]) : [];
+      const side = pdf ? `<div class="svp-outline"><b>${esc(SVC_PDF[lang].title)}</b><small>${esc(SVC_PDF[lang].prepared(v.client))}</small><ol>${secs.map((t) => `<li class="notr">${t}</li>`).join("")}${photos.length ? `<li class="notr">${esc(SVC_PDF[lang].photos)} (${photos.length})</li>` : ""}</ol></div>`
+        : `<div class="pr-prev"><div class="pr-scale"></div></div><div class="svp-nav"><b>${d.length} slides</b><span><button type="button" class="btn small" id="svp-prev" aria-label="Previous slide" ${at ? "" : "disabled"}>‹</button> slide ${at + 1} of ${d.length} <button type="button" class="btn small" id="svp-next" aria-label="Next slide" ${at < d.length - 1 ? "" : "disabled"}>›</button></span></div>`;
+      m.querySelector(".modal-body").innerHTML = `<p class="muted small">${pdf ? "Choose what the client may see. Things marked <b>Internal</b> are off at the start. The PDF arranges itself to fit what you choose." : "Choose what the client may see. Things marked <b>Internal</b> are off at the start. The slides arrange themselves to fit what you choose."}</p>
         <div class="svp-wrap"><div class="svp-pick">${SVP_FIELDS.map(([g, fs]) => `<fieldset class="svp-g"><legend>${esc(g)}</legend><span class="svp-all"><button type="button" class="linkb" data-all="${esc(g)}">All</button> · <button type="button" class="linkb" data-none="${esc(g)}">None</button></span>
           <div class="svp-fs">${fs.map(([k, l, , int]) => `<label class="chk"><input type="checkbox" class="svp-f" value="${k}" ${sel.includes(k) ? "checked" : ""}> <span>${esc(l)}${int ? ' <span class="tag bad svp-int">Internal</span>' : ""}</span></label>`).join("")}</div></fieldset>`).join("")}
           <fieldset class="svp-g"><legend>Photos</legend><span class="svp-all"><span class="svp-cnt muted small">${photos.length} of ${(v.photos || []).length} selected</span> · <button type="button" class="linkb" data-pall>All</button> · <button type="button" class="linkb" data-pnone>None</button></span>
           <div class="svp-ph">${(v.photos || []).map((p, i) => `<button type="button" class="svp-p ${photos.includes(i) ? "on" : ""}" data-p="${i}" aria-pressed="${photos.includes(i)}" aria-label="Photo ${i + 1}" style="background-image:url('${cssUrl(p)}')"></button>`).join("") || '<span class="muted small">No photos in this report.</span>'}</div></fieldset></div>
-        <div class="svp-side"><div class="pr-prev"><div class="pr-scale"></div></div><div class="svp-nav"><b>${d.length} slides</b><span><button type="button" class="btn small" id="svp-prev" aria-label="Previous slide" ${at ? "" : "disabled"}>‹</button> slide ${at + 1} of ${d.length} <button type="button" class="btn small" id="svp-next" aria-label="Next slide" ${at < d.length - 1 ? "" : "disabled"}>›</button></span></div>
+        <div class="svp-side">${side}
           <div class="svp-warn">Budget, risks, decision, estimated value, lead source and internal actions are hidden unless you tick them. Read the photo captions and scope notes before sending.</div>
           ${edit ? `<label class="chk svp-rem"><input type="checkbox" id="svp-rem" ${remember ? "checked" : ""}> <span>Remember my choice for this report</span></label>` : ""}</div></div>
         <div class="form-actions"><label class="field pr-lang"><span>Language</span><select id="pr-lang"><option value="en" ${lang === "en" ? "selected" : ""}>English</option><option value="km" ${lang === "km" ? "selected" : ""}>ខ្មែរ</option></select></label>
-          <button type="button" class="btn" data-act="${act(modalBack)}">Close</button><button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button></div>`;
+          <button type="button" class="btn" data-act="${act(modalBack)}">Close</button>${pdf ? `<button type="button" class="btn primary" id="pr-make">Make PDF</button>` : `<button type="button" class="btn" id="pr-pdf">PDF slides</button><button type="button" class="btn primary" id="pr-pptx">PowerPoint</button>`}</div>`;
       if (typeof translateNow === "function") translateNow(m);
-      svpPaint(m.querySelector(".pr-scale"), svpHtml(d[at], at + 1));
+      if (!pdf) svpPaint(m.querySelector(".pr-scale"), svpHtml(d[at], at + 1));
       const fields = (g) => (SVP_FIELDS.find((x) => x[0] === g) || [0, []])[1].map((f) => f[0]);
       m.querySelectorAll(".svp-f").forEach((c) => c.onchange = () => { sel = c.checked ? sel.concat(c.value) : sel.filter((k) => k !== c.value); paint(m); });
       m.querySelectorAll("[data-all]").forEach((b) => b.onclick = () => { sel = [...new Set(sel.concat(fields(b.dataset.all)))]; paint(m); });
@@ -5908,14 +6099,15 @@
       m.querySelectorAll(".svp-p").forEach((b) => b.onclick = () => { const i = Number(b.dataset.p); if (photos.includes(i)) photos = photos.filter((x) => x !== i); else photos = photos.concat(i).sort((a, c) => a - c); paint(m); }); // v75: no limit, 6 to a slide
       m.querySelector("[data-pall]").onclick = () => { photos = (v.photos || []).map((x, i) => i); paint(m); };
       m.querySelector("[data-pnone]").onclick = () => { photos = []; paint(m); };
-      const pv = m.querySelector("#svp-prev"), nx = m.querySelector("#svp-next"); pv.onclick = () => { at--; paint(m); }; nx.onclick = () => { at++; paint(m); };
+      const pv = m.querySelector("#svp-prev"), nx = m.querySelector("#svp-next"); if (pv) { pv.onclick = () => { at--; paint(m); }; nx.onclick = () => { at++; paint(m); }; }
       const rem = m.querySelector("#svp-rem"); if (rem) rem.onchange = () => { remember = rem.checked; };
       m.querySelector("#pr-lang").onchange = (e) => { lang = e.target.value; paint(m); };
       const go = (fn, ext) => { if (edit && remember) svpKeep(v, { client: { sel: sel.slice(), photos: photos.slice() } }); fn(deck(), svpFile(v, "client", lang, ext), lang); };
+      if (pdf) { m.querySelector("#pr-make").onclick = () => { if (edit && remember) svpKeep(v, { pdf: { sel: sel.slice(), photos: photos.slice() } }); svrPdf(v, lang, { sel: sel.slice(), photos: photos.slice() }); }; return; }
       m.querySelector("#pr-pdf").onclick = () => go(svpPdf, "pdf");
       m.querySelector("#pr-pptx").onclick = () => go(svpPptx, "pptx");
     };
-    openModal("Presentation for client · " + v.svr_no, "", (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide", "svp-modal"); paint(m);
+    openModal((pdf ? "PDF for client · " : "Presentation for client · ") + v.svr_no, "", (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide", "svp-modal"); paint(m);
       svpMap(v).then((d) => { mapImg = d; const md = $("#modal"); if (d && md && md.querySelector(".svp-pick")) paint(md); }); });
   }
 
