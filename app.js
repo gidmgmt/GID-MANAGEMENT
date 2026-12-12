@@ -1492,8 +1492,10 @@
       const list = projs.filter((p) => canWeekly(u, p)); if (list.length === 1) return weeklyEditor(u, list[0]);
       formModal("New weekly report", [{ name: "project_id", label: "Project", type: "select", options: list.map((p) => [p.id, p.code + " " + p.name]), required: true },
         { name: "week", label: "Week (any day of it)", type: "date", value: lastWs, required: true }], async (v) => {
-          const p = byId("projects", v.project_id), ws = weekMon(v.week), ex = liveWeekly().find((w) => w.project_id === p.id && w.week_start === ws);
-          closeModal(); if (ex) openWeekly(ex); else weeklyEditor(u, p, null, ws);
+          const p = byId("projects", v.project_id); if (!canWeekly(u, p)) { toast("You cannot make the weekly report for this project.", true); return false; }
+          const ws = weekMon(v.week), ex = liveWeekly().find((w) => w.project_id === p.id && w.week_start === ws);
+          // v78 fix: open the report after this window has closed (closing it here and opening the editor made the form's own close shut the editor straight away)
+          setTimeout(() => { if (ex) openWeekly(ex); else weeklyEditor(u, p, null, ws); }, 0);
         }, "Start");
     }, "primary") : "";
     return `${due.length ? `<div class="card wk-due"><b>Weekly report ready to check</b><p class="muted small">The system has written the draft for week ${weekNo(lastWs)} (${esc(fmtDate(lastWs))} – ${esc(fmtDate(isoAdd(lastWs, 5)))}) from the daily reports. Check it and send it to the client.</p>

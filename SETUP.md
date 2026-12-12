@@ -185,6 +185,10 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 78
+- Weekly report fixed: **New weekly report** → choose project and week → **Start** now opens the report (before, the window closed and nothing happened when you see more than one project).
+- No database change. No need to press Reset demo.
+
 ## Version 77
 - PDF download fixed (Brave / Chrome app windows). The PDF downloads by itself only right after your tap; otherwise press **Download PDF** (works every time). New **Open in new tab** button opens the PDF in the browser's viewer to save it there. No hidden second download any more.
 - Tell staff: if a PDF still does not download, click the blocked-download icon in the browser's address/title bar and choose **Always allow** for this site (once).

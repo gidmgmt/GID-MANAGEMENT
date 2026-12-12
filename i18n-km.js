@@ -1366,3 +1366,4 @@ window.GID_KM_PATTERNS.unshift([/^PDF for client · (.+)$/, (m) => "PDF សម�
 Object.assign(window.GID_KM, { "Download PDF": "ទាញយក PDF", "Open in new tab": "បើកក្នុងផ្ទាំងថ្មី", "Your PDF is ready.": window.GID_KM["Your PDF is ready."] || "PDF របស់អ្នករួចរាល់។",
   "If nothing downloads, tap Open in new tab and save it there, or allow downloads for this app in the browser's site settings.": "បើមិនទាញយកទេ ចុច បើកក្នុងផ្ទាំងថ្មី ហើយរក្សាទុកនៅទីនោះ ឬអនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក។",
   "If nothing downloads, allow downloads for this app in the browser's site settings, then tap Download again.": "បើមិនទាញយកទេ អនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក រួចចុច ទាញយក ម្តងទៀត។" });
+Object.assign(window.GID_KM, { "You cannot make the weekly report for this project.": "អ្នកមិនអាចធ្វើរបាយការណ៍ប្រចាំសប្តាហ៍សម្រាប់គម្រោងនេះបានទេ។" });
