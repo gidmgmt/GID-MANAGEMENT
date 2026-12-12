@@ -1489,14 +1489,14 @@
     const due = projs.filter((p) => canWeekly(u, p) && !liveWeekly().some((w) => w.project_id === p.id && w.week_start === lastWs) && db.daily_reports.some((d) => d.project_id === p.id && d.report_date >= lastWs && d.report_date <= isoAdd(lastWs, 5)));
     const rows = liveWeekly().filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
     const newBtn = projs.some((p) => canWeekly(u, p)) ? btn("New weekly report", () => {
-      const list = projs.filter((p) => canWeekly(u, p)); if (list.length === 1) return weeklyEditor(u, list[0]);
+      const list = projs.filter((p) => canWeekly(u, p));   // v79: always asks project and day (one project is chosen already)
       formModal("New weekly report", [{ name: "project_id", label: "Project", type: "select", options: list.map((p) => [p.id, p.code + " " + p.name]), required: true },
-        { name: "week", label: "Week (any day of it)", type: "date", value: lastWs, required: true }], async (v) => {
+        { name: "week", label: "Week (any day of it)", type: "date", value: today(), required: true }], async (v) => {
           const p = byId("projects", v.project_id); if (!canWeekly(u, p)) { toast("You cannot make the weekly report for this project.", true); return false; }
           const ws = weekMon(v.week), ex = liveWeekly().find((w) => w.project_id === p.id && w.week_start === ws);
           // v78 fix: open the report after this window has closed (closing it here and opening the editor made the form's own close shut the editor straight away)
           setTimeout(() => { if (ex) openWeekly(ex); else weeklyEditor(u, p, null, ws); }, 0);
-        }, "Start");
+        }, "Start", { noDraft: true });
     }, "primary") : "";
     return `${due.length ? `<div class="card wk-due"><b>Weekly report ready to check</b><p class="muted small">The system has written the draft for week ${weekNo(lastWs)} (${esc(fmtDate(lastWs))} – ${esc(fmtDate(isoAdd(lastWs, 5)))}) from the daily reports. Check it and send it to the client.</p>
       <div class="quick">${due.map((p) => btn(p.code + " · check draft", () => weeklyEditor(u, p))).join("")}</div></div>` : ""}

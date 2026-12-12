@@ -20,6 +20,8 @@ async def run(b, who):
     await pg.locator(".main .btn", has_text="New weekly report").click(); await pg.wait_for_timeout(500)
     if await pg.locator("#modal select[name=project_id]").count():
         print(" options:", await pg.evaluate("[...document.querySelectorAll('#modal select[name=project_id] option')].map(o=>o.textContent)"))
+        wk = await pg.input_value("#modal input[name=week]"); td = await pg.evaluate("new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' })")
+        if wk != td: FAILS.append(who + " day is not today: " + wk)
         await pg.select_option("#modal select[name=project_id]", "pdim"); await pg.fill("#modal input[name=week]", "2026-12-12")
         print(" modal btns:", await pg.evaluate("[...document.querySelectorAll('#modal button')].map(b=>b.textContent+'|'+b.className)"))
         await pg.locator("#modal button", has_text="Start").click(); await pg.wait_for_timeout(1000)
