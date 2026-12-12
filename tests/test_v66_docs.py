@@ -59,7 +59,7 @@ async def main():
         check(await pg.locator("#modal .dhist .f.sup").count() == 1, "old revision opens with the SUPERSEDED mark")
         async with pg.expect_download(timeout=20000) as dl:
             await pg.locator("#modal .dhist .f.sup").click(); await pg.wait_for_timeout(1200)
-            if await pg.locator("#modal a", has_text="Download").count(): await pg.locator("#modal a", has_text="Download").first.click()
+            if await pg.locator("#modal .btn", has_text="Download").count(): await pg.locator("#modal .btn", has_text="Download").first.click()
         sp = await (await dl.value).path(); data = open(sp, "rb").read()
         check(data[:4] == b"%PDF" and len(data) > len(PDF), "superseded PDF made with the mark")
         await pg.keyboard.press("Escape")

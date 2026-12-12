@@ -985,14 +985,25 @@
   function isPhoneView() { return !!(window.matchMedia && window.matchMedia("(max-width: 640px), (pointer: coarse)").matches); }
   // Saves the finished PDF with one download. Computer: a preview is shown as well. Phone: no preview; one
   // "Open PDF" button (and "Share" where the phone supports it) in case the download is not opened automatically.
+  // v76 fix (Jack's video): browsers block a download that starts by itself long after the tap (making a PDF takes a few seconds),
+  // and once blocked, the app window keeps blocking. So a download only starts by itself while the tap still counts; otherwise
+  // the Download button starts it (a fresh tap, with a fresh link), and "Open in new tab" always works through the browser's own PDF viewer.
+  const tapStillCounts = () => !navigator.userActivation || navigator.userActivation.isActive;
+  function saveBlobNow(blob, name) {
+    const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.rel = "noopener"; a.style.display = "none";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000);
+  }
+  const DL_HELP = "If nothing downloads, tap Open in new tab and save it there, or allow downloads for this app in the browser's site settings.";
   function pdfDeliver(blob, fileName) {
     const url = URL.createObjectURL(blob);
     // iPhone: no automatic download (in the installed app it can leave the app on a PDF page with no way back);
     // the Save / Share button opens the iPhone share sheet: Save to Files, Telegram, Mail…
-    if (!isIOS()) try { const a = document.createElement("a"); a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* the button below still works */ }
-    const close = `<button class="btn" data-act="${act(modalBack)}">Close</button>`;
+    if (!isIOS() && tapStillCounts()) try { saveBlobNow(blob, fileName); } catch (e) { /* the button below still works */ }
+    const close = `<button class="btn" data-act="${act(modalBack)}">Close</button>`, dl = btn("Download PDF", () => saveBlobNow(blob, fileName), "primary"), open = `<a class="btn" href="${url}" target="_blank" rel="noopener">Open in new tab</a>`;
     if (!isPhoneView()) {
-      openModal(fileName, `<iframe class="pdf" src="${url}" title="PDF preview"></iframe><div class="form-actions"><a class="btn primary" href="${url}" download="${esc(fileName)}">Download</a>${close}</div>`);
+      // no preview frame when the browser has no PDF viewer: the frame would start a second download, which browsers block
+      const prev = navigator.pdfViewerEnabled === false ? `<p>Your PDF is ready.</p><p class="muted small">${esc(fileName)}</p>` : `<iframe class="pdf" src="${url}" title="PDF preview"></iframe>`;
+      openModal(fileName, `${prev}<p class="muted small">${esc(DL_HELP)}</p><div class="form-actions">${dl}${open}${close}</div>`);
       return;
     }
     const file = typeof File === "function" ? new File([blob], fileName, { type: "application/pdf" }) : null;
@@ -1001,7 +1012,7 @@
       openModal(fileName, `<p>Your PDF is ready.</p><p class="muted small">${esc(fileName)}</p><p class="muted small">Tap Save or share PDF, then Save to Files, or send it in Telegram.</p><div class="form-actions">${canShare ? btn("Save or share PDF", () => navigator.share({ files: [file], title: fileName }).catch(() => {}), "primary") : ""}<a class="btn${canShare ? "" : " primary"}" href="${url}" target="_blank" rel="noopener">Open PDF</a>${close}</div>`);
       return;
     }
-    openModal(fileName, `<p>PDF saved to your downloads.</p><p class="muted small">${esc(fileName)}</p><div class="form-actions"><a class="btn primary" href="${url}" target="_blank" rel="noopener">Open PDF</a>${canShare ? btn("Share PDF", () => navigator.share({ files: [file], title: fileName }).catch(() => {})) : ""}${close}</div>`);
+    openModal(fileName, `<p>Your PDF is ready.</p><p class="muted small">${esc(fileName)}</p><p class="muted small">${esc(DL_HELP)}</p><div class="form-actions">${dl}<a class="btn" href="${url}" target="_blank" rel="noopener">Open PDF</a>${canShare ? btn("Share PDF", () => navigator.share({ files: [file], title: fileName }).catch(() => {})) : ""}${close}</div>`);
   }
 
   // Shared PDF maker: lays out A4 pages from HTML blocks, then draws each page with html2canvas and saves it with jsPDF.
@@ -1616,10 +1627,9 @@
       return await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { return null; }
   }
   function deliverFile(blob, name) {
-    const url = URL.createObjectURL(blob);
-    try { const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { /* the button below still works */ }
+    if (tapStillCounts()) try { saveBlobNow(blob, name); } catch (e) { /* the button below still works */ }
     const file = typeof File === "function" ? new File([blob], name, { type: blob.type }) : null, canShare = !!(file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
-    openModal(name, `<p>${esc(name)} is ready.</p><div class="form-actions"><a class="btn primary" href="${url}" download="${esc(name)}">Download</a>${canShare ? '<button class="btn" id="df-share">Share</button>' : ""}<button class="btn" data-act="${act(modalBack)}">Close</button></div>`,
+    openModal(name, `<p>${esc(name)} is ready.</p><p class="muted small">${esc("If nothing downloads, allow downloads for this app in the browser's site settings, then tap Download again.")}</p><div class="form-actions">${btn("Download", () => saveBlobNow(blob, name), "primary")}${canShare ? '<button class="btn" id="df-share">Share</button>' : ""}<button class="btn" data-act="${act(modalBack)}">Close</button></div>`,
       (m) => { const s = m.querySelector("#df-share"); if (s) s.onclick = () => navigator.share({ files: [file], title: name }).catch(() => {}); });
   }
   async function slidesPptx(w, lang, list) {

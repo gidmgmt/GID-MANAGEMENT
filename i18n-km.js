@@ -1362,3 +1362,7 @@ Object.assign(window.GID_KM, { "Who is this PDF for?": "PDF នេះសម្�
   "Choose what the client may see. Things marked Internal are off at the start. The PDF arranges itself to fit what you choose.": "ជ្រើសរើសអ្វីដែលអតិថិជនអាចឃើញ។ ចំណុចដែលមានសញ្ញា ផ្ទៃក្នុង មិនត្រូវបានធីកពីដំបូង។ PDF រៀបចំខ្លួនឯងតាមអ្វីដែលអ្នកជ្រើសរើស។",
   "Make PDF": "បង្កើត PDF" });
 window.GID_KM_PATTERNS.unshift([/^PDF for client · (.+)$/, (m) => "PDF សម្រាប់អតិថិជន · " + m[1]], [/^PDF English · (.+)$/, (m) => "PDF អង់គ្លេស · " + m[1]]);
+// v76 fix: downloads
+Object.assign(window.GID_KM, { "Download PDF": "ទាញយក PDF", "Open in new tab": "បើកក្នុងផ្ទាំងថ្មី", "Your PDF is ready.": window.GID_KM["Your PDF is ready."] || "PDF របស់អ្នករួចរាល់។",
+  "If nothing downloads, tap Open in new tab and save it there, or allow downloads for this app in the browser's site settings.": "បើមិនទាញយកទេ ចុច បើកក្នុងផ្ទាំងថ្មី ហើយរក្សាទុកនៅទីនោះ ឬអនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក។",
+  "If nothing downloads, allow downloads for this app in the browser's site settings, then tap Download again.": "បើមិនទាញយកទេ អនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក រួចចុច ទាញយក ម្តងទៀត។" });
