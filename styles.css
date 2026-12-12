@@ -2335,3 +2335,5 @@ html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
 .svp-outline > small { color: var(--muted, #5d6e63); }
 .svp-outline ol { margin: 12px 0 0; padding-left: 22px; line-height: 1.9; }
 @media (max-width: 640px) { .pdf-who { grid-template-columns: 1fr; } }
+/* v80: Remind button on a person who has not sent the report yet */
+.who-list .pill .remind-b { justify-self: start; margin-top: 6px; padding: 4px 10px; font-size: 12px; min-height: 0; }

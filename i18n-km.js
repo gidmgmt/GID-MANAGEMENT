@@ -1367,3 +1367,8 @@ Object.assign(window.GID_KM, { "Download PDF": "ទាញយក PDF", "Open in n
   "If nothing downloads, tap Open in new tab and save it there, or allow downloads for this app in the browser's site settings.": "បើមិនទាញយកទេ ចុច បើកក្នុងផ្ទាំងថ្មី ហើយរក្សាទុកនៅទីនោះ ឬអនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក។",
   "If nothing downloads, allow downloads for this app in the browser's site settings, then tap Download again.": "បើមិនទាញយកទេ អនុញ្ញាតការទាញយកសម្រាប់កម្មវិធីនេះ ក្នុងការកំណត់គេហទំព័ររបស់កម្មវិធីរុករក រួចចុច ទាញយក ម្តងទៀត។" });
 Object.assign(window.GID_KM, { "You cannot make the weekly report for this project.": "អ្នកមិនអាចធ្វើរបាយការណ៍ប្រចាំសប្តាហ៍សម្រាប់គម្រោងនេះបានទេ។" });
+// v80: report reminders
+Object.assign(window.GID_KM, { "🔔 Remind": "🔔 រំលឹក", "Already reminded in the last 30 minutes.": "បានរំលឹករួចហើយ ក្នុងរយៈពេល ៣០ នាទីចុងក្រោយ។",
+  "The reminder could not be sent. Try again.": "មិនអាចផ្ញើការរំលឹកបានទេ។ សូមព្យាយាមម្តងទៀត។" });
+window.GID_KM_PATTERNS.push([/^Reminder sent to (.+)\.$/, (m) => "បានផ្ញើការរំលឹកទៅ " + m[1] + "។"]);
+Object.assign(window.GID_KM, { "You cannot send this reminder.": "អ្នកមិនអាចផ្ញើការរំលឹកនេះបានទេ។" });

@@ -4184,12 +4184,33 @@
       const cls = r ? (r.late ? "late" : ss === "Overtime" ? "ot" : "ok") : due ? "no" : "wait", sym = r ? "✓" : "✗";
       return `<span class="sm ${cls}"><i>${sym}</i>${esc(ss)}${t ? ` <b>${esc(t)}</b>` : ""}</span>`; }).join("")}</span>`;
   }
+  // v80 (asked by Jack): "Remind" on a person who has not sent a report yet: one Telegram reminder now (from the line manager, QS, the MD or the System Admin).
+  // Automatic reminders and the after-deadline message to the line manager, QS and the MD run on the server (supabase/update-v80.sql).
+  const canRemind = (u, sid, team, pid) => !!(u && sid && sid !== u.id && (boss(u) || isSysAdmin(u) || groupsOf(u).includes("QS")
+    || (team === "site" && pid && isPMof(u, pid)) || (team === "design" && isDesigner(u) && hasTag(u, "HEAD"))));
+  const REMIND_GAP = 30 * 60 * 1000;   // the same person and report: once per 30 minutes from this device
+  async function remindNow(u, sid, team, sess, pid) {
+    if (!canRemind(u, sid, team, pid)) return toast("You cannot send this reminder.", true);
+    const key = "gid-remind-" + sid + "-" + team + "-" + (sess || "") + "-" + (pid || "") + "-" + today();
+    let last = 0; try { last = Number(localStorage.getItem(key)) || 0; } catch (e) { /* storage off */ }
+    if (Date.now() - last < REMIND_GAP) return toast("Already reminded in the last 30 minutes.");
+    // v80 (asked by Jack): a reminder sent by QS goes out in the MD's name
+    const md = groupsOf(u).includes("QS") && !boss(u) ? db.staff.find((x) => hasTag(x, "MD") && !x.left_on) : null, from = md || u;
+    const p = pid ? byId("projects", pid) : null, by = staffName(from.id);
+    const title = team === "design" ? "Please send your daily work (design report)" : `Please send your ${sess} report`;
+    const title_km = team === "design" ? "សូមផ្ញើការងារប្រចាំថ្ងៃរបស់អ្នក (របាយការណ៍រចនា)" : `សូមផ្ញើរបាយការណ៍${sess === "Morning" ? "ពេលព្រឹក" : "ចុងថ្ងៃ"}របស់អ្នក`;
+    const saved = await insertNotes([{ to_id: sid, actor_id: from.id, title, title_km, body: "Reminder from " + by, body_km: "ការរំលឹកពី " + by, tbl: "daily_reports", record_id: null,
+      read: false, at: nowIso(), kind: "reminder", module: "daily", project: p ? p.code : "", due: fmtDate(today()) }]);
+    if (Store.mode === "supabase" && !(saved && saved.length)) return toast("The reminder could not be sent. Try again.", true);
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) { /* storage off */ }
+    toast("Reminder sent to " + staffName(sid) + ".");
+  }
   function todayStrip(title, list, opts) {
     const done = list.filter((x) => x.done).length, o = opts || {};
     return `<section class="card today-card"><div class="card-head"><h2>${esc(title)}: ${done} of ${list.length} sent</h2>
       <div class="klegend"><span><i class="kdot ok"></i>Sent</span><span><i class="kdot no"></i>Not sent yet</span>${o.design ? '<span><i class="kdot avl"></i>Available (no open task)</span>' : `<span><i class="kdot late"></i>Late morning report (after ${LATE_AT})</span>`}</div>${o.marks ? `<div class="smarks slegend"><span class="sm ok"><i>✓</i>On time</span><span class="sm late"><i>✓</i>Late</span><span class="sm ot"><i>✓</i>Overtime</span><span class="sm no"><i>✗</i>Missing</span><span class="sm wait"><i>✗</i>Not due yet</span></div>` : ""}</div>
       ${bar(list.length ? Math.round(done / list.length * 100) : 0)}${o.top || ""}
-      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}${x.go ? " tap" : ""}"${x.go ? ` role="button" tabindex="0" data-act="${act(x.go)}"` : ""}><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) : ""}${x.sub ? (x.proj ? " · " : "") + esc(x.sub) : ""}</small>${x.marks || ""}${x.chip || ""}</span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
+      <div class="who-list">${list.map((x) => `<span class="pill ${x.done ? (x.late ? "late" : "ok") : "no"}${x.go ? " tap" : ""}"${x.go ? ` role="button" tabindex="0" data-act="${act(x.go)}"` : ""}><b>${x.done ? "✓ " : ""}${esc(x.label)}</b><small>${x.proj ? esc(x.proj) : ""}${x.sub ? (x.proj ? " · " : "") + esc(x.sub) : ""}</small>${x.marks || ""}${x.chip || ""}${x.remind ? `<button type="button" class="btn small remind-b" data-act="${act(x.remind)}">🔔 Remind</button>` : ""}</span>`).join("") || '<span class="muted">No one is assigned yet.</span>'}</div></section>`;
   }
   // ================= v62 designers: open tasks and "Available" (asked by Jack, option C) =================
   // A designer with no open task (To do / In progress, from himself, the MD, a PM or QS) is "Available"; he can say "I'm available" or "Helping on ...".
@@ -4213,7 +4234,8 @@
       <div class="form-actions">${canAssignTasks(u) ? `<button class="btn primary" data-act="${act(() => { closeModal(); newTask(u, s.id); })}">Give a task</button>` : ""}<button class="btn" data-act="${act(closeModal)}">Close</button></div>`);
   }
   function designToday(u, exp) {
-    const list = exp.map((x) => { const d = designerNow(x.s); return { s: x.s, d, done: x.done, label: x.s.name, sub: x.done ? "sent" : "not sent yet", chip: designerChip(d), go: () => designerTasksWin(u, x.s) }; });
+    const list = exp.map((x) => { const d = designerNow(x.s); return { s: x.s, d, done: x.done, label: x.s.name, sub: x.done ? "sent" : "not sent yet", chip: designerChip(d), go: () => designerTasksWin(u, x.s),
+      remind: !x.done && d.k !== "leave" && canRemind(u, x.s.id, "design") ? () => remindNow(u, x.s.id, "design") : null }; });
     const free = list.filter((x) => x.d.k === "free");
     const top = free.length ? `<div class="availbox"><span class="av-dot"></span><div class="grow"><b>${esc(free.length === 1 ? "1 designer available now" : free.length + " designers available now")}</b><small>${esc(free.map((x) => x.s.name).join(" · "))} ${free.length === 1 ? "has" : "have"} no open task</small></div>
       ${canAssignTasks(u) ? free.length > 3 ? `<span class="avbtns">${btn("Give a task", () => newTask(u), "primary small")}</span>` : `<span class="avbtns">${free.map((x) => `<button class="btn small primary" data-act="${act(() => newTask(u, x.s.id))}">Give ${esc(x.s.short_name || x.s.name.split(" ").slice(-1)[0])} a task</button>`).join("")}</span>` : ""}</div>` : "";
@@ -4292,7 +4314,8 @@
       .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)) || String(b.submitted_at || "").localeCompare(String(a.submitted_at || "")));
     return `<h1>Daily Reports</h1><p class="muted">Site engineers report up to three times a day per project: Morning, End of day (5 PM) and Overtime. Each report can be downloaded as a PDF photo report in English or Khmer.</p>${T.html}
       ${todayStrip("Site reports today", exp.map((x) => ({ done: x.done, late: x.rs.some((r) => r.late), label: staffName(x.m.staff_id), proj: projLabel(x.m.project_id),
-        sub: "", marks: siteMarks(x.rs) })), { marks: true })}
+        sub: "", marks: siteMarks(x.rs), remind: (() => { const miss = ["Morning", "End of day"].find((ss) => !x.rs.some((r) => (r.session || "End of day") === ss));
+          return miss && !medalLeaveDays(x.m.staff_id).has(today()) && canRemind(u, x.m.staff_id, "site", x.m.project_id) ? () => remindNow(u, x.m.staff_id, "site", miss, x.m.project_id) : null; })() })), { marks: true })}
       ${toolbar(u, { buttons: btns })}
       ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) + `<br><small>sent ${rTime(d.submitted_at || d.created_at)}</small>` + (d.late ? `<br>${lateChip(d)}` : "") }, { label: "Session", get: (d) => badge(d.session || "End of day") }, { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "By", get: (d) => esc(staffName(d.author_id)) },
         { label: "Workers", get: (d) => esc(d.manpower) }, { label: "Work done", get: (d) => esc(String((d.session === "Morning" ? d.plan : d.work_done) || "").replace(/\n/g, " · ").slice(0, 80)) },
