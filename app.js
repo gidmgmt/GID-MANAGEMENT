@@ -4188,7 +4188,17 @@
   // Automatic reminders and the after-deadline message to the line manager, QS and the MD run on the server (supabase/update-v80.sql).
   const canRemind = (u, sid, team, pid) => !!(u && sid && sid !== u.id && (boss(u) || isSysAdmin(u) || groupsOf(u).includes("QS")
     || (team === "site" && pid && isPMof(u, pid)) || (team === "design" && isDesigner(u) && hasTag(u, "HEAD"))));
-  const REMIND_GAP = 30 * 60 * 1000;   // the same person and report: once per 30 minutes from this device
+  const REMIND_GAP = 30 * 60 * 1000;
+  // v81 (asked by Jack): the button shows only from shortly before a deadline until the report is sent (same times as the automatic reminders)
+  const REMIND_FROM = { Morning: "08:30", "End of day": "16:45", design: "17:30", designSat: "11:30" };
+  const remindTime = () => timeOf(window.GID_TEST_NOW || nowIso());
+  const remindDesignOpen = () => remindTime() >= (new Date(today() + "T00:00:00").getDay() === 6 ? REMIND_FROM.designSat : REMIND_FROM.design);
+  const remindSiteSession = (rs) => {   // which report to remind about now, or null
+    const t = remindTime(), has = (ss) => rs.some((r) => (r.session || "End of day") === ss);
+    if (t >= REMIND_FROM["End of day"] && !has("End of day")) return "End of day";
+    if (t >= REMIND_FROM.Morning && !has("Morning")) return "Morning";
+    return null;
+  };   // the same person and report: once per 30 minutes from this device
   async function remindNow(u, sid, team, sess, pid) {
     if (!canRemind(u, sid, team, pid)) return toast("You cannot send this reminder.", true);
     const key = "gid-remind-" + sid + "-" + team + "-" + (sess || "") + "-" + (pid || "") + "-" + today();
@@ -4235,7 +4245,7 @@
   }
   function designToday(u, exp) {
     const list = exp.map((x) => { const d = designerNow(x.s); return { s: x.s, d, done: x.done, label: x.s.name, sub: x.done ? "sent" : "not sent yet", chip: designerChip(d), go: () => designerTasksWin(u, x.s),
-      remind: !x.done && d.k !== "leave" && canRemind(u, x.s.id, "design") ? () => remindNow(u, x.s.id, "design") : null }; });
+      remind: !x.done && d.k !== "leave" && remindDesignOpen() && canRemind(u, x.s.id, "design") ? () => remindNow(u, x.s.id, "design") : null }; });
     const free = list.filter((x) => x.d.k === "free");
     const top = free.length ? `<div class="availbox"><span class="av-dot"></span><div class="grow"><b>${esc(free.length === 1 ? "1 designer available now" : free.length + " designers available now")}</b><small>${esc(free.map((x) => x.s.name).join(" · "))} ${free.length === 1 ? "has" : "have"} no open task</small></div>
       ${canAssignTasks(u) ? free.length > 3 ? `<span class="avbtns">${btn("Give a task", () => newTask(u), "primary small")}</span>` : `<span class="avbtns">${free.map((x) => `<button class="btn small primary" data-act="${act(() => newTask(u, x.s.id))}">Give ${esc(x.s.short_name || x.s.name.split(" ").slice(-1)[0])} a task</button>`).join("")}</span>` : ""}</div>` : "";
@@ -4314,7 +4324,7 @@
       .sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)) || String(b.submitted_at || "").localeCompare(String(a.submitted_at || "")));
     return `<h1>Daily Reports</h1><p class="muted">Site engineers report up to three times a day per project: Morning, End of day (5 PM) and Overtime. Each report can be downloaded as a PDF photo report in English or Khmer.</p>${T.html}
       ${todayStrip("Site reports today", exp.map((x) => ({ done: x.done, late: x.rs.some((r) => r.late), label: staffName(x.m.staff_id), proj: projLabel(x.m.project_id),
-        sub: "", marks: siteMarks(x.rs), remind: (() => { const miss = ["Morning", "End of day"].find((ss) => !x.rs.some((r) => (r.session || "End of day") === ss));
+        sub: "", marks: siteMarks(x.rs), remind: (() => { const miss = remindSiteSession(x.rs);
           return miss && !medalLeaveDays(x.m.staff_id).has(today()) && canRemind(u, x.m.staff_id, "site", x.m.project_id) ? () => remindNow(u, x.m.staff_id, "site", miss, x.m.project_id) : null; })() })), { marks: true })}
       ${toolbar(u, { buttons: btns })}
       ${table([{ label: "Date", get: (d) => fmtDate(d.report_date) + `<br><small>sent ${rTime(d.submitted_at || d.created_at)}</small>` + (d.late ? `<br>${lateChip(d)}` : "") }, { label: "Session", get: (d) => badge(d.session || "End of day") }, { label: "Project", get: (d) => esc(repLabel(d)) }, { label: "By", get: (d) => esc(staffName(d.author_id)) },

@@ -18,7 +18,9 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); errs = []
         for who, site_exp, des_exp in [("s03", True, False), ("s18", False, True), ("s10", False, False), ("s21", False, False), ("s31", True, True), ("s01", True, True), ("s36", False, False)]:
-            ctx = await new_context(b, viewport={"width": 1280, "height": 900}); pg = await ctx.new_page()
+            ctx = await new_context(b, viewport={"width": 1280, "height": 900})
+            await ctx.add_init_script("window.GID_TEST_NOW = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' }) + 'T17:50:00+07:00';")
+            pg = await ctx.new_page()
             pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
             await login(pg, who, "daily"); await pg.wait_for_timeout(400)
             if await pg.locator(".main .tabs .tab", has_text="Design reports").count() == 0:
@@ -41,6 +43,21 @@ async def main():
                 last = await pg.evaluate(f"{DB}.notifications.slice(-1)[0]")
                 check(last["actor_id"] == "s01" and last["body"].startswith("Reminder from ") and "Savath" not in last["body"], f"QS reminder goes out in the MD's name ({last['body']})")
             await ctx.close()
+        # v81: the button shows only from shortly before the deadline until the report is sent
+        async def at(hhmm):
+            ctx = await new_context(b, viewport={"width": 1280, "height": 900})
+            await ctx.add_init_script("window.GID_TEST_NOW = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' }) + 'T%s:00+07:00';" % hhmm)
+            pg = await ctx.new_page(); await login(pg, "s01", "daily"); await pg.wait_for_timeout(400)
+            s_ = await pg.evaluate("""[...document.querySelectorAll('.today-card .pill')].map(p => ({ r: !!p.querySelector('.remind-b'),
+                m: /Morning\\s+\\d/.test(p.innerText), e: /End of day\\s+\\d/.test(p.innerText) }))""")
+            await pg.locator(".main .tabs .tab", has_text="Design reports").click(); await pg.wait_for_timeout(400)
+            d_ = await pg.locator(".today-card .remind-b").count()
+            await ctx.close(); return s_, d_
+        s_, d_ = await at("08:00"); check(not any(x["r"] for x in s_) and d_ == 0, "08:00: no Remind anywhere (too early)")
+        s_, d_ = await at("08:40"); check(all(x["r"] == (not x["m"]) for x in s_) and any(x["r"] for x in s_) and d_ == 0, "08:40: Remind only on people without a Morning report")
+        s_, d_ = await at("12:00"); check(all(x["r"] == (not x["m"]) for x in s_) and d_ == 0, "12:00: Morning sent = no Remind; late Morning = Remind")
+        s_, d_ = await at("16:50"); check(all(x["r"] == (not (x["m"] and x["e"])) for x in s_), "16:50: Remind again on people without End of day")
+        s_, d_ = await at("17:40"); check(d_ > 0, "17:40: designers who have not sent get Remind")
         check(not errs, f"no page errors {errs[:2]}")
         await b.close()
     print(f"\n{passes} passed, {len(fails)} failed")
