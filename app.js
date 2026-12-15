@@ -5669,19 +5669,43 @@
   const SA_SO = [["overall", "Overall condition / % complete (estimate)"], ["unsafe", "Major structural concerns (Unsafe items, refs)"], ["test", "Items needing further testing (refs)"],
     ["hidden", "Hidden work not tested - to be priced as replace or excluded"], ["leftover", "Leftover materials on site & agreed ownership"], ["other", "Other remarks"]];
   const SA_FORM = "forms/GID-site-assessment-checklist";
-  const saBase = () => (GID.SA_ITEMS || []).map(([ref, sec, loc, el, chk]) => ({ ref, sec, loc, el, chk }));
-  const saItems = (a) => saBase().concat(((a && a.extra) || []).filter((x) => x && x.ref));
+  // v83 (asked by Jack): floors and scopes are "Preset" (the checklist as it is) or "Preset + custom" (a.levels / a.scopes):
+  // add, rename, remove or move floors and scopes. A new floor copies the checks of a preset floor (base), with its own refs (3F-01…);
+  // a new scope starts empty and gets its own items. Items keep their ref, so data never moves between floors.
+  const SA_LV_PRESET = [["GF", "Ground floor"], ["1F", "First floor"], ["2F", "Second floor"], ["RF", "Roof"], ["LS", "Landscape"]].map(([code, name]) => ({ code, name, base: code }));
+  const SA_SC_PRESET = SA_SECS.map((name) => ({ id: name, name, base: name }));
+  const saLevels = (a) => (a && Array.isArray(a.levels) && a.levels.length ? a.levels : SA_LV_PRESET);
+  const saScopes = (a) => (a && Array.isArray(a.scopes) && a.scopes.length ? a.scopes : SA_SC_PRESET);
+  const saIsPreset = (a) => !(a && ((Array.isArray(a.levels) && a.levels.length) || (Array.isArray(a.scopes) && a.scopes.length)));
+  // v83: "Custom (start blank)" = own floors and scopes with no preset checks (every base empty); items are typed or picked from the preset list
+  const saMode = (a) => saIsPreset(a) ? "preset" : saLevels(a).every((l) => !l.base) && saScopes(a).every((c) => !c.base) ? "blank" : "custom";
+  const SA_LIB = (() => { const seen = new Set(), out = []; (GID.SA_ITEMS || []).forEach(([, sec, , el, chk]) => { const k = sec + "|" + el; if (seen.has(k)) return; seen.add(k); out.push({ sec, el, chk }); }); return out; })();
+  const saLevelName = (a, code, fallback) => (saLevels(a).find((l) => l.code === code) || {}).name || fallback || "";
+  function saItems(a) {
+    const lv = saLevels(a), sc = saScopes(a), out = [];
+    sc.forEach((c) => lv.forEach((l) => { if (!l.base || !c.base) return;
+      (GID.SA_ITEMS || []).forEach(([ref, sec, loc, el, chk]) => { if (sec !== c.base || !ref.startsWith(l.base + "-")) return;
+        out.push({ ref: l.code + ref.slice(l.base.length), sec: c.name, sc: c.id, loc: l.name, lv: l.code, el, chk }); }); }));
+    ((a && a.extra) || []).forEach((x) => { if (!x || !x.ref) return;
+      const c = (x.sc && sc.find((y) => y.id === x.sc)) || (!x.sc && sc.find((y) => y.id === x.sec || y.name === x.sec)); if (!c) return;
+      if (x.lv && !lv.some((l) => l.code === x.lv)) return;
+      out.push(Object.assign({}, x, { sec: c.name, sc: c.id, loc: x.lv ? saLevelName(a, x.lv) : x.loc || "", custom: true })); });
+    const lvi = (x) => { const i = lv.findIndex((l) => l.code === x.lv || l.name === x.loc); return i < 0 ? 99 : i; };
+    return out.map((x, i) => [x, i]).sort((p, q) => sc.findIndex((c) => c.id === p[0].sc) - sc.findIndex((c) => c.id === q[0].sc) || lvi(p[0]) - lvi(q[0]) || p[1] - q[1]).map((p) => p[0]);
+  }
   const liveSa = () => (db.site_assessments || []).filter((a) => !a.removed_at);
   const saFilled = (x) => !!(x && (x.st || x.cond || x.act || x.pct || (x.rem || "").trim() || (x.photos || []).length));
   const saQS = (u) => boss(u) || isSysAdmin(u) || groupsOf(u).includes("QS");
   const saCanEdit = (u, a) => svrAccess(u) && can(u, "svr", "edit") && (!a || ((a.author_id === u.id || can(u, "svr", "approve") || saQS(u)) && (a.status !== "Checked" || saQS(u))));
   const saCanRemove = (u, a) => boss(u) || isSysAdmin(u) || (a.author_id === u.id && a.status !== "Checked");
-  const saLabel = (a) => [a.project_name, a.house_no].filter(Boolean).join(" · ");
+  const SA_PTYPES = ["House", "Commercial", "Residential"];   // v83: type of project; House shows house type + plot no.
+  const saPType = (a) => a.project_type || (a.house_no || a.house_type ? "House" : "");
+  const saLabel = (a) => [a.project_name, a.house_no || (saPType(a) !== "House" ? saPType(a) : "")].filter(Boolean).join(" · ");
   const saPhotoRef = (a, ref, i) => String(a.house_no || "H").replace(/\s+/g, "") + "-" + ref + "-" + String(i + 1).padStart(2, "0");
   const saCondName = (c) => (SA_COND.find((x) => x[0] === c) || ["", ""])[1];
   const saActName = (c) => (SA_ACT.find((x) => x[0] === c) || ["", ""])[1];
   const saSigned = (a) => !!(a.signoff && a.signoff.cl_sig);
-  const saStatus = (a) => a.status === "Checked" ? "Checked" : saSigned(a) ? "Signed" : "Draft";
+  const saStatus = (a) => a.status === "Checked" ? "Checked" : saSigned(a) ? "Signed" : a.status === "Completed" ? "Completed" : "Draft";
   function nextSaNo() {
     const y = today().slice(0, 4), re = new RegExp("^SA-" + y + "-(\\d+)$");
     const n = Math.max(0, ...(db.site_assessments || []).map((v) => { const m = String(v.sa_no || "").match(re); return m ? Number(m[1]) : 0; }));
@@ -5693,8 +5717,8 @@
     const it = a.items || {}, all = saItems(a), avg = (l) => { const v = l.map((x) => saPct(it[x.ref])).filter((n) => n != null); return v.length ? Math.round(v.reduce((s, n) => s + n, 0) / v.length) : null; };
     const pick = (f) => all.filter((x) => f(it[x.ref] || {}));
     return { all, filled: all.filter((x) => saFilled(it[x.ref])).length, pct: avg(all),
-      secs: SA_SECS.map((s) => { const l = all.filter((x) => x.sec === s); return { sec: s, n: l.length, filled: l.filter((x) => saFilled(it[x.ref])).length, pct: avg(l) }; }),
-      locs: SA_LOCS.map((s) => ({ loc: s, pct: avg(all.filter((x) => x.loc === s)) })),
+      secs: saScopes(a).map((c) => { const l = all.filter((x) => x.sc === c.id); return { sec: c.name, id: c.id, n: l.length, filled: l.filter((x) => saFilled(it[x.ref])).length, pct: avg(l) }; }),
+      locs: saLevels(a).map((l) => ({ loc: l.name, code: l.code, pct: avg(all.filter((x) => x.lv === l.code)) })),
       unsafe: pick((x) => x.cond === "U"), rework: pick((x) => x.st === "Rework" || x.act === "X"), test: pick((x) => x.act === "T"),
       photos: all.reduce((n, x) => n + ((it[x.ref] || {}).photos || []).length, 0) };
   }
@@ -5708,17 +5732,21 @@
 
   function saTab(u) {
     const all = liveSa().sort((a, b) => String(b.survey_date || "").localeCompare(String(a.survey_date || "")) || String(b.sa_no).localeCompare(String(a.sa_no)));
-    const rows = all.filter((a) => matchSearch(a, ["sa_no", "project_name", "house_no", "house_type", "surveyed_by"]));
+    const rows = all.filter((a) => matchSearch(a, ["sa_no", "project_name", "project_type", "house_no", "house_type", "surveyed_by"]));
     const blank = `<a class="btn" href="${SA_FORM}.pdf" download="GID-site-assessment-checklist.pdf">⬇ Blank checklist · PDF</a> <a class="btn" href="${SA_FORM}.xlsx" download="GID-site-assessment-checklist.xlsx">⬇ Blank checklist · Excel</a>`;
     const cards = rows.map((a) => { const S = saStats(a), st = saStatus(a);
       return `<div class="card sa-card click" data-act="${act(() => openSa(a))}"><div class="sa-ch"><b>${esc(saLabel(a))}</b>${badge(st)}</div>
-        <small class="muted">${esc([a.sa_no, a.house_type, a.survey_date ? fmtDate(a.survey_date) : "", staffNamesText(a.surveyed_by)].filter(Boolean).join(" · "))}</small>
+        <small class="muted">${esc([a.sa_no, saPType(a) === "House" ? a.house_type : saPType(a), a.survey_date ? fmtDate(a.survey_date) : "", staffNamesText(a.surveyed_by)].filter(Boolean).join(" · "))}</small>
         <div class="sa-prog"><i style="width:${Math.round(100 * S.filled / Math.max(1, S.all.length))}%"></i></div>
         <small>${S.filled} / ${S.all.length} items${S.pct != null ? " · " + S.pct + "% done" : ""}${S.photos ? " · " + S.photos + " photos" : ""}</small>
         ${S.unsafe.length ? ` <span class="tag bad">${S.unsafe.length} Unsafe</span>` : ""}${S.test.length ? ` <span class="tag info">${S.test.length} Test further</span>` : ""}${S.rework.length ? ` <span class="tag warn">${S.rework.length} Rework</span>` : ""}</div>`; }).join("");
+    const gone = (db.site_assessments || []).filter((a) => a.removed_at && saCanRemove(u, Object.assign({}, a, { status: "" })));
+    const removed = gone.length ? `<details class="sa-removed"><summary>Removed assessments (${gone.length})</summary>${gone.map((a) => `<div class="svr-draft"><div><b>${esc(a.sa_no + " · " + saLabel(a))}</b><br><small>${esc(["Removed " + fmtDate(String(a.removed_at).slice(0, 10)), a.removed_by ? "by " + staffName(a.removed_by) : "", a.removed_reason ? "“" + a.removed_reason + "”" : ""].filter(Boolean).join(" · "))}</small></div>
+      <div>${btn("Restore", async () => { const cur = byId("site_assessments", a.id) || a; if (!saCanRemove(me(), Object.assign({}, cur, { status: "" }))) return toast(RULE_MSG.notYours, true);
+        await patch("site_assessments", a.id, { removed_at: null, removed_by: null, removed_reason: null }, a.sa_no + " restored"); render(); toast(a.sa_no + " restored"); }, "primary")}</div></div>`).join("")}</details>` : "";
     return `${saDraftCard(u)}${toolbar(u, { project: false, buttons: (can(u, "svr", "edit") ? btn("+ New assessment", () => saEditor(u), "primary") : "") })}
       <p class="sa-blank">${blank}<br><small class="muted">The blank checklist (Structure, Architecture, MEP, ELV, Landscape, Joint survey sign-off) to print and fill in by hand. One house = one assessment.</small></p>
-      <div class="sa-list">${cards || empty("No site assessments yet.")}</div>`;
+      <div class="sa-list">${cards || empty("No site assessments yet.")}</div>${removed}`;
   }
   const staffNamesText = (t) => String(t || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => (byId("staff", x) || {}).name || x).join(", ");
   const saDraftName = (id) => "sa-" + (id || "new");
@@ -5734,40 +5762,87 @@
     const isNew = !a; a = a || {};
     if (!saCanEdit(u, isNew ? null : a)) return toast(RULE_MSG.notYours, true);
     const clone = (x) => JSON.parse(JSON.stringify(x || {}));
-    let s = { f: { project_name: a.project_name || "", house_no: a.house_no || "", house_type: a.house_type || "", survey_date: a.survey_date || today(), weather: a.weather || "",
-      surveyed_by: a.surveyed_by != null ? staffNamesText(a.surveyed_by) : u.name, site_visit_id: a.site_visit_id || "" }, items: clone(a.items), extra: clone(a.extra || []), signoff: clone(a.signoff) };
+    let s = { f: { project_name: a.project_name || "", project_type: saPType(a), house_no: a.house_no || "", house_type: a.house_type || "", survey_date: a.survey_date || today(), weather: a.weather || "",
+      surveyed_by: a.surveyed_by != null ? staffNamesText(a.surveyed_by) : u.name, site_visit_id: a.site_visit_id || "" }, items: clone(a.items), extra: clone(a.extra || []), signoff: clone(a.signoff),
+      levels: Array.isArray(a.levels) && a.levels.length ? clone(a.levels) : null, scopes: Array.isArray(a.scopes) && a.scopes.length ? clone(a.scopes) : null };
     if (!Array.isArray(s.extra)) s.extra = [];
     if (preset) Object.assign(s.f, preset.f || {});
     const draft = DRAFT.get(u, saDraftName(a.id));
     if (draft && draft.v && draft.v.f) s = Object.assign(s, draft.v);
-    const view = { sec: "Structure", loc: "", open: null };
+    const view = { sec: saScopes(s)[0].id, loc: "", open: null, arm: "", step: isNew ? 1 : 4 };
+    let rec = isNew ? null : a;   // v83: the saved record (made silently when step 1 is done)
     const loc0 = draft && draft.v.loc ? null : { lat: a.lat != null ? a.lat : preset && preset.lat, lng: a.lng != null ? a.lng : preset && preset.lng };
-    const fake = () => Object.assign({}, a, s.f, { items: s.items, extra: s.extra });
+    const fake = () => Object.assign({}, a, s.f, { items: s.items, extra: s.extra, levels: s.levels, scopes: s.scopes });
     const inp = (k, label, req, type) => `<label class="field"><span>${label}${req ? " *" : ""}</span><input data-k="${k}" ${type ? `type="${type}"` : ""} value="${esc(s.f[k] || "")}"></label>`;
+    const STEPS = ["Information", "Scopes", "Floors", "Items", "Sign-off"];
     const html = `<form id="saform" novalidate data-keep="1">
-      <p class="muted small">${isNew ? "Number given when you save: " + esc(nextSaNo()) : esc(a.sa_no)} · GID site assessment checklist · one house = one assessment</p>
+      <div class="sa-steps" id="sa-steps"></div><div class="sa-state" id="sa-state" aria-live="polite"></div>
+      <section class="sa-step" data-step="1">
+      <p class="muted small">${isNew ? "Number given when you tap Next: " + esc(nextSaNo()) : esc(a.sa_no)} · GID site assessment checklist · one house = one assessment</p>
       ${draft ? `<div class="svr-dnote">${esc(isNew ? "Your draft is back" : "Your unsaved changes are back")} <small>(saved ${esc(draftWhen(draft.at))}${draft.nophotos ? " · photos were too big to keep, please add them again" : ""})</small> <button type="button" class="btn small" id="sa-fresh">Start again</button></div>` : ""}
       ${inp("project_name", "Project name", 1)}
-      <div class="grid2f">${inp("house_no", "House / plot no.", 1)}${inp("house_type", "House type")}${inp("survey_date", "Date", 1, "date")}${inp("weather", "Weather")}</div>
+      <label class="field"><span>Type of project *</span><select data-k="project_type"><option value="">Choose…</option>${SA_PTYPES.map((t) => `<option ${s.f.project_type === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <div class="grid2f" id="sa-housef" ${s.f.project_type === "House" ? "" : "hidden"}>${inp("house_type", "House type")}${inp("house_no", "House / plot no.")}</div>
+      <div class="grid2f">${inp("survey_date", "Date", 1, "date")}${inp("weather", "Weather")}</div>
       ${inp("surveyed_by", "Surveyed by")}
-      ${locationField(loc0 || {}).replace("(GPS pin) *", "(GPS pin)").replace(" required ", " ").replace(/Site reports must be sent within \d+ m of this pin\./, "Optional.")}
-      <div class="sa-tabs" id="sa-tabs"></div><div id="sa-body"></div>
-      <div class="form-actions sa-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">${isNew ? "Save assessment" : "Save changes"}</button></div></form>`;
-    openModal(isNew ? "New site assessment" : "Edit · " + saLabel(a), html, (m) => {
-      m.dataset.keep = "1"; m.querySelector(".modal").classList.add("wide");
+      ${locationField(loc0 || {}).replace("(GPS pin) *", "(GPS pin)").replace(" required ", " ").replace(/Site reports must be sent within \d+ m of this pin\./, "Optional.")}</section>
+      <section class="sa-step" data-step="2"><div id="sa-scopes"></div></section>
+      <section class="sa-step" data-step="3"><div id="sa-floors"></div></section>
+      <section class="sa-step" data-step="4"><div class="sa-tabs" id="sa-tabs"></div></section>
+      <div id="sa-body"></div>
+      <div class="form-actions sa-actions"><button type="button" class="btn" id="sa-back">‹ Back</button><button type="button" class="btn" id="sa-draft">Save draft</button><button type="submit" class="btn primary" id="sa-next">Next ›</button></div></form>`;
+    openModal(isNew ? "New site assessment" : saLabel(a), html, (m) => {
+      m.dataset.keep = "1"; m.querySelector(".modal").classList.add("wide", "sa-full");
       const form = m.querySelector("#saform"); wireLocation(m);
       if (draft && draft.v.loc) form.querySelector("#site_loc").value = draft.v.loc;
       let timer = 0, touched = !!draft;
       const snap = () => { if (!touched || !form.isConnected) return; DRAFT.put(u, saDraftName(a.id), Object.assign({}, s, { loc: form.querySelector("#site_loc").value })); };
-      const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(snap, 500); };
-      m._beforeClose = () => { snap(); if (touched && DRAFT.get(u, saDraftName(a.id))) toast("Kept as a draft. Open Site visits → Site assessments to continue."); };
+      // v83: after step 1 every change is saved to the database half a second after the last tap / letter (no audit line each time);
+      // photos and signatures are uploaded (Google Drive when on) as soon as they are added. No signal: kept on the phone, sent again later.
+      const stateEl = m.querySelector("#sa-state");
+      const setState = (t, bad) => { stateEl.textContent = t; stateEl.classList.toggle("bad", !!bad); trNow(stateEl); };
+      let dbBusy = false, dbAgain = false, retry = 0;
+      const live = () => new Set(saItems(fake()).map((x) => x.ref));
+      const uploadPending = async () => {
+        for (const v of Object.values(s.items)) if ((v.photos || []).some((p) => /^data:/.test(p))) v.photos = await storeFiles(v.photos, "sa");
+        const so = s.signoff || {}; for (const k of ["gid_sig", "cl_sig"]) if (so[k] && /^data:/.test(so[k])) so[k] = (await storeFiles([so[k]], "sa-sign"))[0]; };
+      const buildRow = () => { const items = {}, lv = live(), ll = parseLatLng(form.querySelector("#site_loc").value);
+        for (const [ref, v] of Object.entries(s.items)) { if (!saFilled(v) || !lv.has(ref)) continue;
+          items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: v.rem || "", photos: (v.photos || []).filter((p) => Store.mode !== "supabase" || !/^data:/.test(p)) }; }
+        const so = Object.assign({}, s.signoff || {}); ["gid_sig", "cl_sig"].forEach((k) => { if (Store.mode === "supabase" && /^data:/.test(so[k] || "")) delete so[k]; });
+        return Object.assign({}, s.f, { project_name: s.f.project_name.trim(), house_no: s.f.project_type === "House" ? s.f.house_no.trim() : "", house_type: s.f.project_type === "House" ? s.f.house_type : "", items, extra: s.extra.filter((x) => lv.has(x.ref)), signoff: so,
+          levels: s.levels || null, scopes: s.scopes || null, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null, site_visit_id: s.f.site_visit_id || null }); };
+      const dbSave = async () => {
+        if (!rec || !form.isConnected) return true;
+        if (!s.f.project_name.trim() || !s.f.project_type || !s.f.survey_date) { setState("Fill in project name, type of project and date to keep saving", true); return "missing"; }
+        if (dbBusy) { dbAgain = true; for (let k = 0; k < 150 && dbBusy; k++) await new Promise((r) => setTimeout(r, 100)); if (dbBusy) return false; dbAgain = false; }
+        dbBusy = true; setState("Saving…");
+        try {
+          if (!saCanEdit(me(), byId("site_assessments", rec.id) || rec)) throw new Error(RULE_MSG.notYours);
+          await uploadPending(); await Store.update("site_assessments", rec.id, buildRow());
+          rec = byId("site_assessments", rec.id) || rec; a = rec; DRAFT.drop(u, saDraftName(a.id));
+          setState("Saved ✓ " + new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" })); retry = 0; return true;
+        } catch (err) { snap(); setState(navigator.onLine === false ? "No signal: kept on this phone, will send when back online" : "Not saved yet (" + ((err && err.message) || err) + "), trying again…", true);
+          clearTimeout(retry); retry = setTimeout(() => dbSave(), 10000); return false;
+        } finally { dbBusy = false; if (dbAgain) { dbAgain = false; setTimeout(dbSave, 0); } } };
+      const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(() => { snap(); dbSave(); }, 500); };
+      const onOnline = () => { if (rec) dbSave(); }; window.addEventListener("online", onOnline);
+      // v83: a reload or closing the tab by mistake: the draft is saved at once, and the browser asks "Leave site?" first
+      const onLeave = (e) => { if (!touched || !form.isConnected) return; clearTimeout(timer); snap(); e.preventDefault(); e.returnValue = ""; return ""; };
+      const onHide = () => { if (touched && form.isConnected) { clearTimeout(timer); snap(); } };
+      window.addEventListener("beforeunload", onLeave); window.addEventListener("pagehide", onHide); document.addEventListener("visibilitychange", onHide);
+      const unhook = () => { window.removeEventListener("online", onOnline); clearTimeout(retry); window.removeEventListener("beforeunload", onLeave); window.removeEventListener("pagehide", onHide); document.removeEventListener("visibilitychange", onHide); };
+      m._beforeClose = () => { unhook(); clearTimeout(timer); if (touched) { snap(); if (rec) dbSave().then((ok) => { if (ok === true) DRAFT.drop(u, saDraftName(a.id)); render(); }); }
+        if (touched && (rec || DRAFT.get(u, saDraftName(a.id)))) toast(rec ? "Saved as a draft. Open Site visits → Site assessments to continue." : "Kept as a draft on this phone."); };
       const fresh = m.querySelector("#sa-fresh"); if (fresh) fresh.onclick = () => { DRAFT.drop(u, saDraftName(a.id)); touched = false; m._beforeClose = null; modalBack(); saEditor(u, isNew ? undefined : a, preset); };
-      form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) s.f[k] = e.target.value; later(); });
+      form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) s.f[k] = e.target.value;
+        if (k === "project_type") m.querySelector("#sa-housef").hidden = s.f.project_type !== "House"; later(); });
       form.addEventListener("change", later);
       const tabsEl = m.querySelector("#sa-tabs"), body = m.querySelector("#sa-body");
       const paintTabs = () => { const S = saStats(fake());
-        tabsEl.innerHTML = S.secs.map((x) => `<button type="button" class="sa-tab ${view.sec === x.sec ? "on" : ""}" data-sec="${x.sec}"><b>${esc(x.sec)}</b><small>${x.filled} / ${x.n}</small><i style="width:${Math.round(100 * x.filled / Math.max(1, x.n))}%"></i></button>`).join("")
-          + `<button type="button" class="sa-tab ${view.sec === "signoff" ? "on" : ""}" data-sec="signoff"><b>Joint survey sign-off</b><small>${saSigned(fake()) || (s.signoff && s.signoff.cl_sig) ? "signed" : "not signed"}</small></button>`;
+        if (view.step === 4 && !S.secs.some((x) => x.id === view.sec)) view.sec = S.secs.length ? S.secs[0].id : "";
+        tabsEl.innerHTML = S.secs.map((x) => `<button type="button" class="sa-tab ${view.sec === x.id ? "on" : ""}" data-sec="${esc(x.id)}"><b>${esc(x.sec)}</b><small>${x.filled} / ${x.n}</small><i style="width:${Math.round(100 * x.filled / Math.max(1, x.n))}%"></i></button>`).join("")
+          ;
         trNow(tabsEl); };
       const seg = (ref, f, opts, cur) => `<div class="sa-seg">${opts.map(([v, t]) => `<button type="button" class="${cur === v ? "on" : ""}" data-ref="${esc(ref)}" data-f="${f}" data-v="${esc(v)}">${esc(t)}</button>`).join("")}</div>`;
       const itemHtml = (x) => { const v = s.items[x.ref] || {}, open = view.open === x.ref, ph = v.photos || [];
@@ -5800,15 +5875,112 @@
         const end = () => { if (!down) return; down = false; if (any) { s.signoff = s.signoff || {}; s.signoff[k] = cv.toDataURL("image/png"); const dk = k.replace("_sig", "_date"); if (!s.signoff[dk]) { s.signoff[dk] = today(); const di = body.querySelector(`[data-so="${dk}"]`); if (di) di.value = today(); } later(); } };
         cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end); cv.style.touchAction = "none"; });
       const paintBody = () => {
-        if (view.sec === "signoff") { body.innerHTML = soHtml(); wireSig(); trNow(body); return; }
-        const list = saItems(fake()).map((x) => Object.assign({ custom: !GID.SA_ITEMS.some((b) => b[0] === x.ref) }, x)).filter((x) => x.sec === view.sec);
-        const locs = SA_LOCS.filter((l) => list.some((x) => x.loc === l));
-        const shown = list.filter((x) => !view.loc || x.loc === view.loc);
-        body.innerHTML = `<div class="sa-locs">${["", ...locs].map((l) => `<button type="button" class="${view.loc === l ? "on" : ""}" data-loc="${esc(l)}">${esc(l || "All")}</button>`).join("")}</div>
-          ${shown.map(itemHtml).join("")}
-          <div class="sa-addit"><input id="sa-newel" placeholder="Add your own item to ${esc(view.sec)} (what to look for)"><button type="button" class="btn small" id="sa-addx">+ Add item</button></div>`;
+        if (view.step < 4) { body.innerHTML = ""; return; }
+        if (view.step === 5) { body.innerHTML = soHtml(); wireSig(); trNow(body); return; }
+        const F = fake(), sc = saScopes(F).find((c) => c.id === view.sec) || {}, list = saItems(F).filter((x) => x.sc === view.sec);
+        const lvs = saLevels(F), locs = lvs.filter((l) => list.some((x) => x.lv === l.code));
+        if (view.loc && !locs.some((l) => l.code === view.loc)) view.loc = "";
+        const shown = list.filter((x) => !view.loc || x.lv === view.loc);
+        body.innerHTML = `${locs.length > 1 ? `<div class="sa-locs">${[{ code: "", name: "All" }, ...locs].map((l) => `<button type="button" class="${view.loc === l.code ? "on" : ""}" data-loc="${esc(l.code)}">${esc(l.name)}</button>`).join("")}</div>` : ""}
+          ${shown.map(itemHtml).join("") || `<p class="muted small">No items in ${esc(sc.name || "")} yet. Add your own below.</p>`}
+          <div class="sa-addit"><b class="sa-addh">+ Add an item to ${esc(sc.name || "")}</b><label class="sa-l">Floor</label><select id="sa-newlv">${lvs.map((l) => `<option value="${esc(l.code)}" ${l.code === (view.loc || (locs[0] || lvs[0] || {}).code) ? "selected" : ""}>${esc(l.name)}</option>`).join("")}<option value="">No floor</option></select>
+            <label class="sa-l">Item</label><input id="sa-newel" autocomplete="off" placeholder="Type a new item, or search the preset list"><div class="sa-sugg" id="sa-sugg"></div><button type="button" class="btn primary" id="sa-addx">+ Add item</button></div>`;
         trNow(body); };
-      const paint = () => { paintTabs(); paintBody(); };
+      // v83: floors & scopes (Preset, or Preset + custom)
+      const scopesEl = m.querySelector("#sa-scopes"), floorsEl = m.querySelector("#sa-floors");
+      const ORD = ["Ground", "First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth"];
+      const filledIn = (pred) => saItems(fake()).filter((x) => pred(x) && saFilled(s.items[x.ref])).length;
+      const paintSetup = () => { const F = fake(), lv = saLevels(F), sc = saScopes(F), mode = saMode(F), custom = mode !== "preset", blank = mode === "blank";
+        const row = (kind, x, i, n, extra) => `<div class="sa-lv"><span class="sa-code">${esc(kind === "lv" ? x.code : String(i + 1))}</span>${custom ? `<input data-su="${kind}name" data-i="${i}" value="${esc(x.name)}" aria-label="Name">` : `<b class="sa-lvn">${esc(x.name)}</b>`}<small>${extra}</small>
+          ${custom ? `<button type="button" class="sa-mini" data-su="${kind}up" data-i="${i}" ${i ? "" : "disabled"} aria-label="Move up">↑</button><button type="button" class="sa-mini" data-su="${kind}down" data-i="${i}" ${i < n - 1 ? "" : "disabled"} aria-label="Move down">↓</button>
+          <button type="button" class="sa-mini x ${view.arm === kind + i ? "arm" : ""}" data-su="${kind}del" data-i="${i}" aria-label="Remove">${view.arm === kind + i ? "Remove?" : "✕"}</button>` : ""}</div>`;
+        const cnt = (pred) => saItems(F).filter(pred).length;
+        const baseName = (b) => (SA_LV_PRESET.find((p) => p.base === b) || {}).name;
+        const missLv = SA_LV_PRESET.filter((p) => !lv.some((l) => l.code === p.code)), missSc = SA_SC_PRESET.filter((p) => !sc.some((c) => c.id === p.id));
+        scopesEl.innerHTML = `<h3 class="sa-h">Which checklist?</h3>
+          <div class="sa-mode"><label><input type="radio" name="sa-mode" data-su="preset" ${custom ? "" : "checked"}> <b>Preset</b> <small>the GID checklist as it is: 131 items</small></label>
+          <label><input type="radio" name="sa-mode" data-su="custom" ${mode === "custom" ? "checked" : ""}> <b>Preset + custom</b> <small>the GID checklist, then add, rename, remove or move scopes and floors</small></label>
+          <label><input type="radio" name="sa-mode" data-su="blank" ${blank ? "checked" : ""}> <b>Custom (start blank)</b> <small>no items to start: type your own items, or search and pick them from the preset checklist</small></label></div>
+          <h3 class="sa-h">Scopes</h3>${sc.map((c, i) => row("sc", c, i, sc.length, cnt((x) => x.sc === c.id) + " items" + (c.base ? "" : " · own items"))).join("")}
+          ${custom ? `<div class="sa-adds"><input id="sa-newsc" placeholder="New scope, e.g. Fire protection"><button type="button" class="btn primary" data-su="add-sc">+ Add scope</button>
+            ${blank ? "" : missSc.map((p) => `<button type="button" class="btn" data-su="add-psc" data-c="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("")}</div>
+            <p class="muted small">A new scope starts empty: add its items in step 4 (choose the floor for each item).</p>` : `<p class="muted small">To add, rename or remove scopes, choose Preset + custom.</p>`}`;
+        floorsEl.innerHTML = `<h3 class="sa-h">Floors <small class="muted">(top = lowest)</small></h3>${lv.map((l, i) => row("lv", l, i, lv.length, cnt((x) => x.lv === l.code) + " items" + (l.base && l.base !== l.code ? " · " + esc(baseName(l.base)) + " checks" : l.base ? "" : " · own items"))).join("")}
+          ${custom ? `<div class="sa-adds"><button type="button" class="btn primary" data-su="add-up">+ Upper floor</button><button type="button" class="btn" data-su="add-b">+ Basement</button><button type="button" class="btn" data-su="add-mz">+ Mezzanine</button>${blank ? "" : `<button type="button" class="btn" data-su="add-empty">+ Empty floor</button>`}
+            ${blank ? "" : missLv.map((p) => `<button type="button" class="btn" data-su="add-lv" data-c="${p.code}">+ ${esc(p.name)}</button>`).join("")}</div>
+            <p class="muted small">${blank ? "Floors start empty: add items under each scope tab in step 4." : "A new upper floor or mezzanine gets the First floor checks, a basement the Ground floor checks. Refs follow the floor (3F-01, B1-01…)."}</p>` : `<p class="muted small">To add, rename or remove floors, go back to step 2 and choose Preset + custom.</p>`}`;
+        trNow(scopesEl); trNow(floorsEl); };
+      const nextUp = (lv) => { let n = 1; lv.forEach((l) => { const mm = /^(\d+)F$/.exec(l.code); if (mm) n = Math.max(n, Number(mm[1]) + 1); }); return n; };
+      const uniq = (lv, code) => { let c = code, k = 2; while (lv.some((l) => l.code === c)) c = code + k++; return c; };
+      const onSetupClick = (e) => { const t = e.target.closest("[data-su]"); if (!t || t.tagName === "INPUT" && t.type !== "radio") return;
+        const k = t.dataset.su, i = Number(t.dataset.i), F = fake();
+        if (k === "preset") { const lost = s.levels || s.scopes ? filledIn((x) => !saItems({}).some((y) => y.ref === x.ref)) : 0;
+          if (lost && view.arm !== "preset") { view.arm = "preset"; t.checked = false; m.querySelector('[data-su="custom"]').checked = true; return toast(lost + " filled item(s) are on your own floors / scopes. Tap Preset again to drop them.", true); }
+          s.levels = null; s.scopes = null; s.extra = s.extra.filter((x) => saSecOk(x)); view.arm = ""; later(); paint(); return; }
+        if (k === "custom") { if (saMode(F) === "blank") { s.levels = clone(SA_LV_PRESET); s.scopes = clone(SA_SC_PRESET); } else { s.levels = s.levels || clone(SA_LV_PRESET); s.scopes = s.scopes || clone(SA_SC_PRESET); } view.arm = ""; later(); paint(); return; }
+        if (k === "blank") { const lost = filledIn((x) => !x.custom);
+          if (lost && view.arm !== "blank") { view.arm = "blank"; t.checked = false; m.querySelector(`[data-su="${saMode(F)}"]`).checked = true; return toast(lost + " filled checklist item(s) will be dropped. Tap Custom (start blank) again to go on.", true); }
+          s.levels = SA_LV_PRESET.map((l) => Object.assign({}, l, { base: "" })); s.scopes = SA_SC_PRESET.map((c) => Object.assign({}, c, { base: "" })); view.arm = ""; later(); paint(); return; }
+        const lv = s.levels = s.levels || clone(SA_LV_PRESET), sc = s.scopes = s.scopes || clone(SA_SC_PRESET), nob = saMode(F) === "blank";
+        const move = (arr, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+        if (k === "lvup" || k === "lvdown") move(lv, k === "lvup" ? -1 : 1);
+        else if (k === "scup" || k === "scdown") move(sc, k === "scup" ? -1 : 1);
+        else if (k === "lvdel" || k === "scdel") { const arr = k === "lvdel" ? lv : sc, x = arr[i];
+          if (arr.length <= 1) return toast("Keep at least one.", true);
+          const n = k === "lvdel" ? filledIn((y) => y.lv === x.code) : filledIn((y) => y.sc === x.id);
+          if (n && view.arm !== (k === "lvdel" ? "lv" : "sc") + i) { view.arm = (k === "lvdel" ? "lv" : "sc") + i; paintSetup(); return toast(x.name + " has " + n + " filled item(s). Tap Remove? to remove it.", true); }
+          arr.splice(i, 1); }
+        else if (k === "add-up") { const n = nextUp(lv), code = uniq(lv, n + "F"), at = lv.findIndex((l) => l.code === "RF" || l.code === "LS");
+          lv.splice(at < 0 ? lv.length : at, 0, { code, name: (ORD[n] ? ORD[n] + " floor" : "Floor " + n), base: nob ? "" : "1F" }); }
+        else if (k === "add-b") { const nb = lv.filter((l) => /^B\d+$/.test(l.code)).length + 1; lv.unshift({ code: uniq(lv, "B" + nb), name: nb > 1 ? "Basement " + nb : "Basement", base: nob ? "" : "GF" }); }
+        else if (k === "add-mz") { const at = lv.findIndex((l) => l.code === "GF"); lv.splice(at + 1, 0, { code: uniq(lv, "MZ"), name: "Mezzanine", base: nob ? "" : "1F" }); }
+        else if (k === "add-empty") { const at = lv.findIndex((l) => l.code === "RF" || l.code === "LS"); lv.splice(at < 0 ? lv.length : at, 0, { code: uniq(lv, "L1"), name: "New floor", base: "" }); }
+        else if (k === "add-lv") { const p = SA_LV_PRESET.find((x) => x.code === t.dataset.c), at = SA_LV_PRESET.indexOf(p); let pos = lv.length;
+          for (let j = at + 1; j < SA_LV_PRESET.length; j++) { const q = lv.findIndex((l) => l.code === SA_LV_PRESET[j].code); if (q >= 0) { pos = q; break; } } lv.splice(pos, 0, clone(p)); }
+        else if (k === "add-sc") { const nm = String(m.querySelector("#sa-newsc").value || "").trim(); if (!nm) return toast("Type the scope name first.", true);
+          if (sc.some((c) => c.name.toLowerCase() === nm.toLowerCase())) return toast("That scope is already there.", true);
+          const id = "c" + Date.now().toString(36); sc.push({ id, name: nm, base: "" }); view.sec = id; }
+        else if (k === "add-psc") { const p = SA_SC_PRESET.find((x) => x.id === t.dataset.c); sc.splice(Math.min(SA_SC_PRESET.indexOf(p), sc.length), 0, clone(p)); }
+        else return;
+        view.arm = ""; later(); paint(); };
+      scopesEl.addEventListener("click", onSetupClick); floorsEl.addEventListener("click", onSetupClick);
+      const onSetupInput = (e) => { const x = e.target, k = x.dataset && x.dataset.su; if (k !== "lvname" && k !== "scname") return;
+        const arr = k === "lvname" ? (s.levels = s.levels || clone(SA_LV_PRESET)) : (s.scopes = s.scopes || clone(SA_SC_PRESET)), o = arr[Number(x.dataset.i)];
+        const nm = x.value.trim(); if (!nm) return;
+        if (arr.some((y, j) => j !== Number(x.dataset.i) && y.name.toLowerCase() === nm.toLowerCase())) { x.classList.add("bad"); return; }
+        x.classList.remove("bad"); o.name = nm; later(); };
+      scopesEl.addEventListener("input", onSetupInput); floorsEl.addEventListener("input", onSetupInput);
+      const saSecOk = (x) => SA_SC_PRESET.some((p) => p.id === (x.sc || x.sec) || p.name === x.sec);
+      const stepsEl = m.querySelector("#sa-steps"), backB = m.querySelector("#sa-back"), nextB = m.querySelector("#sa-next");
+      const paintSteps = () => {
+        stepsEl.innerHTML = STEPS.map((t, i) => `<button type="button" class="sa-stp ${view.step === i + 1 ? "on" : ""} ${view.step > i + 1 ? "done" : ""}" data-go="${i + 1}" ${!rec && i ? "disabled" : ""}><i>${view.step > i + 1 ? "✓" : i + 1}</i><span>${esc(t)}</span></button>`).join("");
+        m.querySelectorAll(".sa-step").forEach((x) => { x.hidden = Number(x.dataset.step) !== view.step; });
+        backB.hidden = view.step === 1; nextB.textContent = view.step === 5 ? "Finish ✓" : "Next ›"; trNow(stepsEl); trNow(m.querySelector(".sa-actions")); };
+      const paint = () => { paintSteps(); paintSetup(); paintTabs(); paintBody(); };
+      const go = (n) => { const dir = n > view.step ? "r" : n < view.step ? "l" : ""; view.step = n; view.open = null; view.arm = ""; if (n === 4 && !saScopes(fake()).some((c) => c.id === view.sec)) view.sec = (saScopes(fake())[0] || {}).id; paint();
+        if (dir) { if (n < 4) saAnim(m.querySelector(`.sa-step[data-step="${n}"]`), dir); if (n >= 4) saAnim(body, dir); const on = stepsEl.querySelector(".sa-stp.on"); if (on && !SA_REDUCED()) on.classList.add("sa-pop"); }
+        const mb = m.querySelector(".modal-body"); if (mb) mb.scrollTop = 0; };
+      const createRec = async () => {
+        const miss = [!s.f.project_name.trim() && "project name", !s.f.project_type && "type of project", !s.f.survey_date && "date"].filter(Boolean);
+        if (miss.length) { toast("Please fill in: " + miss.join(", ") + ".", true); return false; }
+        if (rec) return true;
+        if (!saCanEdit(me(), null)) { toast(RULE_MSG.notYours, true); return false; }
+        setState("Saving…");
+        try { await uploadPending();
+          const row = Object.assign(buildRow(), { sa_no: nextSaNo(), status: "Draft", author_id: u.id });
+          rec = await save("site_assessments", row, (r) => r.sa_no + " site assessment started: " + saLabel(r));
+          DRAFT.drop(u, saDraftName(null)); a = rec; setState("Saved ✓ " + rec.sa_no); return true;
+        } catch (err) { setState("Not saved yet: " + ((err && err.message) || err), true); return false; } };
+      stepsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (!b || b.disabled) return; go(Number(b.dataset.go)); });
+      backB.addEventListener("click", () => go(Math.max(1, view.step - 1)));
+      const finishOff = () => { touched = false; clearTimeout(timer); unhook(); DRAFT.drop(u, saDraftName(a.id)); m._beforeClose = null; };
+      m.querySelector("#sa-draft").addEventListener("click", async () => {
+        if (!rec && !(await createRec())) return;
+        clearTimeout(timer); const ok = await dbSave();
+        if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
+        if (!ok) return toast("No signal: your work is kept on this phone and will be sent when you are back online.", true);
+        finishOff(); closeModal(); render(); toast(rec.sa_no + " saved as a draft");
+      });
       const setItem = (ref, f, val) => { const v = s.items[ref] = s.items[ref] || {}; v[f] = v[f] === val && f !== "pct" && f !== "rem" ? "" : val; if (f === "st" && v.st === "Done") v.pct = ""; later(); };
       tabsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-sec]"); if (!b) return; view.sec = b.dataset.sec; view.loc = ""; view.open = null; paint(); tabsEl.scrollIntoView({ block: "nearest" }); });
       body.addEventListener("click", (e) => {
@@ -5818,14 +5990,22 @@
         if (t.dataset.loc !== undefined) { view.loc = t.dataset.loc; paintBody(); return; }
         if (t.dataset.prm) { const v = s.items[t.dataset.prm]; v.photos.splice(Number(t.dataset.i), 1); later(); paintBody(); paintTabs(); return; }
         if (t.dataset.delx) { s.extra = s.extra.filter((x) => x.ref !== t.dataset.delx); delete s.items[t.dataset.delx]; later(); paint(); return; }
-        if (t.id === "sa-addx") { const el = String(body.querySelector("#sa-newel").value || "").trim(); if (!el) return toast("Type what to look for first.", true);
-          const code = { Structure: "ST", Architecture: "AR", MEP: "MEP", ELV: "ELV", Landscape: "LS" }[view.sec], n = s.extra.filter((x) => x.sec === view.sec).length + 1;
-          const ref = code + "-X" + String(n).padStart(2, "0"); s.extra.push({ ref, sec: view.sec, loc: view.loc || "", el, chk: "" }); view.open = ref; later(); paint(); return; }
+        if (t.dataset.pick != null) { const p = SA_LIB[Number(t.dataset.pick)]; const inp = body.querySelector("#sa-newel"); inp.value = p.el; inp.dataset.chk = p.chk || ""; body.querySelector("#sa-addx").click(); return; }
+        if (t.id === "sa-addx") { const inp = body.querySelector("#sa-newel"), el = String(inp.value || "").trim(); if (!el) return toast("Type what to look for first.", true);
+          const chk = inp.dataset.chk && (SA_LIB.find((p) => p.el === el) || {}).chk === inp.dataset.chk ? inp.dataset.chk : ((SA_LIB.find((p) => p.el.toLowerCase() === el.toLowerCase()) || {}).chk || "");
+          const sc = saScopes(fake()).find((c) => c.id === view.sec) || { id: view.sec, name: view.sec }, lv = body.querySelector("#sa-newlv").value;
+          const code = (sc.name.replace(/[^A-Za-z]/g, "").slice(0, 2) || "X").toUpperCase(), used = new Set(saItems(fake()).map((x) => x.ref));
+          let n = 1, ref; do { ref = (lv ? lv + "-" : "") + code + "X" + String(n++).padStart(2, "0"); } while (used.has(ref));
+          s.extra.push({ ref, sc: sc.id, sec: sc.name, lv, loc: lv ? saLevelName(fake(), lv) : "", el, chk }); view.open = ref; if (lv) view.loc = lv; later(); paint(); return; }
         if (t.id === "sa-auto") { s.signoff = s.signoff || {}; const A = saAutoSummary(fake()); Object.keys(A).forEach((k) => { if (A[k]) s.signoff[k] = A[k]; }); later(); paintBody(); return; }
         if (t.dataset.clr) { const cv = body.querySelector(`canvas[data-sig="${t.dataset.clr}"]`); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); if (s.signoff) delete s.signoff[t.dataset.clr]; later(); return; }
         if (t.dataset.resign) { delete s.signoff[t.dataset.resign]; later(); paintBody(); paintTabs(); return; }
       });
       body.addEventListener("input", (e) => { const x = e.target;
+        if (x.id === "sa-newel") { delete x.dataset.chk; const q = x.value.trim().toLowerCase(), box = body.querySelector("#sa-sugg"), sc = saScopes(fake()).find((c) => c.id === view.sec) || {};
+          const hits = q.length < 2 ? [] : SA_LIB.map((p, i) => [p, i]).filter(([p]) => p.el.toLowerCase().includes(q) || p.sec.toLowerCase().includes(q))
+            .sort((m1, m2) => (m2[0].sec === (sc.base || sc.name)) - (m1[0].sec === (sc.base || sc.name))).slice(0, 8);
+          box.innerHTML = hits.map(([p, i]) => `<button type="button" data-pick="${i}"><b>${esc(p.el)}</b><small>${esc(p.sec)}${p.chk ? " · " + esc(p.chk) : ""}</small></button>`).join(""); trNow(box); return; }
         if (x.dataset.fi) { const v = s.items[x.dataset.ref] = s.items[x.dataset.ref] || {}; v[x.dataset.fi] = x.dataset.fi === "pct" ? String(Math.max(0, Math.min(100, Number(x.value) || 0))) : x.value; later(); }
         if (x.dataset.so) { s.signoff = s.signoff || {}; s.signoff[x.dataset.so] = x.value; later(); } });
       body.addEventListener("change", async (e) => { const x = e.target; if (!x.dataset.cam) return;
@@ -5835,65 +6015,84 @@
       paint();
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        if (!saCanEdit(me(), isNew ? null : byId("site_assessments", a.id) || a)) return toast(RULE_MSG.notYours, true);
-        const miss = [!s.f.project_name.trim() && "project name", !s.f.house_no.trim() && "house / plot no.", !s.f.survey_date && "date"].filter(Boolean);
-        if (miss.length) return toast("Please fill in: " + miss.join(", ") + ".", true);
-        const b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Saving…";
-        try {
-          const items = {};
-          for (const [ref, v] of Object.entries(s.items)) { if (!saFilled(v)) continue;
-            const photos = await storeFiles(v.photos || [], "sa", (i, n) => { b.textContent = "Uploading photos…"; });
-            items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: (v.rem || "").trim(), photos }; }
-          const so = Object.assign({}, s.signoff || {});
-          for (const k of ["gid_sig", "cl_sig"]) if (so[k] && /^data:/.test(so[k])) so[k] = (await storeFiles([so[k]], "sa-sign"))[0];
-          const ll = parseLatLng(form.querySelector("#site_loc").value);
-          const row = Object.assign({}, s.f, { project_name: s.f.project_name.trim(), house_no: s.f.house_no.trim(), items, extra: s.extra, signoff: so, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null, site_visit_id: s.f.site_visit_id || null });
-          let saved;
-          if (isNew) { row.sa_no = nextSaNo(); row.status = "Draft"; row.author_id = u.id; saved = await save("site_assessments", row, (r) => r.sa_no + " site assessment: " + saLabel(r)); toast(row.sa_no + " saved"); }
-          else { await patch("site_assessments", a.id, row, a.sa_no + " updated"); saved = byId("site_assessments", a.id); toast(a.sa_no + " updated"); }
-          touched = false; clearTimeout(timer); DRAFT.drop(u, saDraftName(a.id)); m._beforeClose = null;
-          closeModal(); render(); if (saved) setTimeout(() => openSa(saved), 0);
-        } catch (err) { b.disabled = false; b.textContent = "Save"; toast(err.message || String(err), true); }
+        if (view.step === 1) { nextB.disabled = true; const ok = await createRec(); nextB.disabled = false; if (!ok) return; await dbSave(); return go(2); }
+        if (view.step < 5) return go(view.step + 1);
+        nextB.disabled = true; clearTimeout(timer); const ok = await dbSave(); nextB.disabled = false;
+        if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
+        if (!ok) return toast("No signal: your work is kept on this phone and will be sent when you are back online.", true);
+        const cur = byId("site_assessments", rec.id) || rec;
+        if (cur.status !== "Checked" && cur.status !== "Completed") await patch("site_assessments", rec.id, { status: "Completed" }, rec.sa_no + " site assessment completed: " + saLabel(rec));
+        finishOff(); closeModal(); render(); toast(rec.sa_no + " completed"); setTimeout(() => openSa(byId("site_assessments", rec.id) || rec), 0);
       });
     });
   }
 
   // ---------- view ----------
+  // v83: a small step-by-step chooser in one window: tap a choice, it shows the next choices (‹ to go back) or does the job
+  // v83 (asked by Jack): small UI animations: the next panel slides in from the side it comes from, tiles come in one after another,
+  // a tapped tile shows ✓ before it runs, buttons show a ripple. Off when the phone asks for less motion.
+  const SA_REDUCED = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function saAnim(el, dir) { if (!el || SA_REDUCED()) return; el.classList.remove("sa-in-r", "sa-in-l", "sa-in-up"); void el.offsetWidth; el.classList.add("sa-in-" + dir);
+    Array.from(el.children).forEach((c, i) => c.style.setProperty("--d", (Math.min(i, 7) * 45) + "ms")); }
+  document.addEventListener("pointerdown", (e) => { const b = e.target.closest && e.target.closest(".sa-tile, .sa-actions .btn, .sa-acts .btn, .sa-seg button, #sa-addx"); if (!b || SA_REDUCED()) return;
+    const r = b.getBoundingClientRect(), z = Math.max(r.width, r.height) * 2, sp = document.createElement("span"); sp.className = "sa-rip";
+    sp.style.cssText = `width:${z}px;height:${z}px;left:${e.clientX - r.left - z / 2}px;top:${e.clientY - r.top - z / 2}px`; b.appendChild(sp); setTimeout(() => sp.remove(), 600); }, true);
+  function saChoose(title, list) {
+    const stack = [list], names = [];
+    const paint = (m, dir) => { const cur = stack[stack.length - 1];
+      m.querySelector(".sa-pick").innerHTML = (stack.length > 1 ? `<div class="sa-pcrumb"><button type="button" class="sa-pback" data-back="1">‹ All choices</button><b>${esc(names[names.length - 1])}</b></div>` : "") + cur.map(([ic, t, sub, , cls], i) =>
+        `<button type="button" class="sa-tile ${cls || ""}" data-i="${i}"><i>${esc(ic)}</i><span><b>${esc(t)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span><em>›</em></button>`).join("");
+      const pk = m.querySelector(".sa-pick"); trNow(pk); saAnim(pk, dir || "up"); };
+    openModal(title, `<div class="sa-pick"></div>`, (m) => { m.querySelector(".modal").classList.add("sa-pickm"); paint(m);
+      m.querySelector(".sa-pick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
+        if (b.dataset.back) { stack.pop(); names.pop(); return paint(m, "l"); }
+        const x = stack[stack.length - 1][Number(b.dataset.i)]; if (!x) return;
+        if (Array.isArray(x[3])) { stack.push(x[3]); names.push(x[1]); return paint(m, "r"); }
+        b.classList.add("picked"); b.querySelector("em").textContent = "✓";
+        setTimeout(() => { modalBack(); setTimeout(() => x[3](), 0); }, SA_REDUCED() ? 0 : 260); }); });
+  }
   function openSa(a) {
     const u = me(), S = saStats(a), st = saStatus(a), acts = [];
-    if (saCanEdit(u, a)) acts.push(btn("Edit / fill in", () => saEditor(u, a), "primary"));
-    acts.push(btn("PDF English", () => saPdf(a, "en")) + btn("PDF ខ្មែរ", () => saPdf(a, "km")) + btn("Excel", () => saExcel(a)));
-    acts.push(btn("▶ Presentation (PDF)", () => saSlidesPdf(a)) + btn("PowerPoint", () => saPptx(a)));
-    if (saQS(u) && a.status !== "Checked") acts.push(btn("Mark checked", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Checked", checked_by: u.id, checked_at: nowIso() }, a.sa_no + " checked by " + u.name); closeModal(); render(); toast("Marked checked"); }));
-    if (saQS(u) && a.status === "Checked") acts.push(btn("Undo checked", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Draft", checked_by: null, checked_at: null }, a.sa_no + " back to draft"); closeModal(); render(); }));
-    if (saCanRemove(u, a)) acts.push(btn("Remove", () => formModal("Remove · " + saLabel(a), [{ name: "reason", label: "Why remove it?", type: "textarea", required: true }],
-      async (x) => { if (!saCanRemove(me(), byId("site_assessments", a.id) || a)) throw new Error(RULE_MSG.notYours); await patch("site_assessments", a.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(x.reason || "").trim() }, a.sa_no + " removed: " + String(x.reason || "").trim()); toast("Removed"); }, "Remove", { noDraft: true }), "danger"));
+    // v83 (asked by Jack): only 3 buttons. Download and More open a small step-by-step chooser (what → language / kind).
+    const top = saCanEdit(u, a) ? btn(a.status === "Draft" || !a.status ? "✎ Continue filling in" : "✎ Edit / fill in", () => saEditor(u, a), "primary") : "";
+    const more = [];
+    if (saQS(u) && a.status !== "Checked") more.push(["✓", "Mark checked", "QS check done: the record is locked", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Checked", checked_by: u.id, checked_at: nowIso() }, a.sa_no + " checked by " + u.name); closeAllModals(); render(); toast("Marked checked"); }]);
+    if (saQS(u) && a.status === "Checked") more.push(["↺", "Undo checked", "Open it again for changes", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Draft", checked_by: null, checked_at: null }, a.sa_no + " back to draft"); closeAllModals(); render(); }]);
+    // v83: removing needs a reason and the assessment number typed; it can be restored from "Removed" (nothing is ever deleted)
+    if (saCanRemove(u, a)) more.push(["🗑", "Remove", "Hide it from the list (can be restored)", () => formModal("Remove · " + saLabel(a), [{ name: "reason", label: "Why remove it?", type: "textarea", required: true },
+      { name: "confirm_no", label: "To remove it, type its number: " + a.sa_no, required: true }],
+      async (x) => { if (String(x.confirm_no || "").trim().toUpperCase() !== String(a.sa_no).toUpperCase()) throw new Error("The number does not match. Nothing was removed.");
+        if (!saCanRemove(me(), byId("site_assessments", a.id) || a)) throw new Error(RULE_MSG.notYours); await patch("site_assessments", a.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(x.reason || "").trim() }, a.sa_no + " removed: " + String(x.reason || "").trim()); setTimeout(() => { closeAllModals(); render(); toast("Removed. You can restore it from Removed assessments."); }, 0); }, "Remove", { noDraft: true, extraHtml: `<p class="muted small">It disappears from the list for everyone, but it is kept: the MD, the System Admin or its author can restore it.</p>` }), "danger"]);
+    const dlTree = [["📄", "PDF report", "The filled checklist with photos and sign-off", [["EN", "English", "", () => saPdf(a, "en")], ["ខ្មែរ", "ខ្មែរ", "Khmer", () => saPdf(a, "km")]]],
+      ["📊", "Excel sheet", "The GID checklist file, filled in", () => saExcel(a)],
+      ["🖥", "Slides", "For a meeting with the team or the client", [["▶", "Presentation (PDF)", "Opens on any phone", () => saSlidesPdf(a)], ["P", "PowerPoint", "Can be edited", () => saPptx(a)]]]];
+    const acts2 = `<div class="sa-acts">${top ? `<div class="sa-a1">${top}</div>` : ""}<div class="sa-a2 ${more.length ? "" : "one"}"><button type="button" class="btn" id="sa-dl" data-act="${act(() => saChoose("Download · " + a.sa_no, dlTree))}">⬇ Download</button>${more.length ? `<button type="button" class="btn" id="sa-more" data-act="${act(() => saChoose("More · " + a.sa_no, more))}">⋯ More</button>` : ""}</div></div>`;
     const it = a.items || {}, issue = (l, cls, t) => l.length ? `<p><span class="tag ${cls}">${l.length} ${t}</span> ${l.map((x) => `<b>${esc(x.ref)}</b> ${esc(x.el)}${(it[x.ref] || {}).rem ? " – <i>" + esc(it[x.ref].rem) + "</i>" : ""}`).join("<br>")}</p>` : "";
     const secT = `<div class="tscroll"><table class="scopet"><thead><tr><th>Section</th><th>Items checked</th><th>Avg % done</th></tr></thead><tbody>${S.secs.map((x) => `<tr><td><b>${esc(x.sec)}</b></td><td>${x.filled} / ${x.n}</td><td>${x.pct == null ? "—" : x.pct + "%"}</td></tr>`).join("")}</tbody></table></div>`;
     const photos = S.all.flatMap((x) => ((it[x.ref] || {}).photos || []).map((p, i) => ({ p, c: saPhotoRef(a, x.ref, i) + " · " + x.el })));
     const so = a.signoff || {}, sv = a.site_visit_id ? byId("site_visits", a.site_visit_id) : null;
     detail(a.sa_no + " · " + saLabel(a), [["Status", badge(st) + (a.checked_by ? ` <span class="tag ok">Checked by ${esc(staffName(a.checked_by))}</span>` : "")],
-      ["Project", esc(a.project_name)], ["House / plot no.", esc(a.house_no)], ["House type", esc(a.house_type)], ["Date", a.survey_date ? fmtDate(a.survey_date) : ""], ["Weather", esc(a.weather)],
+      ["Project", esc(a.project_name)], ["Type of project", esc(saPType(a))], ...(saPType(a) === "House" ? [["House type", esc(a.house_type)], ["House / plot no.", esc(a.house_no)]] : []), ["Date", a.survey_date ? fmtDate(a.survey_date) : ""], ["Weather", esc(a.weather)],
       ["Surveyed by", esc(staffNamesText(a.surveyed_by))], ["Site", hasSitePin(a) ? `<a href="https://maps.google.com/?q=${Number(a.lat)},${Number(a.lng)}" target="_blank" rel="noopener">open map</a>` : ""],
       sv ? ["Site visit", `<a href="#" data-act="${act(() => openSvr(sv))}">${esc(sv.svr_no + " · " + sv.client)}</a>`] : null,
       ["Progress", `${S.filled} / ${S.all.length} items checked` + (S.pct != null ? ` · about <b>${S.pct}%</b> done` : "")],
       ["Signed", [so.gid_sig && "GID" + (so.gid_name ? " (" + esc(so.gid_name) + ")" : ""), so.cl_sig && "client" + (so.cl_name ? " (" + esc(so.cl_name) + ")" : "")].filter(Boolean).join(" · ") || "not yet"]],
-      acts.join(""), `<h4>By section</h4>${secT}<h4>Needs attention</h4>${issue(S.unsafe, "bad", "Unsafe") + issue(S.rework, "warn", "Rework / remove & redo") + issue(S.test, "info", "Test further") || "<p class='muted'>Nothing marked Unsafe, Rework or Test further.</p>"}
+      acts2, `<h4>By section</h4>${secT}<h4>Needs attention</h4>${issue(S.unsafe, "bad", "Unsafe") + issue(S.rework, "warn", "Rework / remove & redo") + issue(S.test, "info", "Test further") || "<p class='muted'>Nothing marked Unsafe, Rework or Test further.</p>"}
         ${SA_SO.some(([k]) => so[k]) ? `<h4>Summary of findings</h4><dl class="dl">${SA_SO.filter(([k]) => so[k]).map(([k, l]) => `<dt>${esc(l)}</dt><dd>${esc(so[k])}</dd>`).join("")}</dl>` : ""}
         <h4>Photos (${photos.length})</h4>${gallery(photos.map((x) => x.p), "", photos.map((x) => x.c))}`);
-    const md = $("#modal"); if (md) md.querySelector(".modal").classList.add("wide");
+    const md = $("#modal"); if (md) md.querySelector(".modal").classList.add("wide", "sa-full");
   }
 
   // ---------- PDF (English / Khmer), laid out like the checklist ----------
   const SA_L = {
-    en: { title: "Site Assessment Checklist", sub: "Joint survey record", project: "Project", house: "House / plot no.", type: "House type", date: "Date", by: "Surveyed by", weather: "Weather", gps: "GPS pin",
+    en: { title: "Site Assessment Checklist", sub: "Joint survey record", project: "Project", ptype: "Type of project", house: "House / plot no.", type: "House type", date: "Date", by: "Surveyed by", weather: "Weather", gps: "GPS pin",
       sum: "Summary", sec: "Section", items: "Items checked", avg: "Avg % done", unsafe: "Unsafe", rework: "Rework", test: "Test further", overall: "Overall",
       ref: "Ref", loc: "Location", el: "Element / what to look for", st: "Status", pct: "%", cond: "Cond.", act: "Action", ph: "Photo ref", rem: "Remarks / qty",
       so: "Joint survey sign-off", conf: "We confirm this record shows the condition of the house as surveyed on the date above. It forms the baseline for the lump-sum price.",
       forGid: "For GID", forCl: "For the client", name: "Name", pos: "Position", sig: "Signature", photos: "Photos", cont: "continued", page: (x, y) => "Page " + x + " of " + y,
       key: "Condition: G Good · F Fair · P Poor · U Unsafe   |   Action: A Accept · R Repair · X Remove & redo · T Test further · N New work", none: "—",
       SO: Object.fromEntries(SA_SO), secs: {}, locs: {}, sts: {} },
-    km: { title: "បញ្ជីត្រួតពិនិត្យការវាយតម្លៃទីតាំង", sub: "កំណត់ត្រាស្ទង់រួមគ្នា", project: "គម្រោង", house: "ផ្ទះ / ឡូតិ៍លេខ", type: "ប្រភេទផ្ទះ", date: "កាលបរិច្ឆេទ", by: "ស្ទង់ដោយ", weather: "អាកាសធាតុ", gps: "ទីតាំង GPS",
+    km: { title: "បញ្ជីត្រួតពិនិត្យការវាយតម្លៃទីតាំង", sub: "កំណត់ត្រាស្ទង់រួមគ្នា", project: "គម្រោង", ptype: "ប្រភេទគម្រោង", house: "ផ្ទះ / ឡូតិ៍លេខ", type: "ប្រភេទផ្ទះ", date: "កាលបរិច្ឆេទ", by: "ស្ទង់ដោយ", weather: "អាកាសធាតុ", gps: "ទីតាំង GPS",
       sum: "សេចក្តីសង្ខេប", sec: "ផ្នែក", items: "ចំណុចបានពិនិត្យ", avg: "% ជាមធ្យមរួចរាល់", unsafe: "គ្មានសុវត្ថិភាព", rework: "ធ្វើឡើងវិញ", test: "ត្រូវតេស្តបន្ថែម", overall: "សរុប",
       ref: "លេខ", loc: "ទីតាំង", el: "ធាតុ / អ្វីដែលត្រូវពិនិត្យ", st: "ស្ថានភាព", pct: "%", cond: "លក្ខខណ្ឌ", act: "សកម្មភាព", ph: "លេខរូបថត", rem: "កំណត់សម្គាល់ / បរិមាណ",
       so: "ការចុះហត្ថលេខាលើការស្ទង់រួមគ្នា", conf: "យើងបញ្ជាក់ថា កំណត់ត្រានេះបង្ហាញពីស្ថានភាពផ្ទះ ដូចបានស្ទង់នៅកាលបរិច្ឆេទខាងលើ។ វាជាមូលដ្ឋានសម្រាប់តម្លៃម៉ៅការសរុប។",
@@ -5917,18 +6116,19 @@
     const L = SA_L[lang], km = lang === "km", S = saStats(a), it = a.items || {}, so = a.signoff || {};
     const tS = (x) => (km && L.sts[x]) || x || "", tSec = (x) => (km && L.secs[x]) || x, tLoc = (x) => (km && L.locs[x]) || x || "";
     const cls = (v) => v.cond === "U" ? "u" : v.st === "Rework" || v.act === "X" ? "w" : v.act === "T" ? "t" : "";
-    const head = `<table class="sf-t"><tr><th>${L.project}</th><td colspan="3"><b>${esc(a.project_name)}</b></td><th>${L.house}</th><td><b>${esc(a.house_no)}</b></td></tr>
-      <tr><th>${L.type}</th><td>${esc(a.house_type || L.none)}</td><th>${L.date}</th><td>${esc(a.survey_date ? rDate(a.survey_date, lang) : L.none)}</td><th>${L.weather}</th><td>${esc(a.weather || L.none)}</td></tr>
+    const head = `<table class="sf-t"><tr><th>${L.project}</th><td colspan="3"><b>${esc(a.project_name)}</b></td><th>${saPType(a) === "House" ? L.house : L.ptype}</th><td><b>${esc(saPType(a) === "House" ? a.house_no : saPType(a))}</b></td></tr>
+      <tr><th>${saPType(a) === "House" ? L.type : L.ptype}</th><td>${esc(saPType(a) === "House" ? (a.house_type || L.none) : saPType(a) || L.none)}</td><th>${L.date}</th><td>${esc(a.survey_date ? rDate(a.survey_date, lang) : L.none)}</td><th>${L.weather}</th><td>${esc(a.weather || L.none)}</td></tr>
       <tr><th>${L.by}</th><td colspan="3">${esc(staffNamesText(a.surveyed_by) || L.none)}</td><th>${L.gps}</th><td>${hasSitePin(a) ? esc(Number(a.lat).toFixed(5) + ", " + Number(a.lng).toFixed(5)) : L.none}</td></tr></table>`;
     const sum = `<h2><i>1</i>${L.sum}</h2><table class="sa-pt sa-sum"><tr><th>${L.sec}</th><th>${L.items}</th><th>${L.avg}</th><th>${L.unsafe}</th><th>${L.rework}</th><th>${L.test}</th></tr>
-      ${S.secs.map((x) => { const l = S.all.filter((y) => y.sec === x.sec), c = (f) => l.filter((y) => f(it[y.ref] || {})).length;
+      ${S.secs.map((x) => { const l = S.all.filter((y) => y.sc === x.id), c = (f) => l.filter((y) => f(it[y.ref] || {})).length;
         return `<tr><td><b>${esc(tSec(x.sec))}</b></td><td class="c">${x.filled} / ${x.n}</td><td class="c">${x.pct == null ? L.none : x.pct + "%"}</td><td class="c u">${c((v) => v.cond === "U") || ""}</td><td class="c w">${c((v) => v.st === "Rework" || v.act === "X") || ""}</td><td class="c t">${c((v) => v.act === "T") || ""}</td></tr>`; }).join("")}
       <tr><td><b>${L.overall}</b></td><td class="c">${S.filled} / ${S.all.length}</td><td class="c">${S.pct == null ? L.none : S.pct + "%"}</td><td class="c u">${S.unsafe.length || ""}</td><td class="c w">${S.rework.length || ""}</td><td class="c t">${S.test.length || ""}</td></tr></table>`;
     const th = `<tr><th>${L.ref}</th><th>${L.el}</th><th>${L.st}</th><th>${L.pct}</th><th>${L.cond}</th><th>${L.act}</th><th>${L.ph}</th><th>${L.rem}</th></tr>`;
     const blocks = [head, sum];
-    SA_SECS.forEach((sec, si) => {
-      const list = S.all.filter((x) => x.sec === sec); let first = true;
-      SA_LOCS.concat([""]).forEach((loc) => { const l = list.filter((x) => (x.loc || "") === loc); if (!l.length) return;
+    const scs = saScopes(a), lvs = saLevels(a);
+    scs.forEach((scope, si) => { const sec = scope.name;
+      const list = S.all.filter((x) => x.sc === scope.id); let first = true;
+      lvs.map((l) => l.code).concat([""]).forEach((code) => { const l = list.filter((x) => (x.lv || "") === code); if (!l.length) return; const loc = code ? saLevelName(a, code) : "";
         // one table per level; its column names and the level repeat at the top of each new page
         {
           const rows = l.map((x) => { const v = it[x.ref] || {}, ph = (v.photos || []).map((_, j) => saPhotoRef(a, x.ref, j));
@@ -5940,7 +6140,7 @@
     });
     blocks.push(`<p class="sa-key">${esc(L.key)}</p>`);
     const sig = (k, nm, pos, dt, ttl) => `<div><b>${ttl}</b><br>${L.name}: ${esc(so[nm] || "")}<br>${L.pos}: ${esc(so[pos] || "")}<br>${L.sig}:${so[k] ? `<img src="${esc(so[k])}" alt="">` : `<div class="ln"></div>`}${L.date}: ${esc(so[dt] ? rDate(so[dt], lang) : "")}</div>`;
-    blocks.push(`<h2><i>7</i>${L.so}</h2><table class="sf-t sa-sot">${SA_SO.map(([k]) => `<tr><th style="width:38%">${esc(L.SO[k])}</th><td>${esc(so[k] || "")}</td></tr>`).join("")}</table>
+    blocks.push(`<h2><i>${scs.length + 2}</i>${L.so}</h2><table class="sf-t sa-sot">${SA_SO.map(([k]) => `<tr><th style="width:38%">${esc(L.SO[k])}</th><td>${esc(so[k] || "")}</td></tr>`).join("")}</table>
       <p style="font-size:11px;margin:8px 0 0"><b>${esc(L.conf)}</b></p><div class="sa-sigs">${sig("gid_sig", "gid_name", "gid_pos", "gid_date", L.forGid)}${sig("cl_sig", "cl_name", "cl_pos", "cl_date", L.forCl)}</div>`);
     const photos = S.all.flatMap((x) => ((it[x.ref] || {}).photos || []).map((p, j) => ({ src: p, cap: saPhotoRef(a, x.ref, j) + " · " + x.el })));
     sfCss(); saCss();
@@ -5954,6 +6154,7 @@
   // ---------- Excel: the same checklist file, filled in ----------
   async function saExcel(a) {
     toast("Making the Excel file…");
+    if (!saIsPreset(a)) return saExcelCustom(a);
     try {
       await loadScript(ZIP_LIB);
       const r = await fetch(SA_FORM + ".xlsx"); if (!r.ok) throw new Error("checklist file not found");
@@ -5989,6 +6190,30 @@
       }
       const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       deliverFile(blob, a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + ".xlsx");
+    } catch (err) { toast("Could not make the Excel file: " + ((err && err.message) || err), true); }
+  }
+
+  // v83: own floors / scopes do not fit the checklist template, so they get a plain workbook: one sheet per scope + Sign-off
+  async function saExcelCustom(a) {
+    try {
+      await loadScript(XLSX_LIB);
+      const X = window.XLSX, wb = X.utils.book_new(), it = a.items || {}, so = a.signoff || {}, S = saStats(a), used = new Set();
+      const head = [["GID SITE ASSESSMENT CHECKLIST", "", "", a.project_name || ""], ["House / plot no.: " + (a.house_no || ""), "House type: " + (a.house_type || ""), "Date: " + (a.survey_date ? fmtDate(a.survey_date) : ""), "Surveyed by: " + staffNamesText(a.surveyed_by), "Weather: " + (a.weather || "")], []];
+      const cols = ["Ref", "Location", "Element / what to look for", "Check method", "Status", "% done", "Condition", "Action", "Photo ref", "Remarks / qty"];
+      const sheetName = (n) => { let b = String(n).replace(/[\\/?*[\]:]/g, " ").replace(/^'+|'+$/g, "").slice(0, 28).trim() || "Scope", x = b, k = 2; while (used.has(x.toLowerCase())) x = b.slice(0, 26) + " " + k++; used.add(x.toLowerCase()); return x; };
+      saScopes(a).forEach((c) => {
+        const rows = S.all.filter((x) => x.sc === c.id).map((x) => { const v = it[x.ref] || {};
+          return [x.ref, x.loc || "", x.el, x.chk || "", v.st || "", v.st === "Done" ? 100 : v.pct ? Number(v.pct) : "", v.cond ? v.cond + " " + saCondName(v.cond) : "", v.act ? v.act + " " + saActName(v.act) : "", (v.photos || []).map((_, j) => saPhotoRef(a, x.ref, j)).join(", "), v.rem || ""]; });
+        const ws = X.utils.aoa_to_sheet(head.concat([cols], rows));
+        ws["!cols"] = [{ wch: 9 }, { wch: 14 }, { wch: 52 }, { wch: 26 }, { wch: 12 }, { wch: 8 }, { wch: 11 }, { wch: 16 }, { wch: 28 }, { wch: 40 }];
+        X.utils.book_append_sheet(wb, ws, sheetName(c.name)); });
+      const sum = [["Summary"], [], ["Scope", "Items checked", "Avg % done"], ...S.secs.map((x) => [x.sec, x.filled + " / " + x.n, x.pct == null ? "" : x.pct]), ["Overall", S.filled + " / " + S.all.length, S.pct == null ? "" : S.pct], [],
+        ["Floor", "Avg % done"], ...S.locs.map((x) => [x.loc, x.pct == null ? "" : x.pct]), [], ["Joint survey sign-off"], ...SA_SO.map(([k, l]) => [l, so[k] || ""]), [],
+        ["For GID", so.gid_name || "", so.gid_pos || "", so.gid_date ? fmtDate(so.gid_date) : "", so.gid_sig ? "(signed in the GID app)" : ""], ["For the client", so.cl_name || "", so.cl_pos || "", so.cl_date ? fmtDate(so.cl_date) : "", so.cl_sig ? "(signed in the GID app)" : ""]];
+      const ws = X.utils.aoa_to_sheet(head.concat(sum)); ws["!cols"] = [{ wch: 44 }, { wch: 40 }, { wch: 16 }, { wch: 14 }, { wch: 22 }];
+      X.utils.book_append_sheet(wb, ws, sheetName("Sign-off"));
+      const out = X.write(wb, { bookType: "xlsx", type: "array" });
+      deliverFile(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + ".xlsx");
     } catch (err) { toast("Could not make the Excel file: " + ((err && err.message) || err), true); }
   }
 

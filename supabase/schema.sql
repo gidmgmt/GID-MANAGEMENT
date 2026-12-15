@@ -666,6 +666,7 @@ create table public.site_assessments (
   sa_no text,
   status text,
   project_name text,
+  project_type text,
   house_no text,
   house_type text,
   survey_date date,
@@ -677,6 +678,8 @@ create table public.site_assessments (
   items jsonb,
   extra jsonb,
   signoff jsonb,
+  levels jsonb,
+  scopes jsonb,
   author_id text,
   checked_by text,
   checked_at timestamptz,
@@ -3061,3 +3064,8 @@ create policy "signed-in staff" on public.site_assessments for all to anon, auth
   using ((select public.gid_req_staff()) is not null) with check ((select public.gid_req_staff()) is not null);
 grant select, insert, update on public.site_assessments to anon, authenticated;
 revoke delete on public.site_assessments from anon, authenticated;
+
+-- v83 (asked by Jack): site assessments can have their own floors and scopes ("Preset + custom").
+alter table public.site_assessments add column if not exists levels jsonb;
+alter table public.site_assessments add column if not exists scopes jsonb;
+alter table public.site_assessments add column if not exists project_type text;  -- House / Commercial / Residential

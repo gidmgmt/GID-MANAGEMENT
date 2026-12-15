@@ -87,8 +87,8 @@
     // v58 weekly progress report for the client (one per project and week, Monday to Saturday)
     // v62 designers say what they do when they have no open task ("I'm available" / "Helping on ..."), one row per person and day (id ws-<staff>-<date>)
     work_status: { staff_id: "text", date: "date", status: "text", note: "text", updated_at: "timestamptz" },
-    site_assessments: { sa_no: "text", status: "text", project_name: "text", house_no: "text", house_type: "text", survey_date: "date", weather: "text", surveyed_by: "text",
-      lat: "numeric", lng: "numeric", site_visit_id: "text", items: "jsonb", extra: "jsonb", signoff: "jsonb", author_id: "text", checked_by: "text", checked_at: "timestamptz",
+    site_assessments: { sa_no: "text", status: "text", project_name: "text", project_type: "text", house_no: "text", house_type: "text", survey_date: "date", weather: "text", surveyed_by: "text",
+      lat: "numeric", lng: "numeric", site_visit_id: "text", items: "jsonb", extra: "jsonb", signoff: "jsonb", levels: "jsonb", scopes: "jsonb", author_id: "text", checked_by: "text", checked_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",

@@ -1398,3 +1398,51 @@ Object.assign(window.GID_KM, {
   "Kept as a draft. Open Site visits → Site assessments to continue.": "បានរក្សាទុកជាព្រាង។ បើក ការចុះពិនិត្យទីតាំង → ការវាយតម្លៃទីតាំង ដើម្បីបន្ត។", "Progress": "វឌ្ឍនភាព", "Site": "ទីតាំង", "Site visit": "ការចុះពិនិត្យទីតាំង"
 });
 window.GID_KM_PATTERNS.push([/^(\d+) \/ (\d+) items checked$/, (m) => "បានពិនិត្យ " + m[1] + " / " + m[2] + " ចំណុច"]);
+// v83: floors & scopes
+Object.assign(window.GID_KM, { "Floors:": "ជាន់៖", "Scopes:": "ផ្នែកការងារ៖", "Change floors & scopes": "ប្តូរជាន់ និងផ្នែកការងារ", "Done": "រួចរាល់", "Preset": "លំនាំដើម", "Preset + custom": "លំនាំដើម + កែតាមចិត្ត",
+  "Ground, First, Second floor, Roof, Landscape · Structure, Architecture, MEP, ELV, Landscape": "ជាន់ផ្ទាល់ដី ជាន់ទី១ ជាន់ទី២ ដំបូល ទេសភាព · រចនាសម្ព័ន្ធ ស្ថាបត្យកម្ម MEP ELV ទេសភាព",
+  "add, rename, remove or move floors and scopes for this house": "បន្ថែម ប្តូរឈ្មោះ លុប ឬរៀបជាន់ និងផ្នែកការងារសម្រាប់ផ្ទះនេះ", "Floors": "ជាន់", "(top = lowest)": "(ខាងលើ = ទាបបំផុត)", "Scopes": "ផ្នែកការងារ",
+  "+ Upper floor": "+ ជាន់ខាងលើ", "+ Basement": "+ ជាន់ក្រោមដី", "+ Mezzanine": "+ ជាន់ពាក់កណ្តាល", "+ Empty floor": "+ ជាន់ទទេ", "+ Add scope": "+ បន្ថែមផ្នែកការងារ",
+  "A new upper floor or mezzanine gets the First floor checks, a basement the Ground floor checks. Refs follow the floor (3F-01, B1-01…).": "ជាន់ខាងលើ ឬជាន់ពាក់កណ្តាលថ្មី ប្រើចំណុចពិនិត្យដូចជាន់ទី១ ជាន់ក្រោមដីប្រើដូចជាន់ផ្ទាល់ដី។ លេខតាមជាន់ (3F-01, B1-01…)។",
+  "A new scope starts empty: add its items under its tab (choose the floor for each item).": "ផ្នែកការងារថ្មីចាប់ផ្តើមទទេ៖ បន្ថែមចំណុចនៅក្នុងផ្ទាំងរបស់វា (ជ្រើសជាន់សម្រាប់ចំណុចនីមួយៗ)។",
+  "No floor": "គ្មានជាន់", "Keep at least one.": "ត្រូវទុកយ៉ាងហោចណាស់មួយ។", "Type the scope name first.": "សូមវាយឈ្មោះផ្នែកការងារជាមុនសិន។", "That scope is already there.": "ផ្នែកការងារនេះមានរួចហើយ។", "Remove?": "លុប?" });
+window.GID_KM_PATTERNS.push([/^(\d+) items$/, (m) => m[1] + " ចំណុច"]);
+Object.assign(window.GID_KM, { "Custom (start blank)": "កែតាមចិត្ត (ចាប់ផ្តើមទទេ)", "no items to start: type your own items, or search and pick them from the preset checklist": "គ្មានចំណុចពីដំបូង៖ វាយចំណុចផ្ទាល់ខ្លួន ឬស្វែងរក ហើយជ្រើសពីបញ្ជីលំនាំដើម",
+  "Type a new item, or search the preset list": "វាយចំណុចថ្មី ឬស្វែងរកក្នុងបញ្ជីលំនាំដើម", "Floors start empty: add items under each scope tab.": "ជាន់ចាប់ផ្តើមទទេ៖ បន្ថែមចំណុចក្នុងផ្ទាំងផ្នែកការងារនីមួយៗ។" });
+// v83: site assessment step by step
+Object.assign(window.GID_KM, {
+  "Information": "ព័ត៌មាន", "Scopes": "ផ្នែកការងារ", "Floors": "ជាន់", "Items": "ចំណុច", "Sign-off": "ចុះហត្ថលេខា",
+  "Next ›": "បន្ទាប់ ›", "‹ Back": "‹ ត្រឡប់", "Finish ✓": "បញ្ចប់ ✓", "Which checklist?": "បញ្ជីត្រួតពិនិត្យមួយណា?",
+  "the GID checklist as it is: 131 items": "បញ្ជីត្រួតពិនិត្យ GID ដដែល៖ ១៣១ ចំណុច",
+  "the GID checklist, then add, rename, remove or move scopes and floors": "បញ្ជីត្រួតពិនិត្យ GID រួចបន្ថែម ប្តូរឈ្មោះ លុប ឬរំកិលផ្នែកការងារ និងជាន់",
+  "A new scope starts empty: add its items in step 4 (choose the floor for each item).": "ផ្នែកការងារថ្មីចាប់ផ្តើមទទេ៖ បន្ថែមចំណុចនៅជំហានទី ៤ (ជ្រើសជាន់សម្រាប់ចំណុចនីមួយៗ)។",
+  "To add, rename or remove scopes, choose Preset + custom.": "ដើម្បីបន្ថែម ប្តូរឈ្មោះ ឬលុបផ្នែកការងារ សូមជ្រើស លំនាំដើម + កែតាមចិត្ត។",
+  "To add, rename or remove floors, go back to step 2 and choose Preset + custom.": "ដើម្បីបន្ថែម ប្តូរឈ្មោះ ឬលុបជាន់ សូមត្រឡប់ទៅជំហានទី ២ ហើយជ្រើស លំនាំដើម + កែតាមចិត្ត។",
+  "Floors start empty: add items under each scope tab in step 4.": "ជាន់ចាប់ផ្តើមទទេ៖ បន្ថែមចំណុចក្រោមផ្ទាំងផ្នែកការងារនីមួយៗនៅជំហានទី ៤។",
+  "+ Empty floor": "+ ជាន់ទទេ", "Saving…": "កំពុងរក្សាទុក…",
+  "No signal: kept on this phone, will send when back online": "គ្មានសេវា៖ រក្សាទុកក្នុងទូរស័ព្ទ នឹងផ្ញើពេលមានអ៊ីនធឺណិតវិញ",
+  "Fill in project name, house no. and date to keep saving": "សូមបំពេញឈ្មោះគម្រោង លេខផ្ទះ និងកាលបរិច្ឆេទ ដើម្បីបន្តរក្សាទុក",
+  "Saved as a draft. Open Site visits → Site assessments to continue.": "បានរក្សាទុកជាសេចក្តីព្រាង។ បើក ការចុះទីតាំង → ការវាយតម្លៃទីតាំង ដើម្បីបន្ត។",
+  "Kept as a draft on this phone.": "បានរក្សាទុកជាសេចក្តីព្រាងក្នុងទូរស័ព្ទនេះ។",
+  "No signal: your work is kept on this phone and will be sent when you are back online.": "គ្មានសេវា៖ ការងាររបស់អ្នករក្សាទុកក្នុងទូរស័ព្ទ ហើយនឹងផ្ញើពេលមានអ៊ីនធឺណិតវិញ។",
+  "Completed": "បានបញ្ចប់", "Why remove it?": "ហេតុអ្វីលុប?",
+  "The number does not match. Nothing was removed.": "លេខមិនត្រូវគ្នា។ មិនបានលុបអ្វីទេ។",
+  "It disappears from the list for everyone, but it is kept: the MD, the System Admin or its author can restore it.": "វានឹងបាត់ពីបញ្ជីសម្រាប់គ្រប់គ្នា ប៉ុន្តែនៅរក្សាទុក៖ MD អ្នកគ្រប់គ្រងប្រព័ន្ធ ឬអ្នកបង្កើតអាចយកមកវិញបាន។",
+  "Removed. You can restore it from Removed assessments.": "បានលុប។ អ្នកអាចយកមកវិញពី ការវាយតម្លៃដែលបានលុប។"
+});
+window.GID_KM_PATTERNS.push([/^Saved ✓ (.+)$/, (m) => "បានរក្សាទុក ✓ " + m[1]], [/^Number given when you tap Next: (.+)$/, (m) => "លេខនឹងផ្តល់ពេលចុច បន្ទាប់៖ " + m[1]],
+  [/^Removed assessments \((\d+)\)$/, (m) => "ការវាយតម្លៃដែលបានលុប (" + m[1] + ")"], [/^To remove it, type its number: (.+)$/, (m) => "ដើម្បីលុប សូមវាយលេខរបស់វា៖ " + m[1]],
+  [/^(.+) saved as a draft$/, (m) => m[1] + " បានរក្សាទុកជាសេចក្តីព្រាង"], [/^(.+) completed$/, (m) => m[1] + " បានបញ្ចប់"], [/^(.+) restored$/, (m) => m[1] + " បានយកមកវិញ"]);
+Object.assign(window.GID_KM, {
+  "Type of project": "ប្រភេទគម្រោង", "Type of project *": "ប្រភេទគម្រោង *", "House": "ផ្ទះ", "Commercial": "ពាណិជ្ជកម្ម", "Residential": "លំនៅដ្ឋាន",
+  "✎ Continue filling in": "✎ បន្តបំពេញ", "Fill in project name, type of project and date to keep saving": "សូមបំពេញឈ្មោះគម្រោង ប្រភេទគម្រោង និងកាលបរិច្ឆេទ ដើម្បីបន្តរក្សាទុក",
+  "📊 Excel": "📊 Excel", "🖥 PowerPoint": "🖥 PowerPoint"
+});
+window.GID_KM_PATTERNS.push([/^\+ Add an item to (.*)$/, (m, tr) => "+ បន្ថែមចំណុចទៅ " + (tr(m[1]) || m[1])],
+  [/^📄 PDF English$/, () => "📄 PDF អង់គ្លេស"], [/^✓ Mark checked$/, (m, tr) => "✓ " + tr("Mark checked")], [/^✎ Edit \/ fill in$/, (m, tr) => "✎ " + tr("Edit / fill in")]);
+Object.assign(window.GID_KM, { "⬇ Download": "⬇ ទាញយក", "⋯ More": "⋯ ផ្សេងទៀត", "‹ All choices": "‹ ជម្រើសទាំងអស់", "PDF report": "របាយការណ៍ PDF", "Excel sheet": "តារាង Excel", "Slides": "ស្លាយ",
+  "The filled checklist with photos and sign-off": "បញ្ជីដែលបានបំពេញ ជាមួយរូបថត និងហត្ថលេខា", "The GID checklist file, filled in": "ឯកសារបញ្ជី GID ដែលបានបំពេញ",
+  "For a meeting with the team or the client": "សម្រាប់ប្រជុំជាមួយក្រុម ឬអតិថិជន", "English": "អង់គ្លេស", "Khmer": "ខ្មែរ", "Opens on any phone": "បើកបានលើទូរស័ព្ទណាក៏បាន", "Can be edited": "អាចកែបាន",
+  "QS check done: the record is locked": "QS ពិនិត្យរួច៖ កំណត់ត្រាត្រូវបានចាក់សោ", "Open it again for changes": "បើកម្តងទៀតដើម្បីកែ", "Hide it from the list (can be restored)": "លាក់ពីបញ្ជី (អាចយកមកវិញបាន)" });
+window.GID_KM_PATTERNS.push([/^Download · (.+)$/, (m) => "ទាញយក · " + m[1]], [/^More · (.+)$/, (m) => "ផ្សេងទៀត · " + m[1]]);
+Object.assign(window.GID_KM, { "Please fill in project name, type of project and date first.": "សូមបំពេញឈ្មោះគម្រោង ប្រភេទគម្រោង និងកាលបរិច្ឆេទជាមុនសិន។" });

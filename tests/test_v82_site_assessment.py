@@ -16,6 +16,12 @@ def check(ok, name):
     global passes
     if ok: passes += 1; print("PASS", name)
     else: fails.append(name); print("FAIL", name)
+PATHS = {"Excel": ["Excel sheet"], "PDF English": ["PDF report", "English"], "PDF ខ្មែរ": ["PDF report", "ខ្មែរ"], "Presentation (PDF)": ["Slides", "Presentation (PDF)"], "PowerPoint": ["Slides", "PowerPoint"]}
+async def sa_dl(pg, label):
+    await pg.locator("#sa-dl").click(); await pg.wait_for_timeout(250)
+    for t in PATHS[label]:
+        await pg.locator(".sa-tile", has_text=t).first.click(); await pg.wait_for_timeout(250)
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(); errs = []
@@ -24,7 +30,12 @@ async def main():
         await login(pg, "s03", "svr"); await pg.wait_for_timeout(400)
         await pg.locator(".main .tabs .tab", has_text="Site assessments").click(); await pg.wait_for_timeout(300)
         await pg.locator(".main .btn", has_text="New assessment").click(); await pg.wait_for_timeout(400)
-        await pg.fill('#saform input[data-k="project_name"]', "Borey Villas – Chbar Ampov"); await pg.fill('#saform input[data-k="house_no"]', "H01"); await pg.fill('#saform input[data-k="house_type"]', "Type A"); await pg.fill('#saform input[data-k="weather"]', "Sunny")
+        await pg.fill('#saform input[data-k="project_name"]', "Borey Villas – Chbar Ampov"); await pg.select_option('#saform select[data-k="project_type"]', "House"); await pg.fill('#saform input[data-k="house_no"]', "H01"); await pg.fill('#saform input[data-k="house_type"]', "Type A"); await pg.fill('#saform input[data-k="weather"]', "Sunny")
+        await pg.locator("#sa-next").click(); await pg.wait_for_timeout(700)
+        rows0 = await pg.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
+        check(len(rows0) == 1 and rows0[0].get("status") == "Draft", "Next on step 1 saves the assessment silently as a draft")
+        check(await pg.locator('.sa-step[data-step="2"]').is_visible(), "Next goes to step 2 (Scopes)")
+        await pg.locator("#sa-next").click(); await pg.wait_for_timeout(200); await pg.locator("#sa-next").click(); await pg.wait_for_timeout(300)
         async def fill(sec, ref, st, pct, cond, actv, rem, photos):
             await pg.locator(".sa-tab", has_text=sec).click(); await pg.wait_for_timeout(150)
             await pg.locator(".sa-ih", has_text=ref).first.click(); await pg.wait_for_timeout(150)
@@ -40,13 +51,16 @@ async def main():
         await fill("Architecture", "GF-10", "Partial", "70", "F", "R", "Rear wall missing 12 m²", [])
         await fill("MEP", "GF-31", "Not started", "", "", "N", "Wiring stolen", [P[2]])
         await fill("MEP", "GF-32", "Partial", "50", "", "T", "Pressure test needed", [])
-        await pg.locator(".sa-tab", has_text="Joint survey").click(); await pg.wait_for_timeout(200)
+        await pg.wait_for_timeout(900)
+        rows1 = await pg.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
+        check(len(rows1) == 1 and "GF-32" in rows1[0].get("items", {}), "items saved automatically while filling (no Save tap)")
+        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(200)
         await pg.locator("#sa-auto").click(); await pg.wait_for_timeout(150)
         await pg.fill('input[data-so="gid_name"]', "Kum Sophea"); await pg.fill('input[data-so="gid_pos"]', "Project Manager"); await pg.fill('input[data-so="cl_name"]', "Mr. Sok"); await pg.fill('input[data-so="cl_pos"]', "Owner")
         for k in ["gid_sig", "cl_sig"]:
             cv = pg.locator(f'canvas[data-sig="{k}"]'); await cv.scroll_into_view_if_needed(); bb = await cv.bounding_box()
             await pg.mouse.move(bb["x"]+20, bb["y"]+60); await pg.mouse.down(); await pg.mouse.move(bb["x"]+120, bb["y"]+25, steps=8); await pg.mouse.move(bb["x"]+230, bb["y"]+80, steps=8); await pg.mouse.up()
-        await pg.locator('#saform button[type=submit]').click(); await pg.wait_for_timeout(1200)
+        await pg.locator("#sa-next").click(); await pg.wait_for_timeout(1500)
         rows = await pg.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
         r = rows[-1] if rows else {}
         check(len(rows) == 1 and r.get("sa_no", "").startswith("SA-") and r.get("house_no") == "H01", "assessment saved with number and house")
@@ -57,20 +71,20 @@ async def main():
         pg.on("download", lambda d: downs.append(d))
         async def dl(label, name, wait=120):
             n0 = len(downs)
-            await pg.locator("#modal .btn", has_text=label).first.click()
+            await sa_dl(pg, label)
             for _ in range(wait * 2):
                 await pg.wait_for_timeout(500)
                 if len(downs) > n0: break
                 bt = pg.locator("#modal .btn", has_text="Download PDF")
                 if await bt.count(): await bt.first.click(); await pg.wait_for_timeout(800); break
                 bt = pg.locator("#modal .btn", has_text="Download")
-                if await bt.count() and not await pg.locator("#modal .btn", has_text="PDF English").count(): await bt.first.click(); await pg.wait_for_timeout(800); break
+                if await bt.count() and not await pg.locator("#modal .btn", has_text="⬇ Download").count(): await bt.first.click(); await pg.wait_for_timeout(800); break
             for _ in range(20):
                 if len(downs) > n0: break
                 await pg.wait_for_timeout(300)
             d = downs[-1]; await d.save_as(os.path.join(OUT, name)); print("got", name, d.suggested_filename)
             for _ in range(3):
-                if await pg.locator("#modal .btn", has_text="PDF English").count(): break
+                if await pg.locator("#modal .btn", has_text="⬇ Download").count(): break
                 if await pg.locator("#modal .mback").count(): await pg.locator("#modal .mback").click()
                 elif await pg.locator("#modal .btn", has_text="Close").count(): await pg.locator("#modal .btn", has_text="Close").click()
                 await pg.wait_for_timeout(400)
@@ -97,11 +111,25 @@ async def main():
         c3 = await new_context(b, viewport={"width": 390, "height": 860}); p3 = await c3.new_page(); await login(p3, "s10", "svr"); await p3.wait_for_timeout(300)
         await p3.locator(".main .tabs .tab", has_text="Site assessments").click(); await p3.wait_for_timeout(300)
         await p3.locator(".main .btn", has_text="New assessment").click(); await p3.wait_for_timeout(300)
-        await p3.fill('#saform input[data-k="project_name"]', "Draft test"); await p3.locator(".sa-ih", has_text="GF-02").click(); await p3.locator('.sa-seg button[data-f="st"][data-v="Done"]').click(); await p3.wait_for_timeout(900)
-        await p3.locator("#modal .btn", has_text="Cancel").click(); await p3.wait_for_timeout(500)
+        await p3.fill('#saform input[data-k="project_name"]', "Draft test"); await p3.wait_for_timeout(900)
+        await p3.locator("#modal .x").click(); await p3.wait_for_timeout(500)
         check(await p3.locator(".svr-draft", has_text="New site assessment").count() == 1, "draft card shown after closing")
         await p3.locator(".svr-draft .btn", has_text="Continue").click(); await p3.wait_for_timeout(400)
-        check(await p3.input_value('#saform input[data-k="project_name"]') == "Draft test" and "Done" in await p3.locator(".sa-ih", has_text="GF-02").inner_text(), "draft comes back")
+        check(await p3.input_value('#saform input[data-k="project_name"]') == "Draft test", "draft comes back")
+        check(not await p3.locator("#sa-housef").is_visible(), "house fields hidden until a type is chosen")
+        await p3.select_option('#saform select[data-k="project_type"]', "Commercial"); await p3.wait_for_timeout(100)
+        check(not await p3.locator("#sa-housef").is_visible(), "Commercial: no house type / plot no.")
+        await p3.select_option('#saform select[data-k="project_type"]', "House"); await p3.wait_for_timeout(100)
+        check(await p3.locator('#saform input[data-k="house_type"]').is_visible(), "House: house type appears")
+        await p3.fill('#saform input[data-k="house_no"]', "D-9"); await p3.locator("#sa-next").click(); await p3.wait_for_timeout(600)
+        await p3.locator('.sa-stp[data-go="4"]').click(); await p3.wait_for_timeout(200)
+        await p3.locator(".sa-ih", has_text="GF-02").click(); await p3.locator('.sa-seg button[data-f="st"][data-v="Done"]').click(); await p3.wait_for_timeout(1000)
+        st = (await p3.locator("#sa-state").inner_text()).strip()
+        check(st.startswith("Saved"), f"the Saved sign shows ({st})")
+        await p3.reload(); await p3.wait_for_timeout(1200)
+        rows = await p3.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
+        d9 = [r for r in rows if r.get("house_no") == "D-9"]
+        check(len(d9) == 1 and d9[0]["items"].get("GF-02", {}).get("st") == "Done", "after a reload the work is already saved")
         await c3.close()
         bad = [e for e in errs if "OTS" not in e and "decode" not in e and "font" not in e.lower()]
         check(not bad, "no page errors " + str(bad[:2]))

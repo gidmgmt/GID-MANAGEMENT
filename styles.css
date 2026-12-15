@@ -2387,3 +2387,108 @@ html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
   .sa-tab b { font-size: 12.5px; white-space: nowrap; }
   .sa-so .grid2f { grid-template-columns: 1fr; }
 }
+/* v83: floors & scopes of a site assessment */
+.sa-setup { margin-top: 12px; }
+.sa-sum { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 14px; padding: 9px 12px; font-size: 13px; background: var(--card-solid, #fff); }
+.sa-su { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; padding: 10px 12px; margin-top: -8px; padding-top: 16px; }
+.sa-su h4 { margin: 12px 0 6px; }
+.sa-mode label { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+.sa-mode label small { display: block; color: var(--muted); margin-left: 22px; }
+.sa-lv { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 5px 8px; margin-bottom: 5px; background: var(--card-solid, #fff); }
+.sa-lv input { flex: 1; min-width: 80px; border: 0; background: transparent; font: inherit; font-weight: 600; padding: 4px 2px; }
+.sa-lv small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.sa-code { min-width: 30px; text-align: center; background: #e9f3e7; color: #1f6b3a; border-radius: 8px; font-weight: 700; font-size: 12px; padding: 2px 6px; }
+.sa-mini { border: 1px solid var(--line); background: var(--card-solid, #fff); color: inherit; border-radius: 8px; min-width: 30px; height: 30px; cursor: pointer; font: inherit; }
+.sa-mini:disabled { opacity: .35; } .sa-mini.x { color: #a8291c; } .sa-mini.arm { background: #a8291c; color: #fff; padding: 0 8px; }
+.sa-adds { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; } .sa-adds input { flex: 1; min-width: 160px; }
+.sa-addit select { max-width: 130px; }
+@media (max-width: 640px) { .sa-lv small { display: none; } .sa-sum { flex-direction: column; align-items: stretch; } }
+.sa-lv input.bad { color: #a8291c; text-decoration: underline wavy #a8291c; }
+/* v83: the site assessment window uses the whole screen */
+.modal.sa-full { max-width: 980px; height: calc(100vh - 64px); height: calc(100dvh - 64px); }
+@media (max-width: 640px) { .modal.sa-full { height: 100vh; height: 100dvh; max-height: 100vh !important; max-height: 100dvh !important; border-radius: 0 !important; } }
+.sa-sugg { display: flex; flex-direction: column; gap: 4px; margin: -4px 0 10px; }
+.sa-sugg button { text-align: left; border: 1px solid var(--line); background: var(--card-solid, #fff); color: inherit; border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.sa-sugg button small { display: block; color: var(--muted); font-size: 11px; }
+.sa-sugg button:hover { border-color: var(--accent, #2e8540); }
+
+/* v83: site assessment step by step: step bar, big friendly boxes, Back / Save draft / Next */
+.sa-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 6px; position: sticky; top: -1px; z-index: 3; background: var(--card-solid, #fff); padding: 6px 0; }
+.sa-stp { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: transparent; padding: 6px 2px; cursor: pointer; font: inherit; color: var(--muted); min-height: 56px; border-radius: 12px; }
+.sa-stp i { font-style: normal; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; border: 2px solid var(--line); background: var(--card-solid, #fff); }
+.sa-stp span { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.15; }
+.sa-stp.on { color: var(--text, #1b2a1f); background: rgba(46, 125, 50, .08); }
+.sa-stp.on i { background: var(--brand, #2e7d32); border-color: var(--brand, #2e7d32); color: #fff; }
+.sa-stp.done i { background: rgba(46, 125, 50, .14); border-color: var(--brand, #2e7d32); color: var(--brand, #2e7d32); }
+.sa-stp:disabled { opacity: .45; cursor: default; }
+.sa-state { font-size: 12.5px; color: var(--brand, #2e7d32); min-height: 18px; text-align: right; margin-bottom: 4px; }
+.sa-state.bad { color: #a8291c; }
+.sa-step[hidden] { display: none !important; }
+.sa-h { font-size: 16px; margin: 14px 0 8px; }
+.sa-lvn { flex: 1; padding: 6px 2px; }
+#saform .field input, #saform .field select, #saform textarea, #saform .sa-addit input, #saform .sa-addit select, #saform .sa-adds input, #saform .sa-so input { font-size: 17px; padding: 13px 14px; min-height: 52px; border-radius: 12px; }
+#saform textarea { min-height: 96px; line-height: 1.4; }
+#saform .field span { font-size: 14px; font-weight: 600; }
+#saform .sa-lv { padding: 8px 10px; min-height: 56px; }
+#saform .sa-lv input { font-size: 17px; padding: 8px 4px; }
+#saform .sa-mini { min-width: 40px; min-height: 40px; font-size: 16px; }
+#saform .sa-mode label { padding: 14px; font-size: 15.5px; }
+#saform .sa-adds .btn, #saform .sa-addit .btn { min-height: 48px; font-size: 15px; }
+.sa-actions { display: grid !important; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; }
+.sa-actions .btn { min-height: 54px; font-size: 16.5px; font-weight: 700; border-radius: 14px; justify-content: center; }
+.sa-actions .btn[hidden] { display: block !important; visibility: hidden; }
+.sa-removed { margin-top: 18px; }
+.sa-removed summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 8px 0; }
+@media (max-width: 640px) { .sa-stp span { font-size: 11px; } .sa-stp i { width: 28px; height: 28px; } .sa-actions .btn { font-size: 15px; padding-left: 6px; padding-right: 6px; } }
+.sa-step .sa-tabs { position: static; }
+#saform .sa-seg button { min-height: 46px; padding: 10px 14px; font-size: 15px; border-radius: 12px; }
+#saform .sa-ih { min-height: 56px; font-size: 15.5px; }
+#saform .sa-pct { font-size: 17px; min-height: 48px; }
+/* v83: site assessment view buttons in groups; add-item box stacked and wide; step labels readable in dark mode */
+.form-actions:has(> .sa-acts) { display: block; }
+.sa-acts { display: grid; gap: 10px; width: 100%; }
+.sa-acts .btn { width: 100%; justify-content: center; min-height: 52px; font-size: 15.5px; border-radius: 14px; margin: 0; }
+.sa-a1 .btn { min-height: 58px; font-size: 17px; font-weight: 700; }
+.sa-a2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sa-a2.one { grid-template-columns: 1fr; }
+.sa-pick { display: grid; gap: 10px; }
+.sa-tile { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 14px 16px; min-height: 68px; border: 1px solid var(--line); border-radius: 16px; background: var(--card-solid, #fff); color: var(--ink); font: inherit; cursor: pointer; }
+.sa-tile:active { transform: scale(.99); }
+.sa-tile i { font-style: normal; flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-l); color: var(--accent-ink); font-weight: 800; font-size: 18px; }
+.sa-tile span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sa-tile b { font-size: 16.5px; } .sa-tile small { color: var(--muted); font-size: 13px; }
+.sa-tile em { font-style: normal; color: var(--muted); font-size: 22px; }
+.sa-tile.danger b { color: var(--bad); } .sa-tile.danger i { background: var(--bad-l); color: var(--bad); }
+.sa-pback { justify-self: start; border: 0; background: transparent; color: var(--accent-ink); font: inherit; font-weight: 700; padding: 6px 2px; cursor: pointer; }
+.modal.sa-pickm { max-width: 460px; }
+.sa-addit { display: grid !important; grid-template-columns: 1fr; gap: 6px; margin: 14px 0; padding: 14px; border: 1.5px dashed var(--line); border-radius: 16px; }
+.sa-addit select, .sa-addit input { max-width: none !important; width: 100%; box-sizing: border-box; }
+.sa-addh { font-size: 15px; }
+.sa-addit .sa-l { margin: 4px 0 0; }
+.sa-addit .sa-sugg:empty { display: none; }
+.sa-addit #sa-addx { min-height: 52px; font-size: 16px; margin-top: 4px; }
+.sa-stp.on { color: var(--ink); }
+#saform select[data-k="project_type"] { font-size: 17px; padding: 13px 14px; min-height: 52px; border-radius: 12px; }
+#sa-housef[hidden] { display: none !important; }
+.sa-pcrumb { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sa-pcrumb b { font-size: 15px; color: var(--muted); }
+/* v83: motion for the site assessment steps and choosers */
+@keyframes saInR { from { opacity: 0; transform: translateX(42px); } to { opacity: 1; transform: none; } }
+@keyframes saInL { from { opacity: 0; transform: translateX(-42px); } to { opacity: 1; transform: none; } }
+@keyframes saInUp { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes saPop { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes saRip { from { transform: scale(0); opacity: .35; } to { transform: scale(1); opacity: 0; } }
+@keyframes saTick { 0% { transform: scale(.4); } 70% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.sa-in-r > * { animation: saInR .34s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.sa-in-l > * { animation: saInL .34s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.sa-in-up > * { animation: saInUp .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0ms); }
+.sa-stp.sa-pop i { animation: saPop .38s ease-out; }
+.sa-stp i { transition: background .25s, border-color .25s, color .25s; }
+.sa-tile, .sa-actions .btn, .sa-acts .btn, .sa-seg button, #sa-addx { position: relative; overflow: hidden; transition: transform .12s ease, background .2s, border-color .2s; }
+.sa-tile:active, .sa-actions .btn:active, .sa-acts .btn:active, .sa-seg button:active { transform: scale(.97); }
+.sa-rip { position: absolute; border-radius: 50%; background: currentColor; pointer-events: none; animation: saRip .55s ease-out forwards; }
+.sa-tile.picked { border-color: var(--accent); background: var(--accent-l); }
+.sa-tile.picked em { color: var(--accent); font-weight: 800; animation: saTick .3s ease-out; }
+.sa-state { transition: color .3s; }
+@media (prefers-reduced-motion: reduce) { .sa-in-r > *, .sa-in-l > *, .sa-in-up > *, .sa-stp.sa-pop i, .sa-rip, .sa-tile.picked em { animation: none !important; } }
+.sa-steps { grid-template-columns: repeat(5, minmax(0, 1fr)); } .sa-stp { min-width: 0; }

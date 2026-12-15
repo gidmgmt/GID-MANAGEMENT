@@ -185,6 +185,16 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 83
+- Site assessments, step by step: ① Information › ② Scopes › ③ Floors › ④ Items › ⑤ Sign-off, with big Back / Save draft / Next buttons; tap a step number to jump.
+  - Information: Type of project (House / Commercial / Residential); House type and House / plot no. show only for House.
+  - Scopes and floors: Preset (the GID checklist), Preset + custom (add, rename, remove, move scopes and floors), or Custom (start blank, type items or search the preset list).
+  - Saved by itself: after step 1 the assessment is saved as a Draft (everyone sees it); every change is saved half a second later, photos uploaded at once, "Saved ✓ time" at the top. No signal: kept on the phone and sent later. Finish marks it Completed.
+  - Bigger text boxes, a wider "Add an item" box, small animations (slide between steps, ripple on tap).
+- Assessment page: 3 buttons only: Continue filling in, Download (PDF report → English / Khmer, Excel, Slides → Presentation / PowerPoint), More (Mark checked, Remove).
+- Remove needs a reason and the assessment number typed. Removed assessments stay in "Removed assessments" at the bottom; the MD, System Admin or the author can Restore.
+- Database: supabase/update-v83.sql (already run). No need to press Reset demo.
+
 ## Version 82
 - New: **Site visits → Site assessments** (the GID site assessment checklist, one house = one assessment).
   - Download the blank checklist (PDF / Excel) to print.
