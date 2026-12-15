@@ -1,0 +1,110 @@
+"""v82: site assessments in the Site visits module (fill in, photos, sign-off, PDF EN/KM, Excel, slides, PowerPoint)."""
+import asyncio, sys, os, tempfile, zipfile
+sys.path.insert(0, os.path.dirname(__file__))
+from harness import new_context, login
+from playwright.async_api import async_playwright
+OUT = tempfile.mkdtemp()
+def mkphotos():
+    from PIL import Image
+    out = []
+    for i, c in enumerate([(150, 120, 90), (90, 110, 130), (120, 140, 100)]):
+        f = os.path.join(OUT, "p%d.jpg" % i); Image.new("RGB", (900, 700), c).save(f, quality=80); out.append(f)
+    return out
+P = mkphotos()
+passes, fails = 0, []
+def check(ok, name):
+    global passes
+    if ok: passes += 1; print("PASS", name)
+    else: fails.append(name); print("FAIL", name)
+async def main():
+    async with async_playwright() as p:
+        b = await p.chromium.launch(); errs = []
+        ctx = await new_context(b, viewport={"width": 1280, "height": 900}, accept_downloads=True); pg = await ctx.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)[:300])); pg.on("console", lambda m: errs.append("C:" + m.text[:300]) if m.type in ("error", "warning", "log") and "ERR_" not in m.text else None)
+        await login(pg, "s03", "svr"); await pg.wait_for_timeout(400)
+        await pg.locator(".main .tabs .tab", has_text="Site assessments").click(); await pg.wait_for_timeout(300)
+        await pg.locator(".main .btn", has_text="New assessment").click(); await pg.wait_for_timeout(400)
+        await pg.fill('#saform input[data-k="project_name"]', "Borey Villas – Chbar Ampov"); await pg.fill('#saform input[data-k="house_no"]', "H01"); await pg.fill('#saform input[data-k="house_type"]', "Type A"); await pg.fill('#saform input[data-k="weather"]', "Sunny")
+        async def fill(sec, ref, st, pct, cond, actv, rem, photos):
+            await pg.locator(".sa-tab", has_text=sec).click(); await pg.wait_for_timeout(150)
+            await pg.locator(".sa-ih", has_text=ref).first.click(); await pg.wait_for_timeout(150)
+            await pg.locator(f'.sa-seg button[data-f="st"][data-v="{st}"]').click()
+            if pct: await pg.fill(".sa-pct", pct)
+            if cond: await pg.locator(f'.sa-seg button[data-f="cond"][data-v="{cond}"]').click()
+            if actv: await pg.locator(f'.sa-seg button[data-f="act"][data-v="{actv}"]').click()
+            if photos: await pg.set_input_files(f'input[data-cam="{ref}"][multiple]', photos); await pg.wait_for_timeout(600)
+            if rem: await pg.fill('textarea[data-fi="rem"]', rem)
+        await fill("Structure", "GF-01", "Done", "", "G", "A", "", [P[0]])
+        await fill("Structure", "GF-03", "Partial", "80", "U", "X", "C3, C5 spalling + rusty rebar, approx. 1.2 m² each", P)
+        await fill("Structure", "1F-04", "Rework", "40", "P", "R", "Balcony edge spalling", [P[1]])
+        await fill("Architecture", "GF-10", "Partial", "70", "F", "R", "Rear wall missing 12 m²", [])
+        await fill("MEP", "GF-31", "Not started", "", "", "N", "Wiring stolen", [P[2]])
+        await fill("MEP", "GF-32", "Partial", "50", "", "T", "Pressure test needed", [])
+        await pg.locator(".sa-tab", has_text="Joint survey").click(); await pg.wait_for_timeout(200)
+        await pg.locator("#sa-auto").click(); await pg.wait_for_timeout(150)
+        await pg.fill('input[data-so="gid_name"]', "Kum Sophea"); await pg.fill('input[data-so="gid_pos"]', "Project Manager"); await pg.fill('input[data-so="cl_name"]', "Mr. Sok"); await pg.fill('input[data-so="cl_pos"]', "Owner")
+        for k in ["gid_sig", "cl_sig"]:
+            cv = pg.locator(f'canvas[data-sig="{k}"]'); await cv.scroll_into_view_if_needed(); bb = await cv.bounding_box()
+            await pg.mouse.move(bb["x"]+20, bb["y"]+60); await pg.mouse.down(); await pg.mouse.move(bb["x"]+120, bb["y"]+25, steps=8); await pg.mouse.move(bb["x"]+230, bb["y"]+80, steps=8); await pg.mouse.up()
+        await pg.locator('#saform button[type=submit]').click(); await pg.wait_for_timeout(1200)
+        rows = await pg.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
+        r = rows[-1] if rows else {}
+        check(len(rows) == 1 and r.get("sa_no", "").startswith("SA-") and r.get("house_no") == "H01", "assessment saved with number and house")
+        check(len(r.get("items", {})) == 6 and len(r["items"]["GF-03"]["photos"]) == 3 and r["items"]["GF-03"]["cond"] == "U", "items with status, condition and 3 photos saved")
+        check(bool(r.get("signoff", {}).get("gid_sig")) and bool(r["signoff"].get("cl_sig")) and r["signoff"].get("gid_date"), "both signatures (and the date) saved")
+        check("GF-03" in r["signoff"].get("unsafe", ""), "summary filled from the checklist")
+        downs = []
+        pg.on("download", lambda d: downs.append(d))
+        async def dl(label, name, wait=120):
+            n0 = len(downs)
+            await pg.locator("#modal .btn", has_text=label).first.click()
+            for _ in range(wait * 2):
+                await pg.wait_for_timeout(500)
+                if len(downs) > n0: break
+                bt = pg.locator("#modal .btn", has_text="Download PDF")
+                if await bt.count(): await bt.first.click(); await pg.wait_for_timeout(800); break
+                bt = pg.locator("#modal .btn", has_text="Download")
+                if await bt.count() and not await pg.locator("#modal .btn", has_text="PDF English").count(): await bt.first.click(); await pg.wait_for_timeout(800); break
+            for _ in range(20):
+                if len(downs) > n0: break
+                await pg.wait_for_timeout(300)
+            d = downs[-1]; await d.save_as(os.path.join(OUT, name)); print("got", name, d.suggested_filename)
+            for _ in range(3):
+                if await pg.locator("#modal .btn", has_text="PDF English").count(): break
+                if await pg.locator("#modal .mback").count(): await pg.locator("#modal .mback").click()
+                elif await pg.locator("#modal .btn", has_text="Close").count(): await pg.locator("#modal .btn", has_text="Close").click()
+                await pg.wait_for_timeout(400)
+        await dl("Excel", "sa.xlsx")
+        await dl("PDF English", "sa-en.pdf")
+        await dl("PDF ខ្មែរ", "sa-km.pdf")
+        await dl("Presentation (PDF)", "sa-slides.pdf")
+        await dl("PowerPoint", "sa.pptx")
+        import openpyxl
+        wb = openpyxl.load_workbook(os.path.join(OUT, "sa.xlsx")); ws = wb["Structure"]
+        row = next(r for r in range(8, 40) if ws.cell(r, 1).value == "GF-03")
+        check(ws.cell(row, 6).value == "☑" and ws.cell(row, 10).value == "80%" and ws.cell(row, 11).value == "U Unsafe" and "H01-GF-03-03" in ws.cell(row, 13).value, "Excel: the checklist file filled in")
+        check(wb["Sign-off"]["B31"].value == "Kum Sophea" and wb["Sign-off"]["J31"].value == "Mr. Sok", "Excel: sign-off names")
+        for f in ["sa-en.pdf", "sa-km.pdf", "sa-slides.pdf"]:
+            b_ = open(os.path.join(OUT, f), "rb").read(); check(b_[:5] == b"%PDF-" and len(b_) > 20000, f + " made")
+        check(zipfile.is_zipfile(os.path.join(OUT, "sa.pptx")), "PowerPoint made")
+        # access: Procurement has no Site visits; a site engineer can start an assessment
+        for who, ok in [("s39", False), ("s10", True)]:
+            c2 = await new_context(b, viewport={"width": 390, "height": 860}); p2 = await c2.new_page(); await login(p2, who, "svr"); await p2.wait_for_timeout(300)
+            if await p2.locator(".main .tabs .tab", has_text="Site assessments").count(): await p2.locator(".main .tabs .tab", has_text="Site assessments").click(); await p2.wait_for_timeout(300)
+            can_new = await p2.locator(".main .btn", has_text="New assessment").count() > 0
+            check(can_new == ok, f"{who}: New assessment {'shown' if ok else 'hidden'}"); await c2.close()
+        # a half-filled form is kept as a draft when the window is closed by mistake
+        c3 = await new_context(b, viewport={"width": 390, "height": 860}); p3 = await c3.new_page(); await login(p3, "s10", "svr"); await p3.wait_for_timeout(300)
+        await p3.locator(".main .tabs .tab", has_text="Site assessments").click(); await p3.wait_for_timeout(300)
+        await p3.locator(".main .btn", has_text="New assessment").click(); await p3.wait_for_timeout(300)
+        await p3.fill('#saform input[data-k="project_name"]', "Draft test"); await p3.locator(".sa-ih", has_text="GF-02").click(); await p3.locator('.sa-seg button[data-f="st"][data-v="Done"]').click(); await p3.wait_for_timeout(900)
+        await p3.locator("#modal .btn", has_text="Cancel").click(); await p3.wait_for_timeout(500)
+        check(await p3.locator(".svr-draft", has_text="New site assessment").count() == 1, "draft card shown after closing")
+        await p3.locator(".svr-draft .btn", has_text="Continue").click(); await p3.wait_for_timeout(400)
+        check(await p3.input_value('#saform input[data-k="project_name"]') == "Draft test" and "Done" in await p3.locator(".sa-ih", has_text="GF-02").inner_text(), "draft comes back")
+        await c3.close()
+        bad = [e for e in errs if "OTS" not in e and "decode" not in e and "font" not in e.lower()]
+        check(not bad, "no page errors " + str(bad[:2]))
+        await b.close()
+    print(f"\n{passes} passed, {len(fails)} failed")
+asyncio.run(main())

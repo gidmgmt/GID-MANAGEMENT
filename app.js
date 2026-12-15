@@ -109,7 +109,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "work_status", "transmittals"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -859,7 +859,7 @@
 
   // ---- Page breaking: a block that does not fit is split (lists by item, tables by row with the header row repeated,
   // text by line); only blocks that must stay whole (sign-off, photos, key figures) move to the next page.
-  const PDF_WHOLE = ["rp-sign", "sf-sign", "rp-kpis", "rp-info", "sf-ba", "sf-mx", "svconv", "rp-fig", "rp-grid"];
+  const PDF_WHOLE = ["sa-sigs", "rp-sign", "sf-sign", "rp-kpis", "rp-info", "sf-ba", "sf-mx", "svconv", "rp-fig", "rp-grid"];
   const INLINE_TAGS = new Set(["B", "I", "EM", "SPAN", "BR", "SMALL", "A", "STRONG", "U", "S"]);
   const rectBottom = (n) => { if (n.nodeType === 3) { const r = document.createRange(); r.selectNodeContents(n); const rs = [...r.getClientRects()]; return rs.length ? Math.max(...rs.map((x) => x.bottom)) : -Infinity; } return n.getBoundingClientRect().bottom; };
   const pdfShell = (el, cont) => { const c = el.cloneNode(false); if (cont) c.classList.add("rp-contd"); return c; };
@@ -5609,6 +5609,7 @@
     if (hasTag(u, "MD") && !v.approved_by) acts.push(btn("Approve report", async () => { await patch("site_visits", v.id, { approved_by: u.id, approved_at: nowIso() }, v.svr_no + " approved by " + u.name); closeModal(); render(); }, "primary"));
     if (svpCan(u)) acts.push(btn("▶ Presentation (internal)", () => svpOpenInternal(v)) + btn("▶ Presentation for client", () => svpOpenClient(v), "primary"));
     acts.push(btn("PDF English", () => svrPdfAsk(v, "en")) + btn("PDF ខ្មែរ", () => svrPdfAsk(v, "km")));
+    if (can(u, "svr", "edit")) acts.push(btn("Site assessment", () => saEditor(u, null, { f: { project_name: v.client || "", site_visit_id: v.id }, lat: v.lat, lng: v.lng })));
     const p = v.project_id ? byId("projects", v.project_id) : null;
     const cons = (v.constraints || []).map((k) => (SVR_CONSTRAINTS.find((c) => c[0] === k) || [k, k])[1]);
     const condT = (v.conditions || []).length ? `<table class="scopet"><thead><tr><th>Scope</th><th>Condition</th><th>Notes</th></tr></thead><tbody>${v.conditions.map((c) => `<tr><td><b>${esc(c.scope)}</b></td><td>${c.cond ? badge(c.cond) : ""}</td><td>${esc(c.note || "")}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">Not recorded.</p>';
@@ -5626,6 +5627,8 @@
   }
   SCREENS.svr = (u) => {
     if (!svrAccess(u)) return `<h1>Site visits</h1>${empty("You do not have access to site visit reports.")}`;
+    const M = tabs("svrmode", [["svr", "Site visits"], ["sa", "Site assessments"]]);   // v82: site assessments live in this module
+    if (M.cur === "sa") return `<h1>Site visits</h1><p class="muted">Site assessments: the GID site assessment checklist, filled in on the phone. One house = one assessment.</p>${M.html}${saTab(u)}`;
     const all = db.site_visits.slice().sort((a, b) => String(b.visit_date).localeCompare(String(a.visit_date)) || String(b.svr_no).localeCompare(String(a.svr_no)));
     const T = tabs("svr", [["open", "Open leads"], ["all", "All"], ["Won", "Won"], ["Lost", "Lost"]]);
     const rows = all.filter((v) => T.cur === "all" ? true : T.cur === "open" ? ["Lead", "Quoted"].includes(v.status) : v.status === T.cur).filter((v) => matchSearch(v, ["svr_no", "client", "address", "contact_name"]));
@@ -5634,7 +5637,7 @@
     return `<h1>Site visits</h1><p class="muted">Site Visit Reports (SVR) for possible new jobs. When a job is won, make it a project in one tap.</p>
       <div class="tiles"><div class="tile"><small>Open leads</small><b>${all.filter((v) => v.status === "Lead").length}</b></div><div class="tile ${due.length ? "warn" : ""}"><small>Quotations due in 7 days</small><b>${due.length}</b></div>
       <div class="tile"><small>Quoted, waiting</small><b>${all.filter((v) => v.status === "Quoted").length}</b></div><div class="tile"><small>Won ${y} (win rate)</small><b>${done.filter((v) => v.status === "Won").length} <small>${done.length ? Math.round(done.filter((v) => v.status === "Won").length * 100 / done.length) + "%" : ""}</small></b></div></div>
-      ${svrDraftCard(u)}${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
+      ${M.html}${svrDraftCard(u)}${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
       ${table([{ label: "No.", get: (v) => `<small>${esc(v.svr_no)}</small>` }, { label: "Client", get: (v) => `<b>${esc(v.client)}</b><br><small>${esc(v.address)}</small>` }, { label: "Visit", get: (v) => fmtDate(v.visit_date) },
         { label: "Type", get: (v) => esc(v.work_type) }, { label: "Scope", get: (v) => `<small>${esc((v.scopes || []).join(", "))}</small>` }, { label: "Value", get: (v) => svrValue(v) ? money(svrValue(v)) : "" },
         { label: "Status", get: (v) => badge(v.status) + (v.project_id ? ` <small>${esc(projLabel(v.project_id))}</small>` : "") }], rows, openSvr)}`;
@@ -5652,6 +5655,445 @@
     return `<div class="svrcard"><div class="svrstats"><div><b>${open.length}</b><small>Open leads</small></div><div><b>${money(open.reduce((a, v) => a + svrValue(v), 0))}</b><small>Pipeline value</small></div><div><b>${won.length}/${won.length + lost.length}</b><small>Won ${y}</small></div></div>
       <ul class="hist">${recent.map((v) => `<li data-act="${act(() => openSvr(v))}" class="click"><b>${esc(v.svr_no)}</b> ${esc(v.client)} ${badge(v.status)}<small>${esc(fmtDate(v.visit_date))} · ${esc(v.work_type)}</small></li>`).join("") || "<li>No site visits yet.</li>"}</ul></div>`;
   }
+  // ================= SITE ASSESSMENTS (v82, asked by Jack) =================
+  // The GID site assessment checklist (GID_site_assessment_checklist.xlsx, 131 items in 5 sections + joint survey sign-off),
+  // filled in on the phone: one house = one assessment. Lives in the Site visits module (tab "Site assessments").
+  // Each item: status, % done, condition, action, remarks and any number of photos (named <house>-<ref>-01…).
+  // Outputs: blank checklist (forms/ PDF + Excel), filled PDF (EN/KM), filled Excel (the same template), presentation (PDF slides / PowerPoint).
+  const trNow = (el) => { if (typeof translateNow === "function") translateNow(el); };
+  const SA_SECS = ["Structure", "Architecture", "MEP", "ELV", "Landscape"];
+  const SA_ST = ["Done", "Partial", "Not started", "Rework", "N/A"];
+  const SA_COND = [["G", "Good"], ["F", "Fair"], ["P", "Poor"], ["U", "Unsafe"]];
+  const SA_ACT = [["A", "Accept"], ["R", "Repair"], ["X", "Remove & redo"], ["T", "Test further"], ["N", "New work"]];
+  const SA_LOCS = ["Ground floor", "First floor", "Second floor", "Roof", "Landscape"];
+  const SA_SO = [["overall", "Overall condition / % complete (estimate)"], ["unsafe", "Major structural concerns (Unsafe items, refs)"], ["test", "Items needing further testing (refs)"],
+    ["hidden", "Hidden work not tested - to be priced as replace or excluded"], ["leftover", "Leftover materials on site & agreed ownership"], ["other", "Other remarks"]];
+  const SA_FORM = "forms/GID-site-assessment-checklist";
+  const saBase = () => (GID.SA_ITEMS || []).map(([ref, sec, loc, el, chk]) => ({ ref, sec, loc, el, chk }));
+  const saItems = (a) => saBase().concat(((a && a.extra) || []).filter((x) => x && x.ref));
+  const liveSa = () => (db.site_assessments || []).filter((a) => !a.removed_at);
+  const saFilled = (x) => !!(x && (x.st || x.cond || x.act || x.pct || (x.rem || "").trim() || (x.photos || []).length));
+  const saQS = (u) => boss(u) || isSysAdmin(u) || groupsOf(u).includes("QS");
+  const saCanEdit = (u, a) => svrAccess(u) && can(u, "svr", "edit") && (!a || ((a.author_id === u.id || can(u, "svr", "approve") || saQS(u)) && (a.status !== "Checked" || saQS(u))));
+  const saCanRemove = (u, a) => boss(u) || isSysAdmin(u) || (a.author_id === u.id && a.status !== "Checked");
+  const saLabel = (a) => [a.project_name, a.house_no].filter(Boolean).join(" · ");
+  const saPhotoRef = (a, ref, i) => String(a.house_no || "H").replace(/\s+/g, "") + "-" + ref + "-" + String(i + 1).padStart(2, "0");
+  const saCondName = (c) => (SA_COND.find((x) => x[0] === c) || ["", ""])[1];
+  const saActName = (c) => (SA_ACT.find((x) => x[0] === c) || ["", ""])[1];
+  const saSigned = (a) => !!(a.signoff && a.signoff.cl_sig);
+  const saStatus = (a) => a.status === "Checked" ? "Checked" : saSigned(a) ? "Signed" : "Draft";
+  function nextSaNo() {
+    const y = today().slice(0, 4), re = new RegExp("^SA-" + y + "-(\\d+)$");
+    const n = Math.max(0, ...(db.site_assessments || []).map((v) => { const m = String(v.sa_no || "").match(re); return m ? Number(m[1]) : 0; }));
+    return "SA-" + y + "-" + String(n + 1).padStart(4, "0");
+  }
+  // % done of one item: Done = 100, Partial / Rework = the % typed, Not started = 0, N/A or empty = not counted (as the Summary sheet)
+  const saPct = (x) => !x || !x.st || x.st === "N/A" ? null : x.st === "Done" ? 100 : x.st === "Not started" ? 0 : Math.max(0, Math.min(100, Number(x.pct) || 0));
+  function saStats(a) {
+    const it = a.items || {}, all = saItems(a), avg = (l) => { const v = l.map((x) => saPct(it[x.ref])).filter((n) => n != null); return v.length ? Math.round(v.reduce((s, n) => s + n, 0) / v.length) : null; };
+    const pick = (f) => all.filter((x) => f(it[x.ref] || {}));
+    return { all, filled: all.filter((x) => saFilled(it[x.ref])).length, pct: avg(all),
+      secs: SA_SECS.map((s) => { const l = all.filter((x) => x.sec === s); return { sec: s, n: l.length, filled: l.filter((x) => saFilled(it[x.ref])).length, pct: avg(l) }; }),
+      locs: SA_LOCS.map((s) => ({ loc: s, pct: avg(all.filter((x) => x.loc === s)) })),
+      unsafe: pick((x) => x.cond === "U"), rework: pick((x) => x.st === "Rework" || x.act === "X"), test: pick((x) => x.act === "T"),
+      photos: all.reduce((n, x) => n + ((it[x.ref] || {}).photos || []).length, 0) };
+  }
+  // the summary of findings, written from the checklist (the person can change it before saving)
+  function saAutoSummary(a) {
+    const S = saStats(a), refs = (l) => l.map((x) => x.ref).join(", ");
+    const hidden = S.all.filter((x) => { const v = (a.items || {})[x.ref] || {}; return /conduit|pipe|embedded|wiring|sleeve|drain/i.test(x.el) && (v.act === "T" || v.st === "Not started"); });
+    return { overall: S.pct == null ? "" : "Approx. " + S.pct + "% complete (" + S.filled + " of " + S.all.length + " items checked)",
+      unsafe: refs(S.unsafe), test: refs(S.test), hidden: refs(hidden) };
+  }
+
+  function saTab(u) {
+    const all = liveSa().sort((a, b) => String(b.survey_date || "").localeCompare(String(a.survey_date || "")) || String(b.sa_no).localeCompare(String(a.sa_no)));
+    const rows = all.filter((a) => matchSearch(a, ["sa_no", "project_name", "house_no", "house_type", "surveyed_by"]));
+    const blank = `<a class="btn" href="${SA_FORM}.pdf" download="GID-site-assessment-checklist.pdf">⬇ Blank checklist · PDF</a> <a class="btn" href="${SA_FORM}.xlsx" download="GID-site-assessment-checklist.xlsx">⬇ Blank checklist · Excel</a>`;
+    const cards = rows.map((a) => { const S = saStats(a), st = saStatus(a);
+      return `<div class="card sa-card click" data-act="${act(() => openSa(a))}"><div class="sa-ch"><b>${esc(saLabel(a))}</b>${badge(st)}</div>
+        <small class="muted">${esc([a.sa_no, a.house_type, a.survey_date ? fmtDate(a.survey_date) : "", staffNamesText(a.surveyed_by)].filter(Boolean).join(" · "))}</small>
+        <div class="sa-prog"><i style="width:${Math.round(100 * S.filled / Math.max(1, S.all.length))}%"></i></div>
+        <small>${S.filled} / ${S.all.length} items${S.pct != null ? " · " + S.pct + "% done" : ""}${S.photos ? " · " + S.photos + " photos" : ""}</small>
+        ${S.unsafe.length ? ` <span class="tag bad">${S.unsafe.length} Unsafe</span>` : ""}${S.test.length ? ` <span class="tag info">${S.test.length} Test further</span>` : ""}${S.rework.length ? ` <span class="tag warn">${S.rework.length} Rework</span>` : ""}</div>`; }).join("");
+    return `${saDraftCard(u)}${toolbar(u, { project: false, buttons: (can(u, "svr", "edit") ? btn("+ New assessment", () => saEditor(u), "primary") : "") })}
+      <p class="sa-blank">${blank}<br><small class="muted">The blank checklist (Structure, Architecture, MEP, ELV, Landscape, Joint survey sign-off) to print and fill in by hand. One house = one assessment.</small></p>
+      <div class="sa-list">${cards || empty("No site assessments yet.")}</div>`;
+  }
+  const staffNamesText = (t) => String(t || "").split(",").map((x) => x.trim()).filter(Boolean).map((x) => (byId("staff", x) || {}).name || x).join(", ");
+  const saDraftName = (id) => "sa-" + (id || "new");
+  function saDraftCard(u) {
+    if (!can(u, "svr", "edit")) return "";
+    const list = [null, ...liveSa().filter((a) => saCanEdit(u, a))].map((a) => ({ a, d: DRAFT.get(u, saDraftName(a && a.id)) })).filter((x) => x.d);
+    return list.map(({ a, d }) => `<div class="svr-draft"><div><b>${esc(a ? saLabel(a) + " · unsaved changes" : "New site assessment")}</b><br><small>${esc([(d.v.f || {}).project_name || "No project name yet", (d.v.f || {}).house_no, "saved " + draftWhen(d.at)].filter(Boolean).join(" · "))}</small></div>
+      <div>${btn("Continue", () => saEditor(u, a), "primary")}${btn("Delete draft", () => { DRAFT.drop(u, saDraftName(a && a.id)); render(); })}</div></div>`).join("");
+  }
+
+  // ---------- fill in ----------
+  function saEditor(u, a, preset) {
+    const isNew = !a; a = a || {};
+    if (!saCanEdit(u, isNew ? null : a)) return toast(RULE_MSG.notYours, true);
+    const clone = (x) => JSON.parse(JSON.stringify(x || {}));
+    let s = { f: { project_name: a.project_name || "", house_no: a.house_no || "", house_type: a.house_type || "", survey_date: a.survey_date || today(), weather: a.weather || "",
+      surveyed_by: a.surveyed_by != null ? staffNamesText(a.surveyed_by) : u.name, site_visit_id: a.site_visit_id || "" }, items: clone(a.items), extra: clone(a.extra || []), signoff: clone(a.signoff) };
+    if (!Array.isArray(s.extra)) s.extra = [];
+    if (preset) Object.assign(s.f, preset.f || {});
+    const draft = DRAFT.get(u, saDraftName(a.id));
+    if (draft && draft.v && draft.v.f) s = Object.assign(s, draft.v);
+    const view = { sec: "Structure", loc: "", open: null };
+    const loc0 = draft && draft.v.loc ? null : { lat: a.lat != null ? a.lat : preset && preset.lat, lng: a.lng != null ? a.lng : preset && preset.lng };
+    const fake = () => Object.assign({}, a, s.f, { items: s.items, extra: s.extra });
+    const inp = (k, label, req, type) => `<label class="field"><span>${label}${req ? " *" : ""}</span><input data-k="${k}" ${type ? `type="${type}"` : ""} value="${esc(s.f[k] || "")}"></label>`;
+    const html = `<form id="saform" novalidate data-keep="1">
+      <p class="muted small">${isNew ? "Number given when you save: " + esc(nextSaNo()) : esc(a.sa_no)} · GID site assessment checklist · one house = one assessment</p>
+      ${draft ? `<div class="svr-dnote">${esc(isNew ? "Your draft is back" : "Your unsaved changes are back")} <small>(saved ${esc(draftWhen(draft.at))}${draft.nophotos ? " · photos were too big to keep, please add them again" : ""})</small> <button type="button" class="btn small" id="sa-fresh">Start again</button></div>` : ""}
+      ${inp("project_name", "Project name", 1)}
+      <div class="grid2f">${inp("house_no", "House / plot no.", 1)}${inp("house_type", "House type")}${inp("survey_date", "Date", 1, "date")}${inp("weather", "Weather")}</div>
+      ${inp("surveyed_by", "Surveyed by")}
+      ${locationField(loc0 || {}).replace("(GPS pin) *", "(GPS pin)").replace(" required ", " ").replace(/Site reports must be sent within \d+ m of this pin\./, "Optional.")}
+      <div class="sa-tabs" id="sa-tabs"></div><div id="sa-body"></div>
+      <div class="form-actions sa-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">${isNew ? "Save assessment" : "Save changes"}</button></div></form>`;
+    openModal(isNew ? "New site assessment" : "Edit · " + saLabel(a), html, (m) => {
+      m.dataset.keep = "1"; m.querySelector(".modal").classList.add("wide");
+      const form = m.querySelector("#saform"); wireLocation(m);
+      if (draft && draft.v.loc) form.querySelector("#site_loc").value = draft.v.loc;
+      let timer = 0, touched = !!draft;
+      const snap = () => { if (!touched || !form.isConnected) return; DRAFT.put(u, saDraftName(a.id), Object.assign({}, s, { loc: form.querySelector("#site_loc").value })); };
+      const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(snap, 500); };
+      m._beforeClose = () => { snap(); if (touched && DRAFT.get(u, saDraftName(a.id))) toast("Kept as a draft. Open Site visits → Site assessments to continue."); };
+      const fresh = m.querySelector("#sa-fresh"); if (fresh) fresh.onclick = () => { DRAFT.drop(u, saDraftName(a.id)); touched = false; m._beforeClose = null; modalBack(); saEditor(u, isNew ? undefined : a, preset); };
+      form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) s.f[k] = e.target.value; later(); });
+      form.addEventListener("change", later);
+      const tabsEl = m.querySelector("#sa-tabs"), body = m.querySelector("#sa-body");
+      const paintTabs = () => { const S = saStats(fake());
+        tabsEl.innerHTML = S.secs.map((x) => `<button type="button" class="sa-tab ${view.sec === x.sec ? "on" : ""}" data-sec="${x.sec}"><b>${esc(x.sec)}</b><small>${x.filled} / ${x.n}</small><i style="width:${Math.round(100 * x.filled / Math.max(1, x.n))}%"></i></button>`).join("")
+          + `<button type="button" class="sa-tab ${view.sec === "signoff" ? "on" : ""}" data-sec="signoff"><b>Joint survey sign-off</b><small>${saSigned(fake()) || (s.signoff && s.signoff.cl_sig) ? "signed" : "not signed"}</small></button>`;
+        trNow(tabsEl); };
+      const seg = (ref, f, opts, cur) => `<div class="sa-seg">${opts.map(([v, t]) => `<button type="button" class="${cur === v ? "on" : ""}" data-ref="${esc(ref)}" data-f="${f}" data-v="${esc(v)}">${esc(t)}</button>`).join("")}</div>`;
+      const itemHtml = (x) => { const v = s.items[x.ref] || {}, open = view.open === x.ref, ph = v.photos || [];
+        const sum = saFilled(v) ? [v.st, v.st === "Partial" || v.st === "Rework" ? (v.pct ? v.pct + "%" : "") : "", v.cond, v.act].filter(Boolean).join(" · ") : "empty";
+        const cls = v.cond === "U" ? "bad" : v.st === "Rework" || v.act === "X" ? "warn" : v.act === "T" ? "info" : saFilled(v) ? "ok" : "";
+        return `<div class="sa-it ${open ? "open" : ""}" data-it="${esc(x.ref)}"><button type="button" class="sa-ih" data-tog="${esc(x.ref)}"><span><b class="sa-ref">${esc(x.ref)}</b> ${esc(x.el)}</span><span class="tag ${cls}">${esc(sum)}${ph.length ? " · 📷" + ph.length : ""}</span></button>
+          ${open ? `<div class="sa-ip"><small class="muted">${esc(x.loc || "")}${x.chk ? " · Check method: " + esc(x.chk) : ""}</small>
+            <label class="sa-l">Status</label>${seg(x.ref, "st", SA_ST.map((t) => [t, t]), v.st)}
+            ${v.st === "Partial" || v.st === "Rework" ? `<label class="sa-l">% done</label><input class="sa-pct" type="number" min="0" max="100" inputmode="numeric" data-ref="${esc(x.ref)}" data-fi="pct" value="${esc(v.pct || "")}" placeholder="%">` : ""}
+            <label class="sa-l">Condition</label>${seg(x.ref, "cond", SA_COND.map(([c, t]) => [c, c + " " + t]), v.cond)}
+            <label class="sa-l">Action</label>${seg(x.ref, "act", SA_ACT.map(([c, t]) => [c, c + " " + t]), v.act)}
+            <label class="sa-l">Photos (as many as you need)</label><div class="sa-phs">${ph.map((p, i) => `<span class="sa-ph"><img src="${esc(p)}" alt="${esc(saPhotoRef(s.f, x.ref, i))}"><small>${esc(saPhotoRef(s.f, x.ref, i))}</small><button type="button" class="rm" data-prm="${esc(x.ref)}" data-i="${i}" aria-label="Remove photo">×</button></span>`).join("")}
+              <label class="sa-add"><input type="file" accept="image/*" capture="environment" data-cam="${esc(x.ref)}" hidden>${svgI("camera")}<span>Camera</span></label><label class="sa-add"><input type="file" accept="image/*" multiple data-cam="${esc(x.ref)}" hidden>＋<span>Gallery</span></label></div>
+            <label class="sa-l">Remarks / qty</label><textarea rows="2" data-ref="${esc(x.ref)}" data-fi="rem">${esc(v.rem || "")}</textarea>
+            ${x.custom ? `<button type="button" class="btn small danger" data-delx="${esc(x.ref)}">Remove this item</button>` : ""}</div>` : ""}</div>`; };
+      const sigBox = (k, label) => { const src = (s.signoff || {})[k];
+        return `<div class="sa-sigw"><label class="sa-l">${label}</label>${src ? `<div class="sa-sig done"><img src="${esc(src)}" alt="Signature"></div><button type="button" class="btn small" data-resign="${k}">Sign again</button>`
+          : `<canvas class="sa-sig" data-sig="${k}" width="560" height="200"></canvas><button type="button" class="btn small" data-clr="${k}">Clear</button>`}</div>`; };
+      const soHtml = () => { const o = s.signoff || {}, t = (k) => `<textarea rows="2" data-so="${k}">${esc(o[k] || "")}</textarea>`, i = (k, ph, type) => `<input data-so="${k}" ${type ? `type="${type}"` : ""} placeholder="${esc(ph)}" value="${esc(o[k] || "")}">`;
+        return `<div class="sa-so"><h4>Summary of findings</h4><button type="button" class="btn small" id="sa-auto">Fill from the checklist</button>
+          ${SA_SO.map(([k, l]) => `<label class="sa-l">${esc(l)}</label>${t(k)}`).join("")}
+          <p class="muted small sa-conf">We confirm this record shows the condition of the house as surveyed on the date above. It forms the baseline for the lump-sum price.</p>
+          <div class="grid2f"><div><h4>For GID</h4>${i("gid_name", "Name")}${i("gid_pos", "Position")}${i("gid_date", "Date", "date")}${sigBox("gid_sig", "Signature (finger)")}</div>
+          <div><h4>For the client</h4>${i("cl_name", "Name")}${i("cl_pos", "Position")}${i("cl_date", "Date", "date")}${sigBox("cl_sig", "Signature (finger)")}</div></div></div>`; };
+      const wireSig = () => body.querySelectorAll("canvas[data-sig]").forEach((cv) => { const k = cv.dataset.sig, g = cv.getContext("2d"); let down = false, any = false;
+        g.lineWidth = 3.2; g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#1d3b8a";
+        const pt = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+        cv.addEventListener("pointerdown", (e) => { down = true; cv.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); e.preventDefault(); });
+        cv.addEventListener("pointermove", (e) => { if (!down) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); any = true; e.preventDefault(); });
+        const end = () => { if (!down) return; down = false; if (any) { s.signoff = s.signoff || {}; s.signoff[k] = cv.toDataURL("image/png"); const dk = k.replace("_sig", "_date"); if (!s.signoff[dk]) { s.signoff[dk] = today(); const di = body.querySelector(`[data-so="${dk}"]`); if (di) di.value = today(); } later(); } };
+        cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end); cv.style.touchAction = "none"; });
+      const paintBody = () => {
+        if (view.sec === "signoff") { body.innerHTML = soHtml(); wireSig(); trNow(body); return; }
+        const list = saItems(fake()).map((x) => Object.assign({ custom: !GID.SA_ITEMS.some((b) => b[0] === x.ref) }, x)).filter((x) => x.sec === view.sec);
+        const locs = SA_LOCS.filter((l) => list.some((x) => x.loc === l));
+        const shown = list.filter((x) => !view.loc || x.loc === view.loc);
+        body.innerHTML = `<div class="sa-locs">${["", ...locs].map((l) => `<button type="button" class="${view.loc === l ? "on" : ""}" data-loc="${esc(l)}">${esc(l || "All")}</button>`).join("")}</div>
+          ${shown.map(itemHtml).join("")}
+          <div class="sa-addit"><input id="sa-newel" placeholder="Add your own item to ${esc(view.sec)} (what to look for)"><button type="button" class="btn small" id="sa-addx">+ Add item</button></div>`;
+        trNow(body); };
+      const paint = () => { paintTabs(); paintBody(); };
+      const setItem = (ref, f, val) => { const v = s.items[ref] = s.items[ref] || {}; v[f] = v[f] === val && f !== "pct" && f !== "rem" ? "" : val; if (f === "st" && v.st === "Done") v.pct = ""; later(); };
+      tabsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-sec]"); if (!b) return; view.sec = b.dataset.sec; view.loc = ""; view.open = null; paint(); tabsEl.scrollIntoView({ block: "nearest" }); });
+      body.addEventListener("click", (e) => {
+        const t = e.target.closest("button"); if (!t) return;
+        if (t.dataset.tog) { view.open = view.open === t.dataset.tog ? null : t.dataset.tog; paintBody(); const el = body.querySelector(`[data-it="${CSS.escape(t.dataset.tog)}"]`); if (el) el.scrollIntoView({ block: "nearest" }); return; }
+        if (t.dataset.f) { setItem(t.dataset.ref, t.dataset.f, t.dataset.v); paintBody(); paintTabs(); return; }
+        if (t.dataset.loc !== undefined) { view.loc = t.dataset.loc; paintBody(); return; }
+        if (t.dataset.prm) { const v = s.items[t.dataset.prm]; v.photos.splice(Number(t.dataset.i), 1); later(); paintBody(); paintTabs(); return; }
+        if (t.dataset.delx) { s.extra = s.extra.filter((x) => x.ref !== t.dataset.delx); delete s.items[t.dataset.delx]; later(); paint(); return; }
+        if (t.id === "sa-addx") { const el = String(body.querySelector("#sa-newel").value || "").trim(); if (!el) return toast("Type what to look for first.", true);
+          const code = { Structure: "ST", Architecture: "AR", MEP: "MEP", ELV: "ELV", Landscape: "LS" }[view.sec], n = s.extra.filter((x) => x.sec === view.sec).length + 1;
+          const ref = code + "-X" + String(n).padStart(2, "0"); s.extra.push({ ref, sec: view.sec, loc: view.loc || "", el, chk: "" }); view.open = ref; later(); paint(); return; }
+        if (t.id === "sa-auto") { s.signoff = s.signoff || {}; const A = saAutoSummary(fake()); Object.keys(A).forEach((k) => { if (A[k]) s.signoff[k] = A[k]; }); later(); paintBody(); return; }
+        if (t.dataset.clr) { const cv = body.querySelector(`canvas[data-sig="${t.dataset.clr}"]`); cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); if (s.signoff) delete s.signoff[t.dataset.clr]; later(); return; }
+        if (t.dataset.resign) { delete s.signoff[t.dataset.resign]; later(); paintBody(); paintTabs(); return; }
+      });
+      body.addEventListener("input", (e) => { const x = e.target;
+        if (x.dataset.fi) { const v = s.items[x.dataset.ref] = s.items[x.dataset.ref] || {}; v[x.dataset.fi] = x.dataset.fi === "pct" ? String(Math.max(0, Math.min(100, Number(x.value) || 0))) : x.value; later(); }
+        if (x.dataset.so) { s.signoff = s.signoff || {}; s.signoff[x.dataset.so] = x.value; later(); } });
+      body.addEventListener("change", async (e) => { const x = e.target; if (!x.dataset.cam) return;
+        const v = s.items[x.dataset.cam] = s.items[x.dataset.cam] || {}; v.photos = v.photos || [];
+        for (const file of x.files) { try { v.photos.push(await compressImage(file)); } catch (err) { toast("Could not read a photo", true); } }
+        x.value = ""; later(); paintBody(); paintTabs(); });
+      paint();
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!saCanEdit(me(), isNew ? null : byId("site_assessments", a.id) || a)) return toast(RULE_MSG.notYours, true);
+        const miss = [!s.f.project_name.trim() && "project name", !s.f.house_no.trim() && "house / plot no.", !s.f.survey_date && "date"].filter(Boolean);
+        if (miss.length) return toast("Please fill in: " + miss.join(", ") + ".", true);
+        const b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Saving…";
+        try {
+          const items = {};
+          for (const [ref, v] of Object.entries(s.items)) { if (!saFilled(v)) continue;
+            const photos = await storeFiles(v.photos || [], "sa", (i, n) => { b.textContent = "Uploading photos…"; });
+            items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: (v.rem || "").trim(), photos }; }
+          const so = Object.assign({}, s.signoff || {});
+          for (const k of ["gid_sig", "cl_sig"]) if (so[k] && /^data:/.test(so[k])) so[k] = (await storeFiles([so[k]], "sa-sign"))[0];
+          const ll = parseLatLng(form.querySelector("#site_loc").value);
+          const row = Object.assign({}, s.f, { project_name: s.f.project_name.trim(), house_no: s.f.house_no.trim(), items, extra: s.extra, signoff: so, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null, site_visit_id: s.f.site_visit_id || null });
+          let saved;
+          if (isNew) { row.sa_no = nextSaNo(); row.status = "Draft"; row.author_id = u.id; saved = await save("site_assessments", row, (r) => r.sa_no + " site assessment: " + saLabel(r)); toast(row.sa_no + " saved"); }
+          else { await patch("site_assessments", a.id, row, a.sa_no + " updated"); saved = byId("site_assessments", a.id); toast(a.sa_no + " updated"); }
+          touched = false; clearTimeout(timer); DRAFT.drop(u, saDraftName(a.id)); m._beforeClose = null;
+          closeModal(); render(); if (saved) setTimeout(() => openSa(saved), 0);
+        } catch (err) { b.disabled = false; b.textContent = "Save"; toast(err.message || String(err), true); }
+      });
+    });
+  }
+
+  // ---------- view ----------
+  function openSa(a) {
+    const u = me(), S = saStats(a), st = saStatus(a), acts = [];
+    if (saCanEdit(u, a)) acts.push(btn("Edit / fill in", () => saEditor(u, a), "primary"));
+    acts.push(btn("PDF English", () => saPdf(a, "en")) + btn("PDF ខ្មែរ", () => saPdf(a, "km")) + btn("Excel", () => saExcel(a)));
+    acts.push(btn("▶ Presentation (PDF)", () => saSlidesPdf(a)) + btn("PowerPoint", () => saPptx(a)));
+    if (saQS(u) && a.status !== "Checked") acts.push(btn("Mark checked", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Checked", checked_by: u.id, checked_at: nowIso() }, a.sa_no + " checked by " + u.name); closeModal(); render(); toast("Marked checked"); }));
+    if (saQS(u) && a.status === "Checked") acts.push(btn("Undo checked", async () => { if (!saQS(me())) return toast(RULE_MSG.notYours, true); await patch("site_assessments", a.id, { status: "Draft", checked_by: null, checked_at: null }, a.sa_no + " back to draft"); closeModal(); render(); }));
+    if (saCanRemove(u, a)) acts.push(btn("Remove", () => formModal("Remove · " + saLabel(a), [{ name: "reason", label: "Why remove it?", type: "textarea", required: true }],
+      async (x) => { if (!saCanRemove(me(), byId("site_assessments", a.id) || a)) throw new Error(RULE_MSG.notYours); await patch("site_assessments", a.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(x.reason || "").trim() }, a.sa_no + " removed: " + String(x.reason || "").trim()); toast("Removed"); }, "Remove", { noDraft: true }), "danger"));
+    const it = a.items || {}, issue = (l, cls, t) => l.length ? `<p><span class="tag ${cls}">${l.length} ${t}</span> ${l.map((x) => `<b>${esc(x.ref)}</b> ${esc(x.el)}${(it[x.ref] || {}).rem ? " – <i>" + esc(it[x.ref].rem) + "</i>" : ""}`).join("<br>")}</p>` : "";
+    const secT = `<div class="tscroll"><table class="scopet"><thead><tr><th>Section</th><th>Items checked</th><th>Avg % done</th></tr></thead><tbody>${S.secs.map((x) => `<tr><td><b>${esc(x.sec)}</b></td><td>${x.filled} / ${x.n}</td><td>${x.pct == null ? "—" : x.pct + "%"}</td></tr>`).join("")}</tbody></table></div>`;
+    const photos = S.all.flatMap((x) => ((it[x.ref] || {}).photos || []).map((p, i) => ({ p, c: saPhotoRef(a, x.ref, i) + " · " + x.el })));
+    const so = a.signoff || {}, sv = a.site_visit_id ? byId("site_visits", a.site_visit_id) : null;
+    detail(a.sa_no + " · " + saLabel(a), [["Status", badge(st) + (a.checked_by ? ` <span class="tag ok">Checked by ${esc(staffName(a.checked_by))}</span>` : "")],
+      ["Project", esc(a.project_name)], ["House / plot no.", esc(a.house_no)], ["House type", esc(a.house_type)], ["Date", a.survey_date ? fmtDate(a.survey_date) : ""], ["Weather", esc(a.weather)],
+      ["Surveyed by", esc(staffNamesText(a.surveyed_by))], ["Site", hasSitePin(a) ? `<a href="https://maps.google.com/?q=${Number(a.lat)},${Number(a.lng)}" target="_blank" rel="noopener">open map</a>` : ""],
+      sv ? ["Site visit", `<a href="#" data-act="${act(() => openSvr(sv))}">${esc(sv.svr_no + " · " + sv.client)}</a>`] : null,
+      ["Progress", `${S.filled} / ${S.all.length} items checked` + (S.pct != null ? ` · about <b>${S.pct}%</b> done` : "")],
+      ["Signed", [so.gid_sig && "GID" + (so.gid_name ? " (" + esc(so.gid_name) + ")" : ""), so.cl_sig && "client" + (so.cl_name ? " (" + esc(so.cl_name) + ")" : "")].filter(Boolean).join(" · ") || "not yet"]],
+      acts.join(""), `<h4>By section</h4>${secT}<h4>Needs attention</h4>${issue(S.unsafe, "bad", "Unsafe") + issue(S.rework, "warn", "Rework / remove & redo") + issue(S.test, "info", "Test further") || "<p class='muted'>Nothing marked Unsafe, Rework or Test further.</p>"}
+        ${SA_SO.some(([k]) => so[k]) ? `<h4>Summary of findings</h4><dl class="dl">${SA_SO.filter(([k]) => so[k]).map(([k, l]) => `<dt>${esc(l)}</dt><dd>${esc(so[k])}</dd>`).join("")}</dl>` : ""}
+        <h4>Photos (${photos.length})</h4>${gallery(photos.map((x) => x.p), "", photos.map((x) => x.c))}`);
+    const md = $("#modal"); if (md) md.querySelector(".modal").classList.add("wide");
+  }
+
+  // ---------- PDF (English / Khmer), laid out like the checklist ----------
+  const SA_L = {
+    en: { title: "Site Assessment Checklist", sub: "Joint survey record", project: "Project", house: "House / plot no.", type: "House type", date: "Date", by: "Surveyed by", weather: "Weather", gps: "GPS pin",
+      sum: "Summary", sec: "Section", items: "Items checked", avg: "Avg % done", unsafe: "Unsafe", rework: "Rework", test: "Test further", overall: "Overall",
+      ref: "Ref", loc: "Location", el: "Element / what to look for", st: "Status", pct: "%", cond: "Cond.", act: "Action", ph: "Photo ref", rem: "Remarks / qty",
+      so: "Joint survey sign-off", conf: "We confirm this record shows the condition of the house as surveyed on the date above. It forms the baseline for the lump-sum price.",
+      forGid: "For GID", forCl: "For the client", name: "Name", pos: "Position", sig: "Signature", photos: "Photos", cont: "continued", page: (x, y) => "Page " + x + " of " + y,
+      key: "Condition: G Good · F Fair · P Poor · U Unsafe   |   Action: A Accept · R Repair · X Remove & redo · T Test further · N New work", none: "—",
+      SO: Object.fromEntries(SA_SO), secs: {}, locs: {}, sts: {} },
+    km: { title: "បញ្ជីត្រួតពិនិត្យការវាយតម្លៃទីតាំង", sub: "កំណត់ត្រាស្ទង់រួមគ្នា", project: "គម្រោង", house: "ផ្ទះ / ឡូតិ៍លេខ", type: "ប្រភេទផ្ទះ", date: "កាលបរិច្ឆេទ", by: "ស្ទង់ដោយ", weather: "អាកាសធាតុ", gps: "ទីតាំង GPS",
+      sum: "សេចក្តីសង្ខេប", sec: "ផ្នែក", items: "ចំណុចបានពិនិត្យ", avg: "% ជាមធ្យមរួចរាល់", unsafe: "គ្មានសុវត្ថិភាព", rework: "ធ្វើឡើងវិញ", test: "ត្រូវតេស្តបន្ថែម", overall: "សរុប",
+      ref: "លេខ", loc: "ទីតាំង", el: "ធាតុ / អ្វីដែលត្រូវពិនិត្យ", st: "ស្ថានភាព", pct: "%", cond: "លក្ខខណ្ឌ", act: "សកម្មភាព", ph: "លេខរូបថត", rem: "កំណត់សម្គាល់ / បរិមាណ",
+      so: "ការចុះហត្ថលេខាលើការស្ទង់រួមគ្នា", conf: "យើងបញ្ជាក់ថា កំណត់ត្រានេះបង្ហាញពីស្ថានភាពផ្ទះ ដូចបានស្ទង់នៅកាលបរិច្ឆេទខាងលើ។ វាជាមូលដ្ឋានសម្រាប់តម្លៃម៉ៅការសរុប។",
+      forGid: "តំណាង GID", forCl: "តំណាងអតិថិជន", name: "ឈ្មោះ", pos: "តួនាទី", sig: "ហត្ថលេខា", photos: "រូបថត", cont: "បន្ត", page: (x, y) => "ទំព័រ " + x + "/" + y,
+      key: "លក្ខខណ្ឌ៖ G ល្អ · F មធ្យម · P ខ្សោយ · U គ្មានសុវត្ថិភាព   |   សកម្មភាព៖ A ទទួលយក · R ជួសជុល · X រុះធ្វើឡើងវិញ · T តេស្តបន្ថែម · N ការងារថ្មី", none: "—",
+      SO: { overall: "ស្ថានភាពទូទៅ / % រួចរាល់ (ប៉ាន់ស្មាន)", unsafe: "បញ្ហារចនាសម្ព័ន្ធធំៗ (ចំណុចគ្មានសុវត្ថិភាព)", test: "ចំណុចត្រូវតេស្តបន្ថែម", hidden: "ការងារលាក់មិនបានតេស្ត - គិតថ្លៃជំនួស ឬដកចេញ", leftover: "សម្ភារៈនៅសល់លើទីតាំង និងម្ចាស់កម្មសិទ្ធិ", other: "កំណត់សម្គាល់ផ្សេងៗ" },
+      secs: { Structure: "រចនាសម្ព័ន្ធ", Architecture: "ស្ថាបត្យកម្ម", MEP: "MEP", ELV: "ELV", Landscape: "ទេសភាព" },
+      locs: { "Ground floor": "ជាន់ផ្ទាល់ដី", "First floor": "ជាន់ទី១", "Second floor": "ជាន់ទី២", Roof: "ដំបូល", Landscape: "ទេសភាព" },
+      sts: { Done: "រួចរាល់", Partial: "ធ្វើបានខ្លះ", "Not started": "មិនទាន់ចាប់ផ្តើម", Rework: "ធ្វើឡើងវិញ", "N/A": "មិនពាក់ព័ន្ធ" } }
+  };
+  function saCss() {
+    if (document.getElementById("sa-pdf-css")) return; const st = document.createElement("style"); st.id = "sa-pdf-css";
+    st.textContent = `.sa-pt{width:100%;border-collapse:collapse;font-size:9.5px}.sa-pt th:nth-child(1),.sa-pt td:nth-child(1){width:44px;white-space:nowrap}.sa-pt th:nth-child(3),.sa-pt td:nth-child(3){width:56px}
+      .sa-pt th:nth-child(4),.sa-pt td:nth-child(4){width:24px}.sa-pt th:nth-child(5),.sa-pt td:nth-child(5){width:30px}.sa-pt th:nth-child(6),.sa-pt td:nth-child(6){width:34px}.sa-pt th:nth-child(7),.sa-pt td:nth-child(7){width:74px}.sa-pt th:nth-child(8),.sa-pt td:nth-child(8){width:130px}.sa-pt tr.lh td{width:auto}.sa-sum th,.sa-sum td{width:auto!important}.sa-sum td:first-child{width:28%!important}.sa-pt th,.sa-pt td{border:1px solid #b9c7bd;padding:3px 4px;vertical-align:top;word-wrap:break-word}.sa-pt th{background:#eef5ef;font-weight:700;text-align:left}
+      .sa-pt td.c{text-align:center;font-weight:700}.sa-pt tr.lh td{background:#f6faf6;font-weight:800;color:#1f6b3a}.sa-pt .u{color:#b3261e}.sa-pt .w{color:#9a6a00}.sa-pt .t{color:#1d4fa3}
+      .sa-key{font-size:8.5px;color:#5d6e63;margin:4px 0 0}.sa-sigs{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:10px}.sa-sigs>div{border:1px solid #b9c7bd;border-radius:8px;padding:8px 10px;font-size:11px}
+      .sa-sigs img{height:60px;display:block;margin:4px 0}.sa-sigs .ln{border-bottom:1px solid #999;height:60px;margin:4px 0}.sa-sot td{height:auto}`;
+    document.head.appendChild(st);
+  }
+  async function saPdf(a, lang) {
+    const L = SA_L[lang], km = lang === "km", S = saStats(a), it = a.items || {}, so = a.signoff || {};
+    const tS = (x) => (km && L.sts[x]) || x || "", tSec = (x) => (km && L.secs[x]) || x, tLoc = (x) => (km && L.locs[x]) || x || "";
+    const cls = (v) => v.cond === "U" ? "u" : v.st === "Rework" || v.act === "X" ? "w" : v.act === "T" ? "t" : "";
+    const head = `<table class="sf-t"><tr><th>${L.project}</th><td colspan="3"><b>${esc(a.project_name)}</b></td><th>${L.house}</th><td><b>${esc(a.house_no)}</b></td></tr>
+      <tr><th>${L.type}</th><td>${esc(a.house_type || L.none)}</td><th>${L.date}</th><td>${esc(a.survey_date ? rDate(a.survey_date, lang) : L.none)}</td><th>${L.weather}</th><td>${esc(a.weather || L.none)}</td></tr>
+      <tr><th>${L.by}</th><td colspan="3">${esc(staffNamesText(a.surveyed_by) || L.none)}</td><th>${L.gps}</th><td>${hasSitePin(a) ? esc(Number(a.lat).toFixed(5) + ", " + Number(a.lng).toFixed(5)) : L.none}</td></tr></table>`;
+    const sum = `<h2><i>1</i>${L.sum}</h2><table class="sa-pt sa-sum"><tr><th>${L.sec}</th><th>${L.items}</th><th>${L.avg}</th><th>${L.unsafe}</th><th>${L.rework}</th><th>${L.test}</th></tr>
+      ${S.secs.map((x) => { const l = S.all.filter((y) => y.sec === x.sec), c = (f) => l.filter((y) => f(it[y.ref] || {})).length;
+        return `<tr><td><b>${esc(tSec(x.sec))}</b></td><td class="c">${x.filled} / ${x.n}</td><td class="c">${x.pct == null ? L.none : x.pct + "%"}</td><td class="c u">${c((v) => v.cond === "U") || ""}</td><td class="c w">${c((v) => v.st === "Rework" || v.act === "X") || ""}</td><td class="c t">${c((v) => v.act === "T") || ""}</td></tr>`; }).join("")}
+      <tr><td><b>${L.overall}</b></td><td class="c">${S.filled} / ${S.all.length}</td><td class="c">${S.pct == null ? L.none : S.pct + "%"}</td><td class="c u">${S.unsafe.length || ""}</td><td class="c w">${S.rework.length || ""}</td><td class="c t">${S.test.length || ""}</td></tr></table>`;
+    const th = `<tr><th>${L.ref}</th><th>${L.el}</th><th>${L.st}</th><th>${L.pct}</th><th>${L.cond}</th><th>${L.act}</th><th>${L.ph}</th><th>${L.rem}</th></tr>`;
+    const blocks = [head, sum];
+    SA_SECS.forEach((sec, si) => {
+      const list = S.all.filter((x) => x.sec === sec); let first = true;
+      SA_LOCS.concat([""]).forEach((loc) => { const l = list.filter((x) => (x.loc || "") === loc); if (!l.length) return;
+        // one table per level; its column names and the level repeat at the top of each new page
+        {
+          const rows = l.map((x) => { const v = it[x.ref] || {}, ph = (v.photos || []).map((_, j) => saPhotoRef(a, x.ref, j));
+            return `<tr class="${cls(v)}"><td><b>${esc(x.ref)}</b></td><td>${esc(x.el)}</td><td>${esc(tS(v.st))}</td><td class="c">${v.st === "Done" ? "100" : esc(v.pct || "")}</td><td class="c">${esc(v.cond || "")}</td><td class="c">${esc(v.act || "")}</td><td>${esc(ph.length > 2 ? ph[0] + " … " + ph.length : ph.join(", "))}</td><td>${esc(v.rem || "")}</td></tr>`; }).join("");
+          blocks.push(`${first ? `<h2><i>${si + 2}</i>${esc(tSec(sec))}</h2>` : ""}<table class="sa-pt"><thead>${th}<tr class="lh"><td colspan="8">${esc(tLoc(loc) || "")}</td></tr></thead><tbody>${rows}</tbody></table>`);
+          first = false;
+        }
+      });
+    });
+    blocks.push(`<p class="sa-key">${esc(L.key)}</p>`);
+    const sig = (k, nm, pos, dt, ttl) => `<div><b>${ttl}</b><br>${L.name}: ${esc(so[nm] || "")}<br>${L.pos}: ${esc(so[pos] || "")}<br>${L.sig}:${so[k] ? `<img src="${esc(so[k])}" alt="">` : `<div class="ln"></div>`}${L.date}: ${esc(so[dt] ? rDate(so[dt], lang) : "")}</div>`;
+    blocks.push(`<h2><i>7</i>${L.so}</h2><table class="sf-t sa-sot">${SA_SO.map(([k]) => `<tr><th style="width:38%">${esc(L.SO[k])}</th><td>${esc(so[k] || "")}</td></tr>`).join("")}</table>
+      <p style="font-size:11px;margin:8px 0 0"><b>${esc(L.conf)}</b></p><div class="sa-sigs">${sig("gid_sig", "gid_name", "gid_pos", "gid_date", L.forGid)}${sig("cl_sig", "cl_name", "cl_pos", "cl_date", L.forCl)}</div>`);
+    const photos = S.all.flatMap((x) => ((it[x.ref] || {}).photos || []).map((p, j) => ({ src: p, cap: saPhotoRef(a, x.ref, j) + " · " + x.el })));
+    sfCss(); saCss();
+    await makePdf({ lang, no: a.sa_no, fileName: a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + "-" + (km ? "KH" : "EN") + ".pdf",
+      head: `<div class="rp-top">${pdfLogo()}<div class="rp-title"><h1 class="sf-h1">${kmTitle(L.title, lang)}</h1><small>${esc(a.sa_no)} · ${esc(L.sub)}</small><span class="rp-sess">${esc(saLabel(a))}</span></div></div>`,
+      mini: (t) => `<div class="rp-mini"><span><b>${t}</b> · ${esc(a.sa_no)} · ${esc(saLabel(a))}</span><span>Green In Design</span></div>`,
+      contTitle: L.title + " (" + L.cont + ")", photoTitle: L.photos, blocks, photos,
+      footLeft: esc(L.title) + " · " + esc(pdfGenerated(lang)), pageLabel: L.page });
+  }
+
+  // ---------- Excel: the same checklist file, filled in ----------
+  async function saExcel(a) {
+    toast("Making the Excel file…");
+    try {
+      await loadScript(ZIP_LIB);
+      const r = await fetch(SA_FORM + ".xlsx"); if (!r.ok) throw new Error("checklist file not found");
+      const zip = await window.JSZip.loadAsync(await r.arrayBuffer()), it = a.items || {}, so = a.signoff || {};
+      const xe = (t) => String(t == null ? "" : t).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const setCell = (xml, ref, val) => { const re = new RegExp(`<c r="${ref}"( s="\\d+")?[^>]*?(?:/>|>[\\s\\S]*?</c>)`);
+        return re.test(xml) ? xml.replace(re, (m0, st) => `<c r="${ref}"${st || ""} t="inlineStr"><is><t xml:space="preserve">${xe(val)}</t></is></c>`) : xml; };
+      const head = (xml) => { [["A4", "House / plot no.: " + (a.house_no || "")], ["C4", "House type: " + (a.house_type || "")], ["D4", "Date: " + (a.survey_date ? fmtDate(a.survey_date) : "")],
+        ["F4", "Surveyed by: " + staffNamesText(a.surveyed_by)], ["L4", "Weather: " + (a.weather || "")], ["L1", a.project_name || ""]].forEach(([c, v]) => { xml = setCell(xml, c, v); }); return xml; };
+      const cols = ["E", "F", "G", "H", "I"];
+      for (let n = 1; n <= 6; n++) {
+        const path = "xl/worksheets/sheet" + n + ".xml", f = zip.file(path); if (!f) continue;
+        let xml = head(await f.async("string"));
+        if (n <= 5) {
+          const sec = SA_SECS[n - 1];
+          [...xml.matchAll(/<c r="A(\d+)"[^>]*t="inlineStr"><is><t>([^<]+)<\/t><\/is><\/c>/g)].forEach(([, row, ref]) => { const v = it[ref]; if (!v) return;
+            cols.forEach((c, i) => { xml = setCell(xml, c + row, SA_ST[i] === v.st ? "☑" : "☐"); });
+            xml = setCell(xml, "J" + row, v.st === "Done" ? "100%" : v.pct ? v.pct + "%" : "");
+            xml = setCell(xml, "K" + row, v.cond ? v.cond + " " + saCondName(v.cond) : "G  F  P  U");
+            xml = setCell(xml, "L" + row, v.act ? v.act + " " + saActName(v.act) : "A  R  X  T  N");
+            xml = setCell(xml, "M" + row, (v.photos || []).map((_, j) => saPhotoRef(a, ref, j)).join(", "));
+            xml = setCell(xml, "N" + row, v.rem || ""); });
+          // own items (added in the app) go in the notes box at the bottom of their section
+          const ex = (a.extra || []).filter((x) => x.sec === sec);
+          if (ex.length) { const m = xml.match(/<c r="A(\d+)"[^>]*><is><t>Notes \/ sketch<\/t>/); if (m) { const row = Number(m[1]) + 1;
+            xml = setCell(xml, "A" + row, ex.map((x) => { const v = it[x.ref] || {}; return x.ref + " " + x.el + ": " + [v.st, v.pct && v.pct + "%", v.cond && saCondName(v.cond), v.act && saActName(v.act), v.rem].filter(Boolean).join(" · "); }).join("\n")); } }
+        } else {
+          [["A10", so.overall], ["A13", so.unsafe], ["A16", so.test], ["A19", so.hidden], ["A22", so.leftover], ["A25", so.other],
+            ["B31", so.gid_name], ["J31", so.cl_name], ["B33", so.gid_pos], ["J33", so.cl_pos], ["B35", so.gid_sig ? "(signed in the GID app)" : ""], ["J35", so.cl_sig ? "(signed in the GID app)" : ""],
+            ["B37", so.gid_date ? fmtDate(so.gid_date) : ""], ["J37", so.cl_date ? fmtDate(so.cl_date) : ""]].forEach(([c, v]) => { if (v) xml = setCell(xml, c, v); });
+        }
+        zip.file(path, xml);
+      }
+      const blob = await zip.generateAsync({ type: "blob", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      deliverFile(blob, a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + ".xlsx");
+    } catch (err) { toast("Could not make the Excel file: " + ((err && err.message) || err), true); }
+  }
+
+  // ---------- presentation: PDF slides and PowerPoint ----------
+  function saSlideList(a) {
+    const S = saStats(a), it = a.items || {}, out = [{ k: "cover" }, { k: "sum" }];
+    const issues = [...S.unsafe, ...S.rework.filter((x) => !S.unsafe.includes(x)), ...S.test.filter((x) => !S.unsafe.includes(x) && !S.rework.includes(x))];
+    for (let i = 0; i < issues.length; i += 8) out.push({ k: "issues", l: issues.slice(i, i + 8), part: i / 8 + 1, parts: Math.ceil(issues.length / 8) });
+    const ph = S.all.flatMap((x) => ((it[x.ref] || {}).photos || []).map((p, j) => ({ src: p, cap: saPhotoRef(a, x.ref, j), el: x.el, v: it[x.ref] })));
+    for (let i = 0; i < ph.length; i += 6) out.push({ k: "photos", ph: ph.slice(i, i + 6), part: i / 6 + 1, parts: Math.ceil(ph.length / 6) });
+    out.push({ k: "so" });
+    return out;
+  }
+  function saSlideHtml(a, s, n) {
+    const S = saStats(a), it = a.items || {}, so = a.signoff || {}, e = esc, logo = LOGO_DATA || "img/logo-landscape.png", pg = s.parts > 1 ? " · " + s.part + "/" + s.parts : "";
+    const top = (k, t) => `<div class="top"><div><div class="k">${e(k)}</div><h2>${e(t)}</h2></div><img src="${logo}" alt=""></div>`;
+    const ft = `<div class="ft"><span>Green In Design · Site assessment</span><span>${e(a.sa_no)} · ${e(saLabel(a))} · ${n}</span></div>`;
+    const tagOf = (v) => v.cond === "U" ? "bd" : v.st === "Rework" || v.act === "X" ? "wr" : v.act === "T" ? "" : "ok";
+    if (s.k === "cover") return `<div class="gs green"><div style="position:absolute;right:-120px;top:50%;transform:translateY(-50%);width:620px;height:620px;background:url('img/logo-mark.png') center/contain no-repeat;opacity:.08;filter:brightness(0) invert(1)"></div>
+      <div style="position:absolute;left:64px;top:60px;background:#fff;border-radius:14px;padding:10px 16px"><img src="${logo}" style="height:40px;display:block" alt=""></div>
+      <div style="position:absolute;left:64px;top:200px;right:380px"><div style="font-size:15px;font-weight:700;letter-spacing:.2em;color:#bfe3c8">SITE ASSESSMENT · ${e(a.sa_no)}</div>
+      <div style="font-size:${String(a.project_name || "").length > 28 ? 38 : 48}px;font-weight:800;line-height:1.1;margin:14px 0 18px">${e(a.project_name)}</div><div style="font-size:24px;color:#dceee0">House / plot ${e(a.house_no)}${a.house_type ? " · " + e(a.house_type) : ""}</div>
+      <div style="display:flex;gap:14px;margin-top:40px"><div class="gcp"><small>DONE (EST.)</small><b>${S.pct == null ? "—" : S.pct + "%"}</b></div><div class="gcp"><small>CHECKED</small><b>${S.filled}/${S.all.length}</b></div><div class="gcp"><small>UNSAFE</small><b>${S.unsafe.length}</b></div></div></div>
+      <div style="position:absolute;left:64px;bottom:40px;color:#bfe3c8;font-size:14px">${e([a.survey_date ? fmtDate(a.survey_date) : "", "Surveyed by " + staffNamesText(a.surveyed_by)].filter(Boolean).join(" · "))}</div></div>`;
+    if (s.k === "sum") return `<div class="gs">${top("SUMMARY", "Where the house stands")}<div class="body" style="display:grid;grid-template-columns:1.25fr 1fr;gap:36px">
+      <table><thead><tr><th>Section</th><th style="width:150px">Checked</th><th style="width:270px">Avg % done</th></tr></thead><tbody>${S.secs.map((x) => `<tr><td><b>${e(x.sec)}</b></td><td>${x.filled} / ${x.n}</td><td><div style="display:flex;align-items:center;gap:10px"><div style="flex:1;height:12px;background:#e8eee9;border-radius:9px"><div style="height:12px;border-radius:9px;background:#2f8a4f;width:${x.pct || 0}%"></div></div><b>${x.pct == null ? "—" : x.pct + "%"}</b></div></td></tr>`).join("")}</tbody></table>
+      <div class="kp" style="grid-template-columns:1fr 1fr;align-content:start"><div><small>Unsafe</small><b style="font-size:34px;color:#b3261e">${S.unsafe.length}</b></div><div><small>Rework / redo</small><b style="font-size:34px;color:#9a6a00">${S.rework.length}</b></div>
+      <div><small>Test further</small><b style="font-size:34px;color:#1d4fa3">${S.test.length}</b></div><div><small>Photos</small><b style="font-size:34px">${S.photos}</b></div>
+      <div style="grid-column:1/3"><small>By level</small><b style="font-size:16px;line-height:1.6">${S.locs.filter((x) => x.pct != null).map((x) => e(x.loc) + " " + x.pct + "%").join(" · ") || "—"}</b></div></div></div>${ft}</div>`;
+    if (s.k === "issues") return `<div class="gs">${top("NEEDS ATTENTION", "Unsafe, rework and items to test" + pg)}<div class="body"><table><thead><tr><th style="width:90px">Ref</th><th>Element</th><th style="width:220px">Finding</th><th style="width:330px">Remarks / qty</th></tr></thead><tbody>
+      ${s.l.map((x) => { const v = it[x.ref] || {}; return `<tr><td><b>${e(x.ref)}</b><br><small style="color:#7b8b80">${e(x.loc || "")}</small></td><td>${e(x.el)}</td><td><span class="tag ${tagOf(v)}">${e([v.cond && saCondName(v.cond), v.act && saActName(v.act)].filter(Boolean).join(" · ") || v.st)}</span></td><td>${e(v.rem || "")}</td></tr>`; }).join("")}</tbody></table></div>${ft}</div>`;
+    if (s.k === "photos") { const c = s.ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, rows = Math.ceil(c / cols), h = c === 1 ? 420 : rows === 1 ? 360 : 190;
+      return `<div class="gs">${top("PHOTO LOG", "What we found on site" + pg)}<div class="body" style="top:128px;display:grid;grid-template-columns:repeat(${cols},1fr);gap:16px 22px;align-content:start">${s.ph.map((p) => `<div><div style="height:${h}px;border-radius:14px;background:#eef3ee url('${cssUrl(p.src)}') center/cover"></div><div style="font-size:14px;margin-top:6px"><b>${e(p.cap)}</b> · ${e(p.el.length > 60 ? p.el.slice(0, 58) + "…" : p.el)}</div></div>`).join("")}</div>${ft}</div>`; }
+    return `<div class="gs">${top("JOINT SURVEY SIGN-OFF", "Summary of findings")}<div class="body" style="display:grid;grid-template-columns:1.4fr 1fr;gap:34px">
+      <table><tbody>${SA_SO.map(([k, l]) => `<tr><td style="width:44%;color:#5d6e63">${e(l)}</td><td><b>${e(so[k] || "—")}</b></td></tr>`).join("")}</tbody></table>
+      <div style="display:flex;flex-direction:column;gap:16px">${[["For GID", so.gid_name, so.gid_pos, so.gid_sig], ["For the client", so.cl_name, so.cl_pos, so.cl_sig]].map(([t, nm, ps, sg]) => `<div style="border:1px solid #dfe8e1;border-radius:16px;padding:16px 20px"><div class="k">${e(t)}</div><div style="font-size:20px;font-weight:700;margin-top:6px">${e(nm || "—")}</div><div style="color:#5d6e63">${e(ps || "")}</div>${sg ? `<img src="${e(sg)}" style="height:70px;margin-top:6px" alt="">` : `<div style="height:70px;border-bottom:1px solid #aaa"></div>`}</div>`).join("")}</div></div>${ft}</div>`;
+  }
+  async function saSlidesPdf(a) {
+    ensureSlideCss(); toast("Making the slides…");
+    const host = document.createElement("div"); host.className = "notr nonames"; host.style.cssText = "position:fixed;left:-20000px;top:0;width:1280px"; document.body.appendChild(host);
+    try {
+      await Promise.all(PDF_LIBS.map(loadScript));
+      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 4000))]).catch(() => {});
+      host.innerHTML = saSlideList(a).map((s, i) => saSlideHtml(a, s, i + 1)).join("");
+      for (const el of host.querySelectorAll('[style*="url("]')) { const st = el.getAttribute("style"), m = /url\('([^']+)'\)/.exec(st); if (m && isRef(m[1])) el.setAttribute("style", st.replace(m[0], "url('" + (await resolveRef(m[1])) + "')")); }
+      await resolveRefsIn(host).catch(() => {});
+      await pdfLocalizeImgs(host);
+      await new Promise((r) => setTimeout(r, 300));
+      const pdf = new window.jspdf.jsPDF({ orientation: "landscape", unit: "px", format: [1280, 720], compress: true, hotfixes: ["px_scaling"] });
+      const pages = [...host.querySelectorAll(".gs")];
+      for (let i = 0; i < pages.length; i++) {
+        const cv = await pdfCanvas(pages[i], { scale: isIOS() ? 1.2 : 1.5, useCORS: true, backgroundColor: "#ffffff", logging: false });
+        if (i) pdf.addPage([1280, 720], "landscape");
+        pdf.addImage(cv.toDataURL("image/jpeg", 0.88), "JPEG", 0, 0, 1280, 720); cv.width = cv.height = 0;
+      }
+      host.remove();
+      pdfDeliver(pdf.output("blob"), a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + "-slides.pdf");
+    } catch (err) { host.remove(); toast("Could not make the slides: " + ((err && err.message) || err), true); }
+  }
+  async function saPptx(a) {
+    toast("Making the PowerPoint…");
+    try {
+      await loadScript(PPTX_LIB);
+      const S = saStats(a), it = a.items || {}, so = a.signoff || {}, P = new window.PptxGenJS(); P.layout = "LAYOUT_WIDE"; P.title = a.sa_no + " " + saLabel(a); P.company = "Green In Design Co., Ltd";
+      const FONT = "Calibri", G = "1F6B3A", INK = "17301F", MUTE = "5D6E63", logo = await asDataUrl("img/logo-landscape.png"), list = saSlideList(a);
+      const toJpeg = async (src) => { const d = await asDataUrl(src); if (!d) return null; try { const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d; });
+        const k = Math.min(1, 1400 / (im.naturalWidth || 1400)), cv = document.createElement("canvas"); cv.width = Math.round((im.naturalWidth || 1400) * k); cv.height = Math.round((im.naturalHeight || 900) * k); cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); return cv.toDataURL("image/jpeg", 0.85); } catch (e) { return null; } };
+      const head = (sl, k, t) => { sl.addText(k, { x: 0.6, y: 0.35, w: 9, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: "2F8A4F", charSpacing: 2 }); sl.addText(t, { x: 0.6, y: 0.62, w: 10, h: 0.6, fontFace: FONT, fontSize: 28, bold: true, color: INK, fit: "shrink" });
+        if (logo) sl.addImage({ data: logo, x: 11.0, y: 0.42, w: 1.75, h: 0.45, sizing: { type: "contain", w: 1.75, h: 0.45 } }); };
+      const foot = (sl, n) => sl.addText(a.sa_no + " · " + saLabel(a) + " · " + n, { x: 0.6, y: 7.0, w: 12.13, h: 0.3, fontFace: FONT, fontSize: 9, color: "7B8B80", align: "right" });
+      const opt = { fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", pt: 0.5, color: "DFE8E1" }, valign: "middle" }, hd = (t) => ({ text: t, options: { bold: true, fill: { color: "EEF5EF" } } });
+      for (let i = 0; i < list.length; i++) { const s = list[i], sl = P.addSlide(), n = i + 1, pg = s.parts > 1 ? " · " + s.part + "/" + s.parts : "";
+        if (s.k === "cover") { sl.background = { color: G }; sl.addText("SITE ASSESSMENT · " + a.sa_no, { x: 0.8, y: 2.0, w: 11, h: 0.4, fontFace: FONT, fontSize: 14, bold: true, color: "BFE3C8", charSpacing: 3 });
+          sl.addText(a.project_name || "", { x: 0.8, y: 2.5, w: 11.5, h: 1.2, fontFace: FONT, fontSize: 40, bold: true, color: "FFFFFF", fit: "shrink" });
+          sl.addText("House / plot " + (a.house_no || "") + (a.house_type ? " · " + a.house_type : ""), { x: 0.8, y: 3.7, w: 11, h: 0.5, fontFace: FONT, fontSize: 20, color: "DCEEE0" });
+          sl.addText("Done (est.) " + (S.pct == null ? "—" : S.pct + "%") + "   ·   Checked " + S.filled + "/" + S.all.length + "   ·   Unsafe " + S.unsafe.length, { x: 0.8, y: 4.6, w: 11, h: 0.5, fontFace: FONT, fontSize: 18, bold: true, color: "FFFFFF" });
+          sl.addText([a.survey_date ? fmtDate(a.survey_date) : "", "Surveyed by " + staffNamesText(a.surveyed_by)].filter(Boolean).join(" · "), { x: 0.8, y: 6.7, w: 11, h: 0.4, fontFace: FONT, fontSize: 12, color: "BFE3C8" });
+          if (logo) { sl.addShape(P.ShapeType.roundRect, { x: 0.8, y: 0.6, w: 2.4, h: 0.75, fill: { color: "FFFFFF" }, line: { color: "FFFFFF" }, rectRadius: 0.1 }); sl.addImage({ data: logo, x: 0.95, y: 0.7, w: 2.1, h: 0.55, sizing: { type: "contain", w: 2.1, h: 0.55 } }); }
+          continue; }
+        if (s.k === "sum") { head(sl, "SUMMARY", "Where the house stands");
+          sl.addTable([[hd("Section"), hd("Checked"), hd("Avg % done")], ...S.secs.map((x) => [x.sec, x.filled + " / " + x.n, x.pct == null ? "—" : x.pct + "%"]), [hd("Overall"), hd(S.filled + " / " + S.all.length), hd(S.pct == null ? "—" : S.pct + "%")]], Object.assign({ x: 0.6, y: 1.5, w: 7.2, colW: [3.4, 1.8, 2.0] }, opt));
+          [["Unsafe", S.unsafe.length, "B3261E"], ["Rework / redo", S.rework.length, "9A6A00"], ["Test further", S.test.length, "1D4FA3"], ["Photos", S.photos, INK]].forEach(([l, v, c], j) => {
+            const x = 8.3 + (j % 2) * 2.3, y = 1.5 + Math.floor(j / 2) * 1.5; sl.addShape(P.ShapeType.roundRect, { x, y, w: 2.1, h: 1.3, fill: { color: "FBFDFB" }, line: { color: "DFE8E1" }, rectRadius: 0.12 });
+            sl.addText(l.toUpperCase(), { x: x + 0.15, y: y + 0.1, w: 1.9, h: 0.3, fontFace: FONT, fontSize: 9, bold: true, color: MUTE }); sl.addText(String(v), { x: x + 0.15, y: y + 0.45, w: 1.9, h: 0.7, fontFace: FONT, fontSize: 30, bold: true, color: c }); });
+          foot(sl, n); continue; }
+        if (s.k === "issues") { head(sl, "NEEDS ATTENTION", "Unsafe, rework and items to test" + pg);
+          sl.addTable([[hd("Ref"), hd("Element"), hd("Finding"), hd("Remarks / qty")], ...s.l.map((x) => { const v = it[x.ref] || {}; return [x.ref, x.el, [v.cond && saCondName(v.cond), v.act && saActName(v.act)].filter(Boolean).join(" · ") || v.st || "", v.rem || ""]; })],
+            Object.assign({ x: 0.6, y: 1.45, w: 12.1, colW: [1.0, 5.2, 2.4, 3.5], fontSize: 11, autoPage: false }, opt)); foot(sl, n); continue; }
+        if (s.k === "photos") { head(sl, "PHOTO LOG", "What we found on site" + pg); const c = s.ph.length, cols = c === 1 ? 1 : c === 2 || c === 4 ? 2 : 3, w = (12.1 - (cols - 1) * 0.3) / cols, h = c <= 3 ? 4.4 : 2.2;
+          for (let j = 0; j < c; j++) { const p = s.ph[j], x = 0.6 + (j % cols) * (w + 0.3), y = 1.45 + Math.floor(j / cols) * (h + 0.55), d = await toJpeg(p.src);
+            if (d) sl.addImage({ data: d, x, y, w, h, sizing: { type: "cover", w, h } }); sl.addText(p.cap + " · " + p.el, { x, y: y + h + 0.02, w, h: 0.4, fontFace: FONT, fontSize: 10, color: INK, fit: "shrink" }); }
+          foot(sl, n); continue; }
+        head(sl, "JOINT SURVEY SIGN-OFF", "Summary of findings");
+        sl.addTable(SA_SO.map(([k, l]) => [{ text: l, options: { color: MUTE } }, { text: so[k] || "—", options: { bold: true } }]), Object.assign({ x: 0.6, y: 1.45, w: 7.4, colW: [3.0, 4.4], fontSize: 11 }, opt));
+        for (const [j, [t, nm, ps, sg]] of [["For GID", so.gid_name, so.gid_pos, so.gid_sig], ["For the client", so.cl_name, so.cl_pos, so.cl_sig]].entries()) { const y = 1.45 + j * 2.6;
+          sl.addShape(P.ShapeType.roundRect, { x: 8.4, y, w: 4.3, h: 2.35, fill: { color: "FBFDFB" }, line: { color: "DFE8E1" }, rectRadius: 0.12 });
+          sl.addText(t.toUpperCase(), { x: 8.6, y: y + 0.1, w: 4, h: 0.3, fontFace: FONT, fontSize: 10, bold: true, color: "2F8A4F" }); sl.addText([nm, ps].filter(Boolean).join(", ") || "—", { x: 8.6, y: y + 0.45, w: 4, h: 0.4, fontFace: FONT, fontSize: 14, bold: true, color: INK });
+          const d = sg ? await asDataUrl(sg) : null; if (d) sl.addImage({ data: d, x: 8.6, y: y + 0.95, w: 2.6, h: 0.95, sizing: { type: "contain", w: 2.6, h: 0.95 } }); }
+        foot(sl, n);
+      }
+      const blob = await P.write({ outputType: "blob" });
+      deliverFile(blob instanceof Blob ? blob : new Blob([blob], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }), a.sa_no + "-" + String(a.house_no || "").replace(/[^\w-]+/g, "") + ".pptx");
+    } catch (err) { toast("Could not make the PowerPoint: " + ((err && err.message) || err), true); }
+  }
+
   // ---------- SVR PDF (Option B: Site Visit & Survey Report) ----------
   const SVT = {
     en: { title: "Site Visit & Survey Report", form: "Form GID-SVR-B", details: "Visit details", client: "Client / prospect", contact: "Contact", address: "Site address", gps: "GPS pin", visit: "Visit date / time", by: "Visited by",

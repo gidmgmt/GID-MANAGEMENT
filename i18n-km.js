@@ -1372,3 +1372,29 @@ Object.assign(window.GID_KM, { "🔔 Remind": "🔔 រំលឹក", "Already r
   "The reminder could not be sent. Try again.": "មិនអាចផ្ញើការរំលឹកបានទេ។ សូមព្យាយាមម្តងទៀត។" });
 window.GID_KM_PATTERNS.push([/^Reminder sent to (.+)\.$/, (m) => "បានផ្ញើការរំលឹកទៅ " + m[1] + "។"]);
 Object.assign(window.GID_KM, { "You cannot send this reminder.": "អ្នកមិនអាចផ្ញើការរំលឹកនេះបានទេ។" });
+// v82: site assessments
+Object.assign(window.GID_KM, {
+  "Site assessments": "ការវាយតម្លៃទីតាំង", "Site assessment": "ការវាយតម្លៃទីតាំង", "+ New assessment": "+ ការវាយតម្លៃថ្មី", "New site assessment": "ការវាយតម្លៃទីតាំងថ្មី",
+  "⬇ Blank checklist · PDF": "⬇ បញ្ជីត្រួតពិនិត្យទទេ · PDF", "⬇ Blank checklist · Excel": "⬇ បញ្ជីត្រួតពិនិត្យទទេ · Excel",
+  "The blank checklist (Structure, Architecture, MEP, ELV, Landscape, Joint survey sign-off) to print and fill in by hand. One house = one assessment.": "បញ្ជីត្រួតពិនិត្យទទេ (រចនាសម្ព័ន្ធ ស្ថាបត្យកម្ម MEP ELV ទេសភាព និងការចុះហត្ថលេខា) សម្រាប់បោះពុម្ព និងបំពេញដោយដៃ។ ផ្ទះមួយ = ការវាយតម្លៃមួយ។",
+  "Site assessments: the GID site assessment checklist, filled in on the phone. One house = one assessment.": "ការវាយតម្លៃទីតាំង៖ បញ្ជីត្រួតពិនិត្យរបស់ GID បំពេញលើទូរស័ព្ទ។ ផ្ទះមួយ = ការវាយតម្លៃមួយ។",
+  "No site assessments yet.": "មិនទាន់មានការវាយតម្លៃទីតាំងនៅឡើយ។", "Project name": "ឈ្មោះគម្រោង", "House / plot no.": "ផ្ទះ / ឡូតិ៍លេខ", "House type": "ប្រភេទផ្ទះ", "Weather": "អាកាសធាតុ", "Surveyed by": "ស្ទង់ដោយ",
+  "Structure": "រចនាសម្ព័ន្ធ", "Architecture": "ស្ថាបត្យកម្ម", "Landscape": "ទេសភាព", "Joint survey sign-off": "ការចុះហត្ថលេខាលើការស្ទង់រួមគ្នា", "not signed": "មិនទាន់ចុះហត្ថលេខា", "signed": "បានចុះហត្ថលេខា",
+  "Ground floor": "ជាន់ផ្ទាល់ដី", "First floor": "ជាន់ទី១", "Second floor": "ជាន់ទី២", "Roof": "ដំបូល", "All": "ទាំងអស់",
+  "Status": "ស្ថានភាព", "% done": "% រួចរាល់", "Condition": "លក្ខខណ្ឌ", "Action": "សកម្មភាព", "Photos (as many as you need)": "រូបថត (ច្រើនតាមត្រូវការ)", "Remarks / qty": "កំណត់សម្គាល់ / បរិមាណ",
+  "Done": "រួចរាល់", "Partial": "ធ្វើបានខ្លះ", "Not started": "មិនទាន់ចាប់ផ្តើម", "Rework": "ធ្វើឡើងវិញ", "N/A": "មិនពាក់ព័ន្ធ",
+  "G Good": "G ល្អ", "F Fair": "F មធ្យម", "P Poor": "P ខ្សោយ", "U Unsafe": "U គ្មានសុវត្ថិភាព",
+  "A Accept": "A ទទួលយក", "R Repair": "R ជួសជុល", "X Remove & redo": "X រុះធ្វើឡើងវិញ", "T Test further": "T តេស្តបន្ថែម", "N New work": "N ការងារថ្មី",
+  "Camera": "កាមេរ៉ា", "Gallery": "រូបភាព", "empty": "ទទេ", "+ Add item": "+ បន្ថែមចំណុច", "Remove this item": "លុបចំណុចនេះ", "Type what to look for first.": "សូមវាយអ្វីដែលត្រូវពិនិត្យជាមុនសិន។",
+  "Summary of findings": "សេចក្តីសង្ខេបនៃការរកឃើញ", "Fill from the checklist": "បំពេញពីបញ្ជីត្រួតពិនិត្យ", "For GID": "តំណាង GID", "For the client": "តំណាងអតិថិជន", "Signature (finger)": "ហត្ថលេខា (ម្រាមដៃ)",
+  "Sign again": "ចុះហត្ថលេខាម្តងទៀត", "Clear": "លុបចេញ", "Name": "ឈ្មោះ", "Position": "តួនាទី",
+  "Overall condition / % complete (estimate)": "ស្ថានភាពទូទៅ / % រួចរាល់ (ប៉ាន់ស្មាន)", "Major structural concerns (Unsafe items, refs)": "បញ្ហារចនាសម្ព័ន្ធធំៗ (ចំណុចគ្មានសុវត្ថិភាព)",
+  "Items needing further testing (refs)": "ចំណុចត្រូវតេស្តបន្ថែម", "Hidden work not tested - to be priced as replace or excluded": "ការងារលាក់មិនបានតេស្ត - គិតថ្លៃជំនួស ឬដកចេញ",
+  "Leftover materials on site & agreed ownership": "សម្ភារៈនៅសល់លើទីតាំង និងម្ចាស់កម្មសិទ្ធិ", "Other remarks": "កំណត់សម្គាល់ផ្សេងៗ",
+  "We confirm this record shows the condition of the house as surveyed on the date above. It forms the baseline for the lump-sum price.": "យើងបញ្ជាក់ថា កំណត់ត្រានេះបង្ហាញពីស្ថានភាពផ្ទះ ដូចបានស្ទង់នៅកាលបរិច្ឆេទខាងលើ។ វាជាមូលដ្ឋានសម្រាប់តម្លៃម៉ៅការសរុប។",
+  "Save assessment": "រក្សាទុកការវាយតម្លៃ", "Edit / fill in": "កែ / បំពេញ", "▶ Presentation (PDF)": "▶ បទបង្ហាញ (PDF)", "PowerPoint": "PowerPoint", "Mark checked": "សម្គាល់ថាបានពិនិត្យ", "Undo checked": "ដកការពិនិត្យវិញ",
+  "Checked": "បានពិនិត្យ", "Signed": "បានចុះហត្ថលេខា", "Draft": "ព្រាង", "By section": "តាមផ្នែក", "Needs attention": "ត្រូវយកចិត្តទុកដាក់", "Section": "ផ្នែក", "Items checked": "ចំណុចបានពិនិត្យ", "Avg % done": "% ជាមធ្យមរួចរាល់",
+  "Nothing marked Unsafe, Rework or Test further.": "គ្មានចំណុច គ្មានសុវត្ថិភាព ធ្វើឡើងវិញ ឬតេស្តបន្ថែមទេ។", "Making the Excel file…": "កំពុងបង្កើតឯកសារ Excel…", "Making the PowerPoint…": "កំពុងបង្កើត PowerPoint…",
+  "Kept as a draft. Open Site visits → Site assessments to continue.": "បានរក្សាទុកជាព្រាង។ បើក ការចុះពិនិត្យទីតាំង → ការវាយតម្លៃទីតាំង ដើម្បីបន្ត។", "Progress": "វឌ្ឍនភាព", "Site": "ទីតាំង", "Site visit": "ការចុះពិនិត្យទីតាំង"
+});
+window.GID_KM_PATTERNS.push([/^(\d+) \/ (\d+) items checked$/, (m) => "បានពិនិត្យ " + m[1] + " / " + m[2] + " ចំណុច"]);

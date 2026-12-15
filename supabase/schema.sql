@@ -8,6 +8,7 @@
 drop table if exists public.announcements cascade;
 drop table if exists public.medal_awards cascade;
 drop table if exists public.weekly_reports cascade;
+drop table if exists public.site_assessments cascade;
 drop table if exists public.work_status cascade;
 drop table if exists public.holidays cascade;
 drop table if exists public.events cascade;
@@ -659,6 +660,31 @@ create table public.work_status (
   updated_at timestamptz
 );
 
+create table public.site_assessments (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  sa_no text,
+  status text,
+  project_name text,
+  house_no text,
+  house_type text,
+  survey_date date,
+  weather text,
+  surveyed_by text,
+  lat numeric,
+  lng numeric,
+  site_visit_id text,
+  items jsonb,
+  extra jsonb,
+  signoff jsonb,
+  author_id text,
+  checked_by text,
+  checked_at timestamptz,
+  removed_at timestamptz,
+  removed_by text,
+  removed_reason text
+);
+
 create table public.weekly_reports (
   id text primary key default gen_random_uuid()::text,
   created_at timestamptz not null default now(),
@@ -793,6 +819,8 @@ alter table public.holidays enable row level security;
 create policy "demo open access" on public.holidays for all to anon, authenticated using (true) with check (true);
 alter table public.work_status enable row level security;
 create policy "demo open access" on public.work_status for all to anon, authenticated using (true) with check (true);
+alter table public.site_assessments enable row level security;
+create policy "demo open access" on public.site_assessments for all to anon, authenticated using (true) with check (true);
 alter table public.weekly_reports enable row level security;
 create policy "demo open access" on public.weekly_reports for all to anon, authenticated using (true) with check (true);
 alter table public.medal_awards enable row level security;
@@ -3018,3 +3046,18 @@ begin
   perform cron.schedule('gid-rr-design-remind-sat', '30 4 * * 6', $c$select private.gid_report_reminders('design_remind')$c$);
   perform cron.schedule('gid-rr-design-late-sat',   '15 5 * * 6', $c$select private.gid_report_reminders('design_late')$c$);
 end $$;
+
+-- v82 (asked by Jack): site assessments (GID site assessment checklist, one house = one assessment), in the Site visits module.
+create table if not exists public.site_assessments (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  sa_no text, status text, project_name text, house_no text, house_type text, survey_date date, weather text, surveyed_by text,
+  lat numeric, lng numeric, site_visit_id text, items jsonb, extra jsonb, signoff jsonb, author_id text, checked_by text, checked_at timestamptz,
+  removed_at timestamptz, removed_by text, removed_reason text
+);
+alter table public.site_assessments enable row level security;
+drop policy if exists "signed-in staff" on public.site_assessments;
+create policy "signed-in staff" on public.site_assessments for all to anon, authenticated
+  using ((select public.gid_req_staff()) is not null) with check ((select public.gid_req_staff()) is not null);
+grant select, insert, update on public.site_assessments to anon, authenticated;
+revoke delete on public.site_assessments from anon, authenticated;
