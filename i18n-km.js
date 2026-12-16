@@ -1449,3 +1449,4 @@ Object.assign(window.GID_KM, { "Please fill in project name, type of project and
 Object.assign(window.GID_KM, { "Saving… (photos may take a moment)": "កំពុងរក្សាទុក… (រូបថតអាចចំណាយពេលបន្តិច)" });
 window.GID_KM_PATTERNS.push([/^Uploading photos… (\d+) left$/, (m) => "កំពុងផ្ទុករូបថត… នៅសល់ " + m[1]]);
 Object.assign(window.GID_KM, { "New version ready. Your work is saved first, then the app updates.": "កំណែថ្មីរួចរាល់។ ការងាររបស់អ្នកនឹងរក្សាទុកមុន រួចកម្មវិធីនឹងធ្វើបច្ចុប្បន្នភាព។", "Update now": "ធ្វើបច្ចុប្បន្នភាពឥឡូវ", "Saving your work, then updating…": "កំពុងរក្សាទុកការងារ រួចធ្វើបច្ចុប្បន្នភាព…" });
+window.GID_KM_PATTERNS.push([/^(\d+) photo\(s\) not sent yet were found on this phone: sending them now$/, (m) => "រកឃើញរូបថត " + m[1] + " មិនទាន់ផ្ញើក្នុងទូរស័ព្ទនេះ៖ កំពុងផ្ញើឥឡូវ"]);

@@ -5758,6 +5758,20 @@
   }
 
   // ---------- fill in ----------
+  // v86 (bug, Jack on site): photos waiting to upload are kept in the phone's database (IndexedDB, no size limit like drafts),
+  // so a reload, a new version or a closed window never loses them. Each one is removed after its upload is saved.
+  const SA_PEND = {
+    db: null,
+    open() { if (SA_PEND.db) return SA_PEND.db; SA_PEND.db = new Promise((res) => { try { const r = indexedDB.open("gid-sa-photos", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("p", { keyPath: "k" }); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }); return SA_PEND.db; },
+    async tx(mode, fn) { const db = await SA_PEND.open(); if (!db) return null; return new Promise((res) => { try { const t = db.transaction("p", mode), st = t.objectStore("p"), out = fn(st);
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : true); t.onerror = () => res(null); } catch (e) { res(null); } }); },
+    async tidy() { const old = Date.now() - 30 * 86400000; const all = await SA_PEND.tx("readonly", (st) => st.getAll()); for (const x of all || []) if ((x.at || 0) < old) await SA_PEND.tx("readwrite", (st) => st.delete(x.k)); },
+    key: (u, id) => Store.mode + "|" + (u ? u.id : "x") + "|" + id + "|",
+    put: (u, id, ref, data) => SA_PEND.tx("readwrite", (st) => st.put({ k: SA_PEND.key(u, id) + ref + "|" + Date.now() + Math.random().toString(36).slice(2, 6), id, ref, data, at: Date.now() })),
+    async list(u, id) { const pre = SA_PEND.key(u, id); const all = await SA_PEND.tx("readonly", (st) => st.getAll()); return (all || []).filter((x) => x.k.startsWith(pre)); },
+    async dropData(u, id, data) { const l = await SA_PEND.list(u, id); for (const x of l) if (x.data === data) await SA_PEND.tx("readwrite", (st) => st.delete(x.k)); },
+  };
   const SA_GEN = {}; let saGenNo = 0; window.GID_SA_BUSY = window.GID_SA_BUSY || { n: 0 }; const SA_BUSY = window.GID_SA_BUSY;   // v84: only the newest editor window of an assessment may save it
   function saEditor(u, a, preset) {
     const isNew = !a; a = a || {};
@@ -5772,6 +5786,7 @@
     if (draft && draft.v && draft.v.f) {
       // v85 (bug, Jack on site): a draft kept on the phone must never drop photos already saved in the database
       const dbItems = s.items; s = Object.assign(s, draft.v); s.items = s.items || {};
+      for (const v of Object.values(s.items)) if (v && v.photos) v.photos = v.photos.filter((p) => typeof p === "string" && p);   // v86: a draft too big for the phone kept empty places
       for (const [ref, v] of Object.entries(dbItems)) { const d = s.items[ref] = s.items[ref] || Object.assign({}, v), have = d.photos || [];
         d.photos = (v.photos || []).filter((p) => !have.includes(p)).concat(have); }
     }
@@ -5821,12 +5836,13 @@
             const url = (await storeFiles([p], "sa-" + ref))[0];
             const cur = s.items[ref] && s.items[ref].photos, i = cur ? cur.indexOf(p) : -1;
             if (i >= 0 && url) cur[i] = url;
+            if (url && (url !== p || window.GID_TEST_PEND)) SA_PEND.dropData(u, rec.id, p);
           } }
         const so = s.signoff || {};
         for (const k of ["gid_sig", "cl_sig"]) { const p = so[k]; if (p && /^data:/.test(p)) { const url = (await storeFiles([p], "sa-sign"))[0]; if (so[k] === p && url) so[k] = url; } } };
       const buildRow = () => { const items = {}, lv = live(), ll = parseLatLng(form.querySelector("#site_loc").value);
         for (const [ref, v] of Object.entries(s.items)) { if (!saFilled(v) || !lv.has(ref)) continue;
-          items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: v.rem || "", photos: (v.photos || []).filter((p) => Store.mode !== "supabase" || !/^data:/.test(p)) }; }
+          items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: v.rem || "", photos: (v.photos || []).filter((p) => typeof p === "string" && p && (Store.mode !== "supabase" || !/^data:/.test(p))) }; }
         const so = Object.assign({}, s.signoff || {}); ["gid_sig", "cl_sig"].forEach((k) => { if (Store.mode === "supabase" && /^data:/.test(so[k] || "")) delete so[k]; });
         return Object.assign({}, s.f, { project_name: s.f.project_name.trim(), house_no: s.f.project_type === "House" ? s.f.house_no.trim() : "", house_type: s.f.project_type === "House" ? s.f.house_type : "", items, extra: s.extra.filter((x) => lv.has(x.ref)), signoff: so,
           levels: s.levels || null, scopes: s.scopes || null, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null, site_visit_id: s.f.site_visit_id || null }); };
@@ -6010,7 +6026,7 @@
         if (t.dataset.tog) { view.open = view.open === t.dataset.tog ? null : t.dataset.tog; paintBody(); const el = body.querySelector(`[data-it="${CSS.escape(t.dataset.tog)}"]`); if (el) el.scrollIntoView({ block: "nearest" }); return; }
         if (t.dataset.f) { setItem(t.dataset.ref, t.dataset.f, t.dataset.v); paintBody(); paintTabs(); return; }
         if (t.dataset.loc !== undefined) { view.loc = t.dataset.loc; paintBody(); return; }
-        if (t.dataset.prm) { const v = s.items[t.dataset.prm]; v.photos.splice(Number(t.dataset.i), 1); later(); paintBody(); paintTabs(); return; }
+        if (t.dataset.prm) { const v = s.items[t.dataset.prm], gone = v.photos[Number(t.dataset.i)]; if (rec && typeof gone === "string" && /^data:/.test(gone)) SA_PEND.dropData(u, rec.id, gone); v.photos.splice(Number(t.dataset.i), 1); later(); paintBody(); paintTabs(); return; }
         if (t.dataset.delx) { s.extra = s.extra.filter((x) => x.ref !== t.dataset.delx); delete s.items[t.dataset.delx]; later(); paint(); return; }
         if (t.dataset.pick != null) { const p = SA_LIB[Number(t.dataset.pick)]; const inp = body.querySelector("#sa-newel"); inp.value = p.el; inp.dataset.chk = p.chk || ""; body.querySelector("#sa-addx").click(); return; }
         if (t.id === "sa-addx") { const inp = body.querySelector("#sa-newel"), el = String(inp.value || "").trim(); if (!el) return toast("Type what to look for first.", true);
@@ -6032,9 +6048,15 @@
         if (x.dataset.so) { s.signoff = s.signoff || {}; s.signoff[x.dataset.so] = x.value; later(); } });
       body.addEventListener("change", async (e) => { const x = e.target; if (!x.dataset.cam) return;
         const v = s.items[x.dataset.cam] = s.items[x.dataset.cam] || {}; v.photos = v.photos || [];
-        for (const file of x.files) { try { v.photos.push(await compressImage(file)); } catch (err) { toast("Could not read a photo", true); } }
+        for (const file of x.files) { try { const d = await compressImage(file); v.photos.push(d); if (rec && (Store.mode === "supabase" || window.GID_TEST_PEND)) SA_PEND.put(u, rec.id, x.dataset.cam, d); } catch (err) { toast("Could not read a photo", true); } }
         x.value = ""; later(); paintBody(); paintTabs(); });
       paint();
+      if (rec) SA_PEND.tidy().then(() => SA_PEND.list(u, rec.id)).then((l) => { let n = 0;
+        for (const x of l || []) { const v = s.items[x.ref] = s.items[x.ref] || {}; v.photos = (v.photos || []).filter((p) => typeof p === "string" && p);
+          if (!v.photos.includes(x.data)) { v.photos.push(x.data); n++; } }
+        const waiting = Object.values(s.items).some((v) => (v.photos || []).some((p) => typeof p === "string" && /^data:/.test(p))) || (s.signoff && /^data:/.test(s.signoff.gid_sig || s.signoff.cl_sig || ""));
+        if (n) { toast(n + " photo(s) not sent yet were found on this phone: sending them now"); paintBody(); paintTabs(); }
+        if (n || waiting || (l && l.length)) { touched = true; later(); } });
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (view.step === 1) { nextB.disabled = true; const ok = await createRec(); nextB.disabled = false; if (!ok) return; await dbSave(); return go(2); }
