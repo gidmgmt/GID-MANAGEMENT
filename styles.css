@@ -2413,7 +2413,7 @@ html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
 .sa-sugg button:hover { border-color: var(--accent, #2e8540); }
 
 /* v83: site assessment step by step: step bar, big friendly boxes, Back / Save draft / Next */
-.sa-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 0 6px; position: sticky; top: -1px; z-index: 3; background: var(--card-solid, #fff); padding: 6px 0; }
+.sa-steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin: 0 0 6px; position: sticky; top: -1px; z-index: 3; background: var(--card-solid, #fff); padding: 6px 0; }
 .sa-stp { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: transparent; padding: 6px 2px; cursor: pointer; font: inherit; color: var(--muted); min-height: 56px; border-radius: 12px; }
 .sa-stp i { font-style: normal; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; border: 2px solid var(--line); background: var(--card-solid, #fff); }
 .sa-stp span { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.15; }
@@ -2491,8 +2491,16 @@ html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
 .sa-tile.picked em { color: var(--accent); font-weight: 800; animation: saTick .3s ease-out; }
 .sa-state { transition: color .3s; }
 @media (prefers-reduced-motion: reduce) { .sa-in-r > *, .sa-in-l > *, .sa-in-up > *, .sa-stp.sa-pop i, .sa-rip, .sa-tile.picked em { animation: none !important; } }
-.sa-steps { grid-template-columns: repeat(5, minmax(0, 1fr)); } .sa-stp { min-width: 0; }
+.sa-steps { grid-template-columns: repeat(6, minmax(0, 1fr)); } .sa-stp { min-width: 0; }
 /* v85: new version banner */
 .gid-upd { position: fixed; left: 12px; right: 12px; top: calc(10px + env(safe-area-inset-top)); z-index: 9999; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 16px; background: #1f3d26; color: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 14px; max-width: 640px; margin: 0 auto; }
 .gid-upd span { flex: 1; min-width: 0; }
 .gid-upd .btn { white-space: nowrap; flex-shrink: 0; width: auto; }
+.sa-delwarn { border-color: var(--bad) !important; background: var(--bad-l) !important; }
+/* v87: Photos step */
+.sa-pcard { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 0 0 12px; background: var(--card-solid, #fff); }
+.sa-pch { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.sa-pch .tag { white-space: nowrap; }
+.sa-prem { display: block; margin-top: 8px; white-space: pre-wrap; }
+.sa-hint { margin: 4px 0 10px; }
+@media (max-width: 640px) { .sa-pch { flex-direction: column; } }

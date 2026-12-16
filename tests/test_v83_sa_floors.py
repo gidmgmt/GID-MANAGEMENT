@@ -63,7 +63,7 @@ async def main():
         codes2 = await pg.eval_on_selector_all("#sa-floors .sa-lv .sa-code", "e => e.map(x => x.textContent)")
         check("3F" in codes2, "a floor with filled items is not removed on the first tap")
         await pg.screenshot(path=os.path.join(OUT, "setup.png"))
-        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(150)
+        await pg.locator('.sa-stp[data-go="6"]').click(); await pg.wait_for_timeout(150)
         check((await pg.locator("#sa-next").inner_text()).strip().startswith("Finish"), "last step shows Finish")
         await pg.locator("#sa-next").click(); await pg.wait_for_timeout(1200)
         r = (await pg.evaluate(f"{DB}.site_assessments"))[-1]

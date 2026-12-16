@@ -24,8 +24,8 @@ def jpgs(n):
         f = os.path.join(OUT, f"d{i:02d}.jpg"); Image.new("RGB", (64 + i, 48 + i), COLOURS[i % 5]).save(f, "JPEG"); out.append(f)
     return out
 
-GAL = ".sa-it.open input[type=file][multiple][data-cam]"
-THUMB = ".sa-it.open .sa-ph"
+GAL = '.sa-pcard[data-it="GF-02"] input[type=file][multiple][data-cam]'
+THUMB = '.sa-pcard[data-it="GF-02"] .sa-ph'
 
 async def rec_of(pg, name):
     rows = await pg.evaluate(f"{DB}.site_assessments") or []
@@ -51,6 +51,8 @@ async def open_new(pg, name):
     await pg.locator("#sa-next").click(); await pg.wait_for_timeout(700)
     await pg.locator('.sa-stp[data-go="4"]').click(); await pg.wait_for_timeout(250)
     await pg.locator(".sa-ih", has_text="GF-02").first.click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-it.open .sa-seg button[data-f="st"][data-v="Partial"]').click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(300)
 
 async def close_editor(pg):
     await pg.locator("#modal .x").first.click()
@@ -84,9 +86,8 @@ async def draft_test(b, errs, phone, label):
     await pg.locator(".sa-card", has_text=name).first.click(); await pg.wait_for_timeout(400)
     await pg.locator("#modal .btn", has_text="Continue filling in").click(); await pg.wait_for_timeout(600)
     check(await pg.locator("#saform").count() == 1, f"{label}: editor reopens")
-    if await pg.locator('.sa-stp[data-go="4"]').count():
-        await pg.locator('.sa-stp[data-go="4"]').click(); await pg.wait_for_timeout(250)
-    await pg.locator(".sa-ih", has_text="GF-02").first.click(); await pg.wait_for_timeout(300)
+    if await pg.locator('.sa-stp[data-go="5"]').count():
+        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(300)
     n = await pg.locator(THUMB).count()
     check(n == 5, f"{label}: GF-02 shows 5 photos with an older 2-photo draft (got {n})")
     srcs = await pg.eval_on_selector_all(f"{THUMB} img", "e => e.map(x => x.src)")

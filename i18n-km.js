@@ -1450,3 +1450,13 @@ Object.assign(window.GID_KM, { "Saving… (photos may take a moment)": "កំ�
 window.GID_KM_PATTERNS.push([/^Uploading photos… (\d+) left$/, (m) => "កំពុងផ្ទុករូបថត… នៅសល់ " + m[1]]);
 Object.assign(window.GID_KM, { "New version ready. Your work is saved first, then the app updates.": "កំណែថ្មីរួចរាល់។ ការងាររបស់អ្នកនឹងរក្សាទុកមុន រួចកម្មវិធីនឹងធ្វើបច្ចុប្បន្នភាព។", "Update now": "ធ្វើបច្ចុប្បន្នភាពឥឡូវ", "Saving your work, then updating…": "កំពុងរក្សាទុកការងារ រួចធ្វើបច្ចុប្បន្នភាព…" });
 window.GID_KM_PATTERNS.push([/^(\d+) photo\(s\) not sent yet were found on this phone: sending them now$/, (m) => "រកឃើញរូបថត " + m[1] + " មិនទាន់ផ្ញើក្នុងទូរស័ព្ទនេះ៖ កំពុងផ្ញើឥឡូវ"]);
+Object.assign(window.GID_KM, { "Delete forever": "លុបជាអចិន្ត្រៃយ៍", "Why delete it forever?": "ហេតុអ្វីលុបជាអចិន្ត្រៃយ៍?", "This cannot be undone.": "មិនអាចត្រឡប់វិញបានទេ។",
+  "The number does not match. Nothing was deleted.": "លេខមិនត្រូវគ្នា។ មិនបានលុបអ្វីទេ។", "Only the MD or the System Admin can do this.": "មានតែ MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះដែលអាចធ្វើបាន។",
+  "Remove it first (it must be in Removed assessments).": "សូមដកចេញជាមុនសិន (វាត្រូវតែនៅក្នុង ការវាយតម្លៃដែលបានលុប)។", "Already deleted.": "បានលុបរួចហើយ។", "Give a reason.": "សូមផ្តល់ហេតុផល។" });
+window.GID_KM_PATTERNS.push([/^Delete forever · (.+)$/, (m) => "លុបជាអចិន្ត្រៃយ៍ · " + m[1]], [/^To delete it forever, type its number: (.+)$/, (m) => "ដើម្បីលុបជាអចិន្ត្រៃយ៍ សូមវាយលេខរបស់វា៖ " + m[1]],
+  [/^(.+) deleted forever$/, (m) => m[1] + " ត្រូវបានលុបជាអចិន្ត្រៃយ៍"],
+  [/^The assessment and its (\d+) photo\(s\) are deleted\. Photos in Google Drive go to the Drive trash, which Google empties after 30 days\.$/, (m) => "ការវាយតម្លៃ និងរូបថត " + m[1] + " របស់វានឹងត្រូវលុប។ រូបថតក្នុង Google Drive ទៅធុងសំរាម Drive ដែល Google នឹងសម្អាតក្រោយ 30 ថ្ងៃ។"]);
+Object.assign(window.GID_KM, { "Photos": "រូបថត", "Fill in the information first. Photos come in the next step (5 · Photos).": "បំពេញព័ត៌មានជាមុនសិន។ រូបថតនៅជំហានបន្ទាប់ (5 · រូបថត)។",
+  "No items filled in yet. Go back to step 4 (Items) first.": "មិនទាន់មានចំណុចបានបំពេញទេ។ សូមត្រឡប់ទៅជំហានទី 4 (ចំណុច) ជាមុនសិន។" });
+window.GID_KM_PATTERNS.push([/^Add photos to the items you filled in\. (\d+) item\(s\) · (\d+) photo\(s\)\. Items you did not fill in are not listed: go back to step 4 for them\.$/,
+  (m) => "បន្ថែមរូបថតទៅចំណុចដែលអ្នកបានបំពេញ។ " + m[1] + " ចំណុច · រូបថត " + m[2] + "។ ចំណុចដែលមិនទាន់បំពេញមិនបង្ហាញទេ៖ ត្រឡប់ទៅជំហានទី 4។"]);

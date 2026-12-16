@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 87
+- Site assessments, information first and photos after (asked by Jack): 6 steps now. Step 4 Items = status, %, condition, action, remarks only. New step 5 Photos = every item filled in step 4, each with Camera and Gallery. Sign-off is step 6.
+- Delete forever (decided by Jack): the MD and the System Admin can delete a site assessment for good, only from "Removed assessments" (Remove it first), with a reason and the number typed. Its photos are deleted too (Google Drive photos go to the Drive trash, emptied by Google after 30 days). One line stays in the activity log. Everyone else can still only Remove and Restore.
+- Database: supabase/update-v87.sql (already run). The gid-files helper was updated (deletes only the assessment's own photos). No need to press Reset demo.
+
 ## Version 86
 - Fix (Jack on site, broken photos): photos still waiting to upload are now kept safely on the phone (its own photo storage, no size limit) until each one is saved. If the page reloads, a new version loads or the window closes, the waiting photos come back the next time the assessment is opened and are sent by themselves ("N photo(s) not sent yet were found on this phone: sending them now").
 - Empty photo places (shown as broken pictures) are never saved or shown again. The 15 empty places on SA-2026-0002 were removed from the database.

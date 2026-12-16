@@ -5743,7 +5743,7 @@
     const gone = (db.site_assessments || []).filter((a) => a.removed_at && saCanRemove(u, Object.assign({}, a, { status: "" })));
     const removed = gone.length ? `<details class="sa-removed"><summary>Removed assessments (${gone.length})</summary>${gone.map((a) => `<div class="svr-draft"><div><b>${esc(a.sa_no + " · " + saLabel(a))}</b><br><small>${esc(["Removed " + fmtDate(String(a.removed_at).slice(0, 10)), a.removed_by ? "by " + staffName(a.removed_by) : "", a.removed_reason ? "“" + a.removed_reason + "”" : ""].filter(Boolean).join(" · "))}</small></div>
       <div>${btn("Restore", async () => { const cur = byId("site_assessments", a.id) || a; if (!saCanRemove(me(), Object.assign({}, cur, { status: "" }))) return toast(RULE_MSG.notYours, true);
-        await patch("site_assessments", a.id, { removed_at: null, removed_by: null, removed_reason: null }, a.sa_no + " restored"); render(); toast(a.sa_no + " restored"); }, "primary")}</div></div>`).join("")}</details>` : "";
+        await patch("site_assessments", a.id, { removed_at: null, removed_by: null, removed_reason: null }, a.sa_no + " restored"); render(); toast(a.sa_no + " restored"); }, "primary")}${canCloseout(u) ? btn("Delete forever", () => saDeleteForever(a), "danger") : ""}</div></div>`).join("")}</details>` : "";
     return `${saDraftCard(u)}${toolbar(u, { project: false, buttons: (can(u, "svr", "edit") ? btn("+ New assessment", () => saEditor(u), "primary") : "") })}
       <p class="sa-blank">${blank}<br><small class="muted">The blank checklist (Structure, Architecture, MEP, ELV, Landscape, Joint survey sign-off) to print and fill in by hand. One house = one assessment.</small></p>
       <div class="sa-list">${cards || empty("No site assessments yet.")}</div>${removed}`;
@@ -5795,7 +5795,7 @@
     const loc0 = draft && draft.v.loc ? null : { lat: a.lat != null ? a.lat : preset && preset.lat, lng: a.lng != null ? a.lng : preset && preset.lng };
     const fake = () => Object.assign({}, a, s.f, { items: s.items, extra: s.extra, levels: s.levels, scopes: s.scopes });
     const inp = (k, label, req, type) => `<label class="field"><span>${label}${req ? " *" : ""}</span><input data-k="${k}" ${type ? `type="${type}"` : ""} value="${esc(s.f[k] || "")}"></label>`;
-    const STEPS = ["Information", "Scopes", "Floors", "Items", "Sign-off"];
+    const STEPS = ["Information", "Scopes", "Floors", "Items", "Photos", "Sign-off"];   // v87 (asked by Jack): photos after all the information
     const html = `<form id="saform" novalidate data-keep="1">
       <div class="sa-steps" id="sa-steps"></div><div class="sa-state" id="sa-state" aria-live="polite"></div>
       <section class="sa-step" data-step="1">
@@ -5892,10 +5892,19 @@
             ${v.st === "Partial" || v.st === "Rework" ? `<label class="sa-l">% done</label><input class="sa-pct" type="number" min="0" max="100" inputmode="numeric" data-ref="${esc(x.ref)}" data-fi="pct" value="${esc(v.pct || "")}" placeholder="%">` : ""}
             <label class="sa-l">Condition</label>${seg(x.ref, "cond", SA_COND.map(([c, t]) => [c, c + " " + t]), v.cond)}
             <label class="sa-l">Action</label>${seg(x.ref, "act", SA_ACT.map(([c, t]) => [c, c + " " + t]), v.act)}
-            <label class="sa-l">Photos (as many as you need)</label><div class="sa-phs">${ph.map((p, i) => `<span class="sa-ph"><img src="${esc(p)}" alt="${esc(saPhotoRef(s.f, x.ref, i))}"><small>${esc(saPhotoRef(s.f, x.ref, i))}</small><button type="button" class="rm" data-prm="${esc(x.ref)}" data-i="${i}" aria-label="Remove photo">×</button></span>`).join("")}
-              <label class="sa-add"><input type="file" accept="image/*" capture="environment" data-cam="${esc(x.ref)}" hidden>${svgI("camera")}<span>Camera</span></label><label class="sa-add"><input type="file" accept="image/*" multiple data-cam="${esc(x.ref)}" hidden>＋<span>Gallery</span></label></div>
             <label class="sa-l">Remarks / qty</label><textarea rows="2" data-ref="${esc(x.ref)}" data-fi="rem">${esc(v.rem || "")}</textarea>
             ${x.custom ? `<button type="button" class="btn small danger" data-delx="${esc(x.ref)}">Remove this item</button>` : ""}</div>` : ""}</div>`; };
+      // v87: step 5 Photos = every item filled in step 4, each with its photos, Camera and Gallery
+      const photoHtml = (x) => { const v = s.items[x.ref] || {}, ph = v.photos || [];
+        const sum = [v.st, v.st === "Partial" || v.st === "Rework" ? (v.pct ? v.pct + "%" : "") : "", v.cond, v.act].filter(Boolean).join(" · ");
+        return `<div class="sa-pcard" data-it="${esc(x.ref)}"><div class="sa-pch"><span><b class="sa-ref">${esc(x.ref)}</b> ${esc(x.el)}<small class="muted"> · ${esc(x.sec || "")}${x.loc ? " · " + esc(x.loc) : ""}</small></span><span class="tag ${ph.length ? "ok" : ""}">${esc(sum)} · 📷${ph.length}</span></div>
+            <div class="sa-phs">${ph.map((p, i) => `<span class="sa-ph"><img src="${esc(p)}" alt="${esc(saPhotoRef(s.f, x.ref, i))}"><small>${esc(saPhotoRef(s.f, x.ref, i))}</small><button type="button" class="rm" data-prm="${esc(x.ref)}" data-i="${i}" aria-label="Remove photo">×</button></span>`).join("")}
+              <label class="sa-add"><input type="file" accept="image/*" capture="environment" data-cam="${esc(x.ref)}" hidden>${svgI("camera")}<span>Camera</span></label><label class="sa-add"><input type="file" accept="image/*" multiple data-cam="${esc(x.ref)}" hidden>＋<span>Gallery</span></label></div>
+          ${v.rem ? `<small class="muted sa-prem">${esc(v.rem)}</small>` : ""}</div>`; };
+      const photosStep = () => { const F = fake(), list = saItems(F).filter((x) => saFilled(s.items[x.ref] || {}));
+        const n = list.reduce((k, x) => k + ((s.items[x.ref] || {}).photos || []).length, 0);
+        return `<p class="muted small">Add photos to the items you filled in. ${list.length} item(s) · ${n} photo(s). Items you did not fill in are not listed: go back to step 4 for them.</p>
+          ${list.map(photoHtml).join("") || `<p class="muted">No items filled in yet. Go back to step 4 (Items) first.</p>`}`; };
       const sigBox = (k, label) => { const src = (s.signoff || {})[k];
         return `<div class="sa-sigw"><label class="sa-l">${label}</label>${src ? `<div class="sa-sig done"><img src="${esc(src)}" alt="Signature"></div><button type="button" class="btn small" data-resign="${k}">Sign again</button>`
           : `<canvas class="sa-sig" data-sig="${k}" width="560" height="200"></canvas><button type="button" class="btn small" data-clr="${k}">Clear</button>`}</div>`; };
@@ -5914,12 +5923,14 @@
         cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end); cv.style.touchAction = "none"; });
       const paintBody = () => {
         if (view.step < 4) { body.innerHTML = ""; return; }
-        if (view.step === 5) { body.innerHTML = soHtml(); wireSig(); trNow(body); return; }
+        if (view.step === 6) { body.innerHTML = soHtml(); wireSig(); trNow(body); return; }
+        if (view.step === 5) { body.innerHTML = photosStep(); trNow(body); return; }
         const F = fake(), sc = saScopes(F).find((c) => c.id === view.sec) || {}, list = saItems(F).filter((x) => x.sc === view.sec);
         const lvs = saLevels(F), locs = lvs.filter((l) => list.some((x) => x.lv === l.code));
         if (view.loc && !locs.some((l) => l.code === view.loc)) view.loc = "";
         const shown = list.filter((x) => !view.loc || x.lv === view.loc);
         body.innerHTML = `${locs.length > 1 ? `<div class="sa-locs">${[{ code: "", name: "All" }, ...locs].map((l) => `<button type="button" class="${view.loc === l.code ? "on" : ""}" data-loc="${esc(l.code)}">${esc(l.name)}</button>`).join("")}</div>` : ""}
+          <p class="muted small sa-hint">Fill in the information first. Photos come in the next step (5 · Photos).</p>
           ${shown.map(itemHtml).join("") || `<p class="muted small">No items in ${esc(sc.name || "")} yet. Add your own below.</p>`}
           <div class="sa-addit"><b class="sa-addh">+ Add an item to ${esc(sc.name || "")}</b><label class="sa-l">Floor</label><select id="sa-newlv">${lvs.map((l) => `<option value="${esc(l.code)}" ${l.code === (view.loc || (locs[0] || lvs[0] || {}).code) ? "selected" : ""}>${esc(l.name)}</option>`).join("")}<option value="">No floor</option></select>
             <label class="sa-l">Item</label><input id="sa-newel" autocomplete="off" placeholder="Type a new item, or search the preset list"><div class="sa-sugg" id="sa-sugg"></div><button type="button" class="btn primary" id="sa-addx">+ Add item</button></div>`;
@@ -5993,7 +6004,7 @@
       const paintSteps = () => {
         stepsEl.innerHTML = STEPS.map((t, i) => `<button type="button" class="sa-stp ${view.step === i + 1 ? "on" : ""} ${view.step > i + 1 ? "done" : ""}" data-go="${i + 1}" ${!rec && i ? "disabled" : ""}><i>${view.step > i + 1 ? "✓" : i + 1}</i><span>${esc(t)}</span></button>`).join("");
         m.querySelectorAll(".sa-step").forEach((x) => { x.hidden = Number(x.dataset.step) !== view.step; });
-        backB.hidden = view.step === 1; nextB.textContent = view.step === 5 ? "Finish ✓" : "Next ›"; trNow(stepsEl); trNow(m.querySelector(".sa-actions")); };
+        backB.hidden = view.step === 1; nextB.textContent = view.step === 6 ? "Finish ✓" : "Next ›"; trNow(stepsEl); trNow(m.querySelector(".sa-actions")); };
       const paint = () => { paintSteps(); paintSetup(); paintTabs(); paintBody(); };
       const go = (n) => { const dir = n > view.step ? "r" : n < view.step ? "l" : ""; view.step = n; view.open = null; view.arm = ""; if (n === 4 && !saScopes(fake()).some((c) => c.id === view.sec)) view.sec = (saScopes(fake())[0] || {}).id; paint();
         if (dir) { if (n < 4) saAnim(m.querySelector(`.sa-step[data-step="${n}"]`), dir); if (n >= 4) saAnim(body, dir); const on = stepsEl.querySelector(".sa-stp.on"); if (on && !SA_REDUCED()) on.classList.add("sa-pop"); }
@@ -6060,7 +6071,7 @@
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
         if (view.step === 1) { nextB.disabled = true; const ok = await createRec(); nextB.disabled = false; if (!ok) return; await dbSave(); return go(2); }
-        if (view.step < 5) return go(view.step + 1);
+        if (view.step < 6) return go(view.step + 1);
         nextB.disabled = true; clearTimeout(timer); const ok = await dbSave(true); nextB.disabled = false;
         if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
         if (!ok) return toast("No signal: your work is kept on this phone and will be sent when you are back online.", true);
@@ -6072,6 +6083,34 @@
   }
 
   // ---------- view ----------
+  // v87 (decided by Jack): permanent delete of a site assessment: MD / System Admin only, only from Removed assessments,
+  // with a reason and the number typed. The database function gid_sa_delete checks again and lists the photos, which the
+  // gid-files helper then deletes (Google Drive trash). In the demo the record is simply taken out.
+  const SA_DEL_ERR = { not_allowed: "Only the MD or the System Admin can do this.", not_signed_in: "You were signed out. Please sign in again.",
+    not_removed: "Remove it first (it must be in Removed assessments).", not_found: "Already deleted.", no_reason: "Give a reason." };
+  function saDeleteForever(a) {
+    const nPh = Object.values(a.items || {}).reduce((n, v) => n + ((v && v.photos) || []).filter(Boolean).length, 0);
+    formModal("Delete forever · " + a.sa_no, [{ name: "reason", label: "Why delete it forever?", type: "textarea", required: true },
+      { name: "confirm_no", label: "To delete it forever, type its number: " + a.sa_no, required: true }],
+      async (x) => {
+        if (!canCloseout(me())) throw new Error(SA_DEL_ERR.not_allowed);
+        if (String(x.confirm_no || "").trim().toUpperCase() !== String(a.sa_no).toUpperCase()) throw new Error("The number does not match. Nothing was deleted.");
+        const cur = byId("site_assessments", a.id); if (!cur) throw new Error(SA_DEL_ERR.not_found); if (!cur.removed_at) throw new Error(SA_DEL_ERR.not_removed);
+        const reason = String(x.reason || "").trim();
+        if (Store.mode === "supabase") {
+          const { error } = await Store.client.rpc("gid_sa_delete", { p_id: a.id, p_reason: reason });
+          if (error) throw new Error(SA_DEL_ERR[String(error.message).replace(/^.*?(\w+)$/, "$1")] || error.message);
+          filesCall("/purge-trash", { headers: { "content-type": "application/json" }, body: "{}" }).catch(() => { /* files left on the list are deleted by the next call */ });
+          db.site_assessments = (db.site_assessments || []).filter((r) => r.id !== a.id);
+        } else {
+          await Store.remove("site_assessments", a.id);
+          await log(a.sa_no + " deleted forever: " + reason, "site_assessments", a.id);
+        }
+        SA_PEND.list(me(), a.id).then((l) => (l || []).forEach((p) => SA_PEND.dropData(me(), a.id, p.data)));
+        DRAFT.drop(me(), saDraftName(a.id));
+        setTimeout(() => { render(); toast(a.sa_no + " deleted forever"); }, 0);
+      }, "Delete forever", { onReady: (m) => { const b = m.querySelector("button[type=submit]"); if (b) { b.classList.remove("primary"); b.classList.add("danger"); } }, noDraft: true, extraHtml: `<div class="svr-dnote sa-delwarn"><b>This cannot be undone.</b> The assessment and its ${nPh} photo(s) are deleted. Photos in Google Drive go to the Drive trash, which Google empties after 30 days.</div>` });
+  }
   // v83: a small step-by-step chooser in one window: tap a choice, it shows the next choices (‹ to go back) or does the job
   // v83 (asked by Jack): small UI animations: the next panel slides in from the side it comes from, tiles come in one after another,
   // a tapped tile shows ✓ before it runs, buttons show a ripple. Off when the phone asks for less motion.
@@ -6106,7 +6145,7 @@
     if (saCanRemove(u, a)) more.push(["🗑", "Remove", "Hide it from the list (can be restored)", () => formModal("Remove · " + saLabel(a), [{ name: "reason", label: "Why remove it?", type: "textarea", required: true },
       { name: "confirm_no", label: "To remove it, type its number: " + a.sa_no, required: true }],
       async (x) => { if (String(x.confirm_no || "").trim().toUpperCase() !== String(a.sa_no).toUpperCase()) throw new Error("The number does not match. Nothing was removed.");
-        if (!saCanRemove(me(), byId("site_assessments", a.id) || a)) throw new Error(RULE_MSG.notYours); await patch("site_assessments", a.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(x.reason || "").trim() }, a.sa_no + " removed: " + String(x.reason || "").trim()); setTimeout(() => { closeAllModals(); render(); toast("Removed. You can restore it from Removed assessments."); }, 0); }, "Remove", { noDraft: true, extraHtml: `<p class="muted small">It disappears from the list for everyone, but it is kept: the MD, the System Admin or its author can restore it.</p>` }), "danger"]);
+        if (!saCanRemove(me(), byId("site_assessments", a.id) || a)) throw new Error(RULE_MSG.notYours); await patch("site_assessments", a.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(x.reason || "").trim() }, a.sa_no + " removed: " + String(x.reason || "").trim()); setTimeout(() => { closeAllModals(); render(); toast("Removed. You can restore it from Removed assessments."); }, 0); }, "Remove", { onReady: (m) => { const b = m.querySelector("button[type=submit]"); if (b) { b.classList.remove("primary"); b.classList.add("danger"); } }, noDraft: true, extraHtml: `<p class="muted small">It disappears from the list for everyone, but it is kept: the MD, the System Admin or its author can restore it.</p>` }), "danger"]);
     const dlTree = [["📄", "PDF report", "The filled checklist with photos and sign-off", [["EN", "English", "", () => saPdf(a, "en")], ["ខ្មែរ", "ខ្មែរ", "Khmer", () => saPdf(a, "km")]]],
       ["📊", "Excel sheet", "The GID checklist file, filled in", () => saExcel(a)],
       ["🖥", "Slides", "For a meeting with the team or the client", [["▶", "Presentation (PDF)", "Opens on any phone", () => saSlidesPdf(a)], ["P", "PowerPoint", "Can be edited", () => saPptx(a)]]]];

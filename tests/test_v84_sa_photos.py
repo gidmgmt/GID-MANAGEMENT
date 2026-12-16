@@ -50,9 +50,11 @@ async def open_new(pg, name, km=False):
     await pg.locator("#sa-next").click(); await pg.wait_for_timeout(700)
     await pg.locator('.sa-stp[data-go="4"]').click(); await pg.wait_for_timeout(250)
     await pg.locator(".sa-ih", has_text="GF-02").first.click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-it.open .sa-seg button[data-f="st"][data-v="Partial"]').click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(300)
 
-GAL = ".sa-it.open input[type=file][multiple][data-cam]"
-THUMB = ".sa-it.open .sa-ph"
+GAL = '.sa-pcard[data-it="GF-02"] input[type=file][multiple][data-cam]'
+THUMB = '.sa-pcard[data-it="GF-02"] .sa-ph'
 
 async def run(b, errs, phone, label, km=False):
     ctx = await new_context(b, phone=phone); pg = await ctx.new_page()

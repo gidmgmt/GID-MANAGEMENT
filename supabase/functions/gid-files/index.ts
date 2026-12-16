@@ -17,6 +17,7 @@
 //   POST /google/connect, GET /google/callback : the same for Google Drive
 //   POST /upload      body = the file; headers x-file-name, x-folder → { id, ref } (ref "gd:<id>" or "od:<id>"),
 //                     to the store the System Admin chose (app_settings files_store.mode: gdrive | onedrive)
+//   POST /purge-trash (v87, signed in): deletes only the files listed in private.file_trash by gid_sa_delete (MD / System Admin)
 //   POST /sign        { ids: [OneDrive ids], refs: ["gd:…", "od:…"] } → { urls: { id or ref: short private link } } (30 minutes)
 //   GET  /file        ?id&p&e&s : the short private link (p = g for Google Drive); streams the file
 //   POST /report-telegram { id } (v34, v37: anyone signed in): a site report sent to the CALLER's own chat with the GID bot,
@@ -471,6 +472,41 @@ async function payablesRows(req, me) {
   return json({ ok: true, sheet: { url: have.url }, rows, readAt: new Date().toISOString(), canMake: mgr });
 }
 
+// v87 (decided by Jack): photos of a permanently deleted site assessment. The database function gid_sa_delete (MD / System Admin
+// only) lists them in private.file_trash; this only deletes what is on that list, so nobody can delete other files through it.
+// Google Drive files go to the Drive trash (Google empties it after 30 days); Supabase storage files are deleted.
+async function purgeTrash() {
+  const { data, error } = await db.rpc("gid_file_trash_list", { p_limit: 200 }); if (error) throw error;
+  const done = [], failed = [];
+  for (const row of data || []) {
+    const ref = String(row.ref || "");
+    try {
+      let ok = false;
+      // only files the site assessment itself uploaded (names "<date>-<code>-sa-…" / storage "<date>/<id>-sa-…"); anything else is left alone
+      const SA_NAME = /^\d{4}-\d{2}-\d{2}-[\w]{1,12}-sa-[\w.-]*$/;
+      if (/^gd:/.test(ref)) {
+        const m0 = await gfetch(G_API + "/files/" + encodeURIComponent(ref.slice(3)) + "?fields=id,name,trashed");
+        if (m0.status === 404) { done.push(ref); continue; }
+        const f0 = await m0.json().catch(() => ({})); if (!m0.ok) { failed.push(ref); continue; }
+        if (!SA_NAME.test(String(f0.name || "")) || f0.trashed) { done.push(ref); continue; }
+        const r = await gfetch(G_API + "/files/" + encodeURIComponent(ref.slice(3)), { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ trashed: true }) }); ok = r.ok || r.status === 404; }
+      else if (/^od:/.test(ref)) {
+        const m0 = await graph("/me/drive/items/" + encodeURIComponent(ref.slice(3)) + "?select=id,name");
+        if (m0.status === 404) { done.push(ref); continue; }
+        const f0 = await m0.json().catch(() => ({})); if (!m0.ok) { failed.push(ref); continue; }
+        if (!SA_NAME.test(String(f0.name || ""))) { done.push(ref); continue; }
+        const r = await graph("/me/drive/items/" + encodeURIComponent(ref.slice(3)), { method: "DELETE" }); ok = r.ok || r.status === 404; }
+      else { const m = ref.match(/\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?#]+)/);
+        const p0 = m ? decodeURIComponent(m[2]) : "";
+        if (m && m[1] === "gid-demo-files" && /^\d{4}-\d{2}-\d{2}\/[\w-]+-sa-[\w.-]*$/.test(p0) && ref.startsWith(SB_URL.replace(/\/$/, "") + "/")) {
+          const { error: e } = await db.storage.from(m[1]).remove([p0]); ok = !e; } else ok = true; }
+      (ok ? done : failed).push(ref);
+    } catch (_e) { failed.push(ref); }
+  }
+  if (done.length) { const { error: e2 } = await db.rpc("gid_file_trash_done", { p_refs: done }); if (e2) throw e2; }
+  return json({ ok: true, deleted: done.length, failed: failed.length, left: Math.max(0, (data || []).length - done.length) });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const url = new URL(req.url), route = url.pathname.replace(/^.*\/gid-files/, "") || "/";
@@ -494,6 +530,7 @@ Deno.serve(async (req) => {
     if (route === "/payables/rows") return await payablesRows(req, me);
     if (route === "/payables/create") return await payablesCreate(me);
     if (route === "/payables/share") return await payablesShare(me);
+    if (route === "/purge-trash") return await purgeTrash();
     return fail("Not found.", 404);
   } catch (e) {
     return fail(String((e && e.message) || e).slice(0, 300), 500);

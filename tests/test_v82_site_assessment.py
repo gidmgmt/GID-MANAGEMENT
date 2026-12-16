@@ -36,6 +36,7 @@ async def main():
         check(len(rows0) == 1 and rows0[0].get("status") == "Draft", "Next on step 1 saves the assessment silently as a draft")
         check(await pg.locator('.sa-step[data-step="2"]').is_visible(), "Next goes to step 2 (Scopes)")
         await pg.locator("#sa-next").click(); await pg.wait_for_timeout(200); await pg.locator("#sa-next").click(); await pg.wait_for_timeout(300)
+        PH = {}
         async def fill(sec, ref, st, pct, cond, actv, rem, photos):
             await pg.locator(".sa-tab", has_text=sec).click(); await pg.wait_for_timeout(150)
             await pg.locator(".sa-ih", has_text=ref).first.click(); await pg.wait_for_timeout(150)
@@ -43,7 +44,8 @@ async def main():
             if pct: await pg.fill(".sa-pct", pct)
             if cond: await pg.locator(f'.sa-seg button[data-f="cond"][data-v="{cond}"]').click()
             if actv: await pg.locator(f'.sa-seg button[data-f="act"][data-v="{actv}"]').click()
-            if photos: await pg.set_input_files(f'input[data-cam="{ref}"][multiple]', photos); await pg.wait_for_timeout(600)
+            check(not await pg.locator(".sa-it.open input[type=file]").count(), f"{ref}: no photo inputs in step 4")
+            if photos: PH[ref] = photos
             if rem: await pg.fill('textarea[data-fi="rem"]', rem)
         await fill("Structure", "GF-01", "Done", "", "G", "A", "", [P[0]])
         await fill("Structure", "GF-03", "Partial", "80", "U", "X", "C3, C5 spalling + rusty rebar, approx. 1.2 m² each", P)
@@ -54,7 +56,12 @@ async def main():
         await pg.wait_for_timeout(900)
         rows1 = await pg.evaluate("JSON.parse(localStorage.getItem('gid-demo-v6')).site_assessments")
         check(len(rows1) == 1 and "GF-32" in rows1[0].get("items", {}), "items saved automatically while filling (no Save tap)")
-        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(200)
+        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(300)
+        check(await pg.locator(".sa-pcard").count() == 6, f"step 5 lists the 6 filled items ({await pg.locator('.sa-pcard').count()})")
+        for ref, ph in PH.items():
+            await pg.set_input_files(f'.sa-pcard[data-it="{ref}"] input[data-cam="{ref}"][multiple]', ph); await pg.wait_for_timeout(600)
+        check(await pg.locator('.sa-pcard[data-it="GF-03"] .sa-ph').count() == 3, "step 5: GF-03 shows 3 photos")
+        await pg.locator('.sa-stp[data-go="6"]').click(); await pg.wait_for_timeout(200)
         await pg.locator("#sa-auto").click(); await pg.wait_for_timeout(150)
         await pg.fill('input[data-so="gid_name"]', "Kum Sophea"); await pg.fill('input[data-so="gid_pos"]', "Project Manager"); await pg.fill('input[data-so="cl_name"]', "Mr. Sok"); await pg.fill('input[data-so="cl_pos"]', "Owner")
         for k in ["gid_sig", "cl_sig"]:

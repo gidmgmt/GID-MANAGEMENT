@@ -23,8 +23,8 @@ def jpgs(n, tag):
         f = os.path.join(OUT, f"{tag}{i:02d}.jpg"); Image.new("RGB", (64 + i, 48 + i), COLOURS[i % len(COLOURS)]).save(f, "JPEG"); out.append(f)
     return out
 
-GAL = ".sa-it.open input[type=file][multiple][data-cam]"
-THUMB = ".sa-it.open .sa-ph"
+GAL = '.sa-pcard[data-it="GF-02"] input[type=file][multiple][data-cam]'
+THUMB = '.sa-pcard[data-it="GF-02"] .sa-ph'
 IDB_COUNT = """() => new Promise((res) => { const r = indexedDB.open('gid-sa-photos', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('p', { keyPath: 'k' });
   r.onsuccess = () => { try { const t = r.result.transaction('p', 'readonly').objectStore('p').count(); t.onsuccess = () => { res(t.result); r.result.close(); }; t.onerror = () => res(-1); } catch (e) { res(-2); } };
@@ -55,6 +55,8 @@ async def open_new(pg, name):
     await pg.locator("#sa-next").click(); await pg.wait_for_timeout(700)
     await pg.locator('.sa-stp[data-go="4"]').click(); await pg.wait_for_timeout(250)
     await pg.locator(".sa-ih", has_text="GF-02").first.click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-it.open .sa-seg button[data-f="st"][data-v="Partial"]').click(); await pg.wait_for_timeout(250)
+    await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(300)
 
 async def reopen(pg, name, reload=True):
     if reload:
@@ -62,9 +64,8 @@ async def reopen(pg, name, reload=True):
     await pg.locator(".main .tabs .tab", has_text="Site assessments").click(); await pg.wait_for_timeout(300)
     await pg.locator(".sa-card", has_text=name).first.click(); await pg.wait_for_timeout(400)
     await pg.locator("#modal .btn", has_text="Continue filling in").click(); await pg.wait_for_timeout(700)
-    if await pg.locator('.sa-stp[data-go="4"]').count():
-        await pg.locator('.sa-stp[data-go="4"]').click(); await pg.wait_for_timeout(250)
-    await pg.locator(".sa-ih", has_text="GF-02").first.click(); await pg.wait_for_timeout(500)
+    if await pg.locator('.sa-stp[data-go="5"]').count():
+        await pg.locator('.sa-stp[data-go="5"]').click(); await pg.wait_for_timeout(500)
 
 async def close_editor(pg):
     await pg.locator("#modal .x").first.click()
