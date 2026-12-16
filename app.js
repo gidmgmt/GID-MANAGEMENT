@@ -5758,7 +5758,7 @@
   }
 
   // ---------- fill in ----------
-  const SA_GEN = {}; let saGenNo = 0;   // v84: only the newest editor window of an assessment may save it
+  const SA_GEN = {}; let saGenNo = 0; window.GID_SA_BUSY = window.GID_SA_BUSY || { n: 0 }; const SA_BUSY = window.GID_SA_BUSY;   // v84: only the newest editor window of an assessment may save it
   function saEditor(u, a, preset) {
     const isNew = !a; a = a || {};
     if (!saCanEdit(u, isNew ? null : a)) return toast(RULE_MSG.notYours, true);
@@ -5769,7 +5769,12 @@
     if (!Array.isArray(s.extra)) s.extra = [];
     if (preset) Object.assign(s.f, preset.f || {});
     const draft = DRAFT.get(u, saDraftName(a.id));
-    if (draft && draft.v && draft.v.f) s = Object.assign(s, draft.v);
+    if (draft && draft.v && draft.v.f) {
+      // v85 (bug, Jack on site): a draft kept on the phone must never drop photos already saved in the database
+      const dbItems = s.items; s = Object.assign(s, draft.v); s.items = s.items || {};
+      for (const [ref, v] of Object.entries(dbItems)) { const d = s.items[ref] = s.items[ref] || Object.assign({}, v), have = d.photos || [];
+        d.photos = (v.photos || []).filter((p) => !have.includes(p)).concat(have); }
+    }
     const view = { sec: saScopes(s)[0].id, loc: "", open: null, arm: "", step: isNew ? 1 : 4 };
     let rec = isNew ? null : a; const myGen = ++saGenNo; if (rec) SA_GEN[rec.id] = myGen;   // v83: the saved record (made silently when step 1 is done)
     const loc0 = draft && draft.v.loc ? null : { lat: a.lat != null ? a.lat : preset && preset.lat, lng: a.lng != null ? a.lng : preset && preset.lng };
@@ -5830,7 +5835,7 @@
         if (!s.f.project_name.trim() || !s.f.project_type || !s.f.survey_date) { setState("Fill in project name, type of project and date to keep saving", true); return "missing"; }
         if (dbBusy) { dbAgain = true; if (!wait) return true;   // autosave: the running save does it again after
           for (let k = 0; k < 1800 && dbBusy; k++) await new Promise((r) => setTimeout(r, 100)); if (dbBusy) return false; dbAgain = false; }
-        dbBusy = true; setState("Saving…");
+        dbBusy = true; SA_BUSY.n++; setState("Saving…");
         try {
           if (!saCanEdit(me(), byId("site_assessments", rec.id) || rec)) throw new Error(RULE_MSG.notYours);
           await uploadPending();
@@ -5841,7 +5846,7 @@
           setState("Saved ✓ " + new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" })); retry = 0; return true;
         } catch (err) { snap(); setState(navigator.onLine === false ? "No signal: kept on this phone, will send when back online" : "Not saved yet (" + ((err && err.message) || err) + "), trying again…", true);
           clearTimeout(retry); if (navigator.onLine === false || isNetErr(err)) retry = setTimeout(() => dbSave(), 10000); return false;
-        } finally { dbBusy = false; if (dbAgain) { dbAgain = false; setTimeout(dbSave, 0); } } };
+        } finally { dbBusy = false; SA_BUSY.n--; if (dbAgain) { dbAgain = false; setTimeout(dbSave, 0); } } };
       const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(() => { snap(); dbSave(); }, 500); };
       const onOnline = () => { if (rec) dbSave(); }; window.addEventListener("online", onOnline);
       // v83: a reload or closing the tab by mistake: the draft is saved at once, and the browser asks "Leave site?" first
@@ -9757,13 +9762,22 @@
   }
   function applyUpdate() {
     if (!newVersion) return;
-    if ($("#modal") || $("#lightbox")) { setTimeout(applyUpdate, 15000); return; } // wait until the open window is closed
+    const busy = window.GID_SA_BUSY && window.GID_SA_BUSY.n > 0;
+    if ($("#modal") || $("#lightbox") || busy) { updBanner(); setTimeout(applyUpdate, 15000); return; } // wait until the open window is closed and photos are saved
     const q = new URLSearchParams(location.search);
     if (q.get("v") === newVersion) return; // already tried this version once: never reload in a loop
     q.set("v", newVersion);
     location.replace(location.pathname + "?" + q.toString() + location.hash);
   }
-  setTimeout(checkVersion, 8000); setInterval(checkVersion, 10 * 60000);
+  // v85 (asked by Jack): while a window stays open, show that a new version is ready, so nobody keeps working on old code
+  function updBanner() {
+    if ($("#gid-upd")) return;
+    const b = document.createElement("div"); b.id = "gid-upd"; b.className = "gid-upd";
+    b.innerHTML = `<span>New version ready. Your work is saved first, then the app updates.</span><button type="button" class="btn primary small">Update now</button>`;
+    b.querySelector("button").onclick = () => { b.querySelector("button").disabled = true; b.querySelector("span").textContent = "Saving your work, then updating…"; trNow(b); closeAllModals(); setTimeout(applyUpdate, 800); };
+    document.body.appendChild(b); trNow(b);
+  }
+  setTimeout(checkVersion, 8000); setInterval(checkVersion, 3 * 60000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkVersion(); });
   // ---------- v23: sign in every day (v33: no more; kept only for sign-ins that carry an end time) ----------
   // A sign-in (account or demo passkey) lasts until 03:00 the next morning, Phnom Penh time. index.html keeps the day stamp
