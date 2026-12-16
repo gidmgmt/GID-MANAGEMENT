@@ -5758,6 +5758,7 @@
   }
 
   // ---------- fill in ----------
+  const SA_GEN = {}; let saGenNo = 0;   // v84: only the newest editor window of an assessment may save it
   function saEditor(u, a, preset) {
     const isNew = !a; a = a || {};
     if (!saCanEdit(u, isNew ? null : a)) return toast(RULE_MSG.notYours, true);
@@ -5770,7 +5771,7 @@
     const draft = DRAFT.get(u, saDraftName(a.id));
     if (draft && draft.v && draft.v.f) s = Object.assign(s, draft.v);
     const view = { sec: saScopes(s)[0].id, loc: "", open: null, arm: "", step: isNew ? 1 : 4 };
-    let rec = isNew ? null : a;   // v83: the saved record (made silently when step 1 is done)
+    let rec = isNew ? null : a; const myGen = ++saGenNo; if (rec) SA_GEN[rec.id] = myGen;   // v83: the saved record (made silently when step 1 is done)
     const loc0 = draft && draft.v.loc ? null : { lat: a.lat != null ? a.lat : preset && preset.lat, lng: a.lng != null ? a.lng : preset && preset.lng };
     const fake = () => Object.assign({}, a, s.f, { items: s.items, extra: s.extra, levels: s.levels, scopes: s.scopes });
     const inp = (k, label, req, type) => `<label class="field"><span>${label}${req ? " *" : ""}</span><input data-k="${k}" ${type ? `type="${type}"` : ""} value="${esc(s.f[k] || "")}"></label>`;
@@ -5803,27 +5804,43 @@
       const setState = (t, bad) => { stateEl.textContent = t; stateEl.classList.toggle("bad", !!bad); trNow(stateEl); };
       let dbBusy = false, dbAgain = false, retry = 0;
       const live = () => new Set(saItems(fake()).map((x) => x.ref));
+      // v84 (bug, Jack on site): upload one photo at a time and put the link back in the SAME place of the CURRENT list.
+      // Before, the whole list was replaced by the uploaded copy, so photos added while an upload was running were lost.
       const uploadPending = async () => {
-        for (const v of Object.values(s.items)) if ((v.photos || []).some((p) => /^data:/.test(p))) v.photos = await storeFiles(v.photos, "sa");
-        const so = s.signoff || {}; for (const k of ["gid_sig", "cl_sig"]) if (so[k] && /^data:/.test(so[k])) so[k] = (await storeFiles([so[k]], "sa-sign"))[0]; };
+        for (const [ref, v] of Object.entries(s.items)) {
+          for (const p of (v.photos || []).slice()) {
+            if (typeof p !== "string" || !/^data:/.test(p)) continue;
+            if (window.GID_TEST_SLOW_UPLOAD) await new Promise((r) => setTimeout(r, window.GID_TEST_SLOW_UPLOAD));
+            const left = Object.values(s.items).reduce((n, w) => n + (w.photos || []).filter((q) => typeof q === "string" && /^data:/.test(q)).length, 0);
+            setState("Uploading photos… " + left + " left");
+            const url = (await storeFiles([p], "sa-" + ref))[0];
+            const cur = s.items[ref] && s.items[ref].photos, i = cur ? cur.indexOf(p) : -1;
+            if (i >= 0 && url) cur[i] = url;
+          } }
+        const so = s.signoff || {};
+        for (const k of ["gid_sig", "cl_sig"]) { const p = so[k]; if (p && /^data:/.test(p)) { const url = (await storeFiles([p], "sa-sign"))[0]; if (so[k] === p && url) so[k] = url; } } };
       const buildRow = () => { const items = {}, lv = live(), ll = parseLatLng(form.querySelector("#site_loc").value);
         for (const [ref, v] of Object.entries(s.items)) { if (!saFilled(v) || !lv.has(ref)) continue;
           items[ref] = { st: v.st || "", pct: v.pct || "", cond: v.cond || "", act: v.act || "", rem: v.rem || "", photos: (v.photos || []).filter((p) => Store.mode !== "supabase" || !/^data:/.test(p)) }; }
         const so = Object.assign({}, s.signoff || {}); ["gid_sig", "cl_sig"].forEach((k) => { if (Store.mode === "supabase" && /^data:/.test(so[k] || "")) delete so[k]; });
         return Object.assign({}, s.f, { project_name: s.f.project_name.trim(), house_no: s.f.project_type === "House" ? s.f.house_no.trim() : "", house_type: s.f.project_type === "House" ? s.f.house_type : "", items, extra: s.extra.filter((x) => lv.has(x.ref)), signoff: so,
           levels: s.levels || null, scopes: s.scopes || null, lat: ll ? ll.lat : null, lng: ll ? ll.lng : null, site_visit_id: s.f.site_visit_id || null }); };
-      const dbSave = async () => {
-        if (!rec || !form.isConnected) return true;
+      const dbSave = async (wait) => {
+        if (!rec || SA_GEN[rec.id] !== myGen) return true;   // a newer window of this assessment took over: never overwrite it. v84: keeps going after the window closes, so the last photos still reach the database
         if (!s.f.project_name.trim() || !s.f.project_type || !s.f.survey_date) { setState("Fill in project name, type of project and date to keep saving", true); return "missing"; }
-        if (dbBusy) { dbAgain = true; for (let k = 0; k < 150 && dbBusy; k++) await new Promise((r) => setTimeout(r, 100)); if (dbBusy) return false; dbAgain = false; }
+        if (dbBusy) { dbAgain = true; if (!wait) return true;   // autosave: the running save does it again after
+          for (let k = 0; k < 1800 && dbBusy; k++) await new Promise((r) => setTimeout(r, 100)); if (dbBusy) return false; dbAgain = false; }
         dbBusy = true; setState("Saving…");
         try {
           if (!saCanEdit(me(), byId("site_assessments", rec.id) || rec)) throw new Error(RULE_MSG.notYours);
-          await uploadPending(); await Store.update("site_assessments", rec.id, buildRow());
+          await uploadPending();
+          if (SA_GEN[rec.id] !== myGen) return true;
+          if (!saCanEdit(me(), byId("site_assessments", rec.id) || rec)) throw new Error(RULE_MSG.notYours);
+          await Store.update("site_assessments", rec.id, buildRow());
           rec = byId("site_assessments", rec.id) || rec; a = rec; DRAFT.drop(u, saDraftName(a.id));
           setState("Saved ✓ " + new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" })); retry = 0; return true;
         } catch (err) { snap(); setState(navigator.onLine === false ? "No signal: kept on this phone, will send when back online" : "Not saved yet (" + ((err && err.message) || err) + "), trying again…", true);
-          clearTimeout(retry); retry = setTimeout(() => dbSave(), 10000); return false;
+          clearTimeout(retry); if (navigator.onLine === false || isNetErr(err)) retry = setTimeout(() => dbSave(), 10000); return false;
         } finally { dbBusy = false; if (dbAgain) { dbAgain = false; setTimeout(dbSave, 0); } } };
       const later = () => { touched = true; clearTimeout(timer); timer = setTimeout(() => { snap(); dbSave(); }, 500); };
       const onOnline = () => { if (rec) dbSave(); }; window.addEventListener("online", onOnline);
@@ -5832,7 +5849,7 @@
       const onHide = () => { if (touched && form.isConnected) { clearTimeout(timer); snap(); } };
       window.addEventListener("beforeunload", onLeave); window.addEventListener("pagehide", onHide); document.addEventListener("visibilitychange", onHide);
       const unhook = () => { window.removeEventListener("online", onOnline); clearTimeout(retry); window.removeEventListener("beforeunload", onLeave); window.removeEventListener("pagehide", onHide); document.removeEventListener("visibilitychange", onHide); };
-      m._beforeClose = () => { unhook(); clearTimeout(timer); if (touched) { snap(); if (rec) dbSave().then((ok) => { if (ok === true) DRAFT.drop(u, saDraftName(a.id)); render(); }); }
+      m._beforeClose = () => { unhook(); clearTimeout(timer); if (touched) { snap(); if (rec) dbSave(true).then((ok) => { if (ok === true) DRAFT.drop(u, saDraftName(a.id)); render(); }); }
         if (touched && (rec || DRAFT.get(u, saDraftName(a.id)))) toast(rec ? "Saved as a draft. Open Site visits → Site assessments to continue." : "Kept as a draft on this phone."); };
       const fresh = m.querySelector("#sa-fresh"); if (fresh) fresh.onclick = () => { DRAFT.drop(u, saDraftName(a.id)); touched = false; m._beforeClose = null; modalBack(); saEditor(u, isNew ? undefined : a, preset); };
       form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) s.f[k] = e.target.value;
@@ -5969,14 +5986,14 @@
         try { await uploadPending();
           const row = Object.assign(buildRow(), { sa_no: nextSaNo(), status: "Draft", author_id: u.id });
           rec = await save("site_assessments", row, (r) => r.sa_no + " site assessment started: " + saLabel(r));
-          DRAFT.drop(u, saDraftName(null)); a = rec; setState("Saved ✓ " + rec.sa_no); return true;
+          DRAFT.drop(u, saDraftName(null)); a = rec; SA_GEN[rec.id] = myGen; setState("Saved ✓ " + rec.sa_no); return true;
         } catch (err) { setState("Not saved yet: " + ((err && err.message) || err), true); return false; } };
       stepsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (!b || b.disabled) return; go(Number(b.dataset.go)); });
       backB.addEventListener("click", () => go(Math.max(1, view.step - 1)));
       const finishOff = () => { touched = false; clearTimeout(timer); unhook(); DRAFT.drop(u, saDraftName(a.id)); m._beforeClose = null; };
       m.querySelector("#sa-draft").addEventListener("click", async () => {
         if (!rec && !(await createRec())) return;
-        clearTimeout(timer); const ok = await dbSave();
+        clearTimeout(timer); setState("Saving… (photos may take a moment)"); const ok = await dbSave(true);
         if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
         if (!ok) return toast("No signal: your work is kept on this phone and will be sent when you are back online.", true);
         finishOff(); closeModal(); render(); toast(rec.sa_no + " saved as a draft");
@@ -6017,7 +6034,7 @@
         e.preventDefault();
         if (view.step === 1) { nextB.disabled = true; const ok = await createRec(); nextB.disabled = false; if (!ok) return; await dbSave(); return go(2); }
         if (view.step < 5) return go(view.step + 1);
-        nextB.disabled = true; clearTimeout(timer); const ok = await dbSave(); nextB.disabled = false;
+        nextB.disabled = true; clearTimeout(timer); const ok = await dbSave(true); nextB.disabled = false;
         if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
         if (!ok) return toast("No signal: your work is kept on this phone and will be sent when you are back online.", true);
         const cur = byId("site_assessments", rec.id) || rec;

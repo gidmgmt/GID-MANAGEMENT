@@ -1446,3 +1446,5 @@ Object.assign(window.GID_KM, { "⬇ Download": "⬇ ទាញយក", "⋯ More"
   "QS check done: the record is locked": "QS ពិនិត្យរួច៖ កំណត់ត្រាត្រូវបានចាក់សោ", "Open it again for changes": "បើកម្តងទៀតដើម្បីកែ", "Hide it from the list (can be restored)": "លាក់ពីបញ្ជី (អាចយកមកវិញបាន)" });
 window.GID_KM_PATTERNS.push([/^Download · (.+)$/, (m) => "ទាញយក · " + m[1]], [/^More · (.+)$/, (m) => "ផ្សេងទៀត · " + m[1]]);
 Object.assign(window.GID_KM, { "Please fill in project name, type of project and date first.": "សូមបំពេញឈ្មោះគម្រោង ប្រភេទគម្រោង និងកាលបរិច្ឆេទជាមុនសិន។" });
+Object.assign(window.GID_KM, { "Saving… (photos may take a moment)": "កំពុងរក្សាទុក… (រូបថតអាចចំណាយពេលបន្តិច)" });
+window.GID_KM_PATTERNS.push([/^Uploading photos… (\d+) left$/, (m) => "កំពុងផ្ទុករូបថត… នៅសល់ " + m[1]]);

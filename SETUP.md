@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 84
+- Fix (urgent, found by Jack on site): site assessment photos. When many photos were added to one item, only the first ones (3) were kept, because photos added while an upload was still running were lost. Now every photo is kept, uploads go one by one with "Uploading photos… N left" at the top, and Save draft / Finish / closing the window wait until all photos are saved.
+- Safety: an older editor window can no longer overwrite newer work on the same assessment.
+- Photos lost before this fix were never uploaded: add them again from the phone gallery. No database change. No need to press Reset demo.
+
 ## Version 83
 - Site assessments, step by step: ① Information › ② Scopes › ③ Floors › ④ Items › ⑤ Sign-off, with big Back / Save draft / Next buttons; tap a step number to jump.
   - Information: Type of project (House / Commercial / Residential); House type and House / plot no. show only for House.
