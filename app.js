@@ -9168,8 +9168,32 @@
       ["Sent by", esc(staffName(a.sent_by))], ["Sent", a.sent_at ? fmtDate(a.sent_at) + " " + timeOf(a.sent_at) : ""],
       admin ? ["Sent to", annAudienceHtml(a) + ` <small class="muted">(${n})</small>`] : null,
       admin ? ["Read by", `${annReadCount(a)} / ${n}`] : null,
-      ["Status", gone ? chip("Withdrawn", "n") : chip("Sent", "g")]],
-      admin && !gone ? btn("Withdraw", () => annWithdraw(a), "danger") : "");
+      ["Status", gone ? chip("Withdrawn", "n") : chip("Sent", "g")],
+      a.edited_at ? ["Edited", fmtDate(a.edited_at) + " " + timeOf(a.edited_at) + (a.edited_by ? " · " + esc(staffName(a.edited_by)) : "")] : null],
+      admin && !gone ? btn("Edit", () => annEdit(a)) + btn("Withdraw", () => annWithdraw(a), "danger") : "");
+  }
+  // v88 (asked by Jack): correct a sent announcement. Everyone sees the new text at once; no new alert, no Telegram message
+  // (Telegram goes out only when an alert is created). The existing alerts get the new title/text quietly; read stays as it was.
+  function annEdit(a) {
+    if (!canAnnounce(me())) { toast("Only the System Admin, HR or the MD can send announcements.", true); return; }
+    formModal("Edit announcement", [
+      { name: "title", label: "Title", required: true, value: a.title },
+      { name: "message", label: "Message", type: "textarea", required: true, value: a.message, help: "Line breaks are kept. Up to 2000 characters." },
+      { name: "importance", label: "Importance", type: "select", options: ["Normal", "Important"], value: annImportant(a) ? "Important" : "Normal" },
+      { name: "pin_until", label: "Show on Dashboard and My work until", type: "date", value: a.pin_until || "" }
+    ], async (v) => {
+      if (!canAnnounce(me())) throw new Error("Only the System Admin, HR or the MD can send announcements.");
+      const cur = byId("announcements", a.id) || a; if (cur.status === "Withdrawn") throw new Error("This announcement was withdrawn.");
+      const title = String(v.title || "").trim().slice(0, 150), msg = String(v.message || "").replace(/\r\n?/g, "\n").trim();
+      if (!title || !msg) throw new Error("Write a title and a message.");
+      if (msg.length > ANN_MAX) throw new Error("The message is too long: up to 2000 characters.");
+      await patch("announcements", a.id, { title, message: msg, importance: v.importance === "Important" ? "Important" : "Normal", pin_until: v.pin_until || "", edited_at: nowIso(), edited_by: me().id },
+        "Announcement edited: " + title);
+      if (Store.mode === "supabase") { const { error } = await Store.client.from("notifications").update({ title, title_km: title, body: msg }).eq("tbl", "announcements").eq("record_id", a.id); if (error) throw new Error(error.message); }
+      annNotes(a).forEach((x) => { x.title = title; x.title_km = title; x.body = msg; }); if (Store.mode === "local") Store.writeLocal();
+      setTimeout(() => { closeAllModals(); render(); updateBell(); toast("Announcement updated for everyone (no new alert)"); }, 0);
+    }, "Save changes", { noDraft: true, extraHtml: `<p class="muted small">Everyone who got it sees the new text at once. No new alert and no Telegram message is sent.</p>`,
+      onReady: (m) => { const ta = m.querySelector('textarea[name="message"]'); if (ta) { ta.rows = 8; ta.maxLength = ANN_MAX; } const ti = m.querySelector('input[name="title"]'); if (ti) ti.maxLength = 150; } });
   }
   async function annWithdraw(a) {
     if (!canAnnounce(me())) { toast("Only the System Admin, HR or the MD can send announcements.", true); return; }
@@ -9242,7 +9266,7 @@
         { label: "Sent to", get: (a) => annAudienceHtml(a) },
         { label: "Read by", get: (a) => `${annReadCount(a)} / ${annRecipients(a).length}` },
         { label: "Status", get: (a) => a.status === "Withdrawn" ? chip("Withdrawn", "n") : chip("Sent", "g") },
-        { label: "", get: (a) => a.status === "Sent" ? `<button class="btn danger small" data-act="${act(() => annWithdraw(a))}">Withdraw</button>` : "" }], list, openAnnouncement)}</div></section>`;
+        { label: "", get: (a) => a.status === "Sent" ? `<span class="ann-acts"><button class="btn small" data-act="${act(() => annEdit(a))}">Edit</button> <button class="btn danger small" data-act="${act(() => annWithdraw(a))}">Withdraw</button></span>` : "" }], list, openAnnouncement)}</div></section>`;
   }
 
   // File storage (System Admin / backup admin): v30 Google Drive (main choice), v29 OneDrive (kept for later)

@@ -185,6 +185,10 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 88
+- Announcements can be edited (asked by Jack): Edit next to Withdraw (list and window), for the people who can send announcements. Title, message, importance and "show until" can be changed. Everyone sees the new text at once; no new alert and no Telegram message. The window shows when and by whom it was edited. A withdrawn announcement cannot be edited.
+- Database: supabase/update-v88.sql (already run). No need to press Reset demo.
+
 ## Version 87
 - Site assessments, information first and photos after (asked by Jack): 6 steps now. Step 4 Items = status, %, condition, action, remarks only. New step 5 Photos = every item filled in step 4, each with Camera and Gallery. Sign-off is step 6.
 - Delete forever (decided by Jack): the MD and the System Admin can delete a site assessment for good, only from "Removed assessments" (Remove it first), with a reason and the number typed. Its photos are deleted too (Google Drive photos go to the Drive trash, emptied by Google after 30 days). One line stays in the activity log. Everyone else can still only Remove and Restore.

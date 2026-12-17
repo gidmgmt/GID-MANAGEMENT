@@ -96,7 +96,7 @@
     medal_awards: { staff_id: "text", tier: "text", streak_start: "date", days: "int", awarded_on: "date", seen_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
-    announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text" }
+    announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text", edited_at: "timestamptz", edited_by: "text" }
   };
 
   // ---------- User groups (from the 2026 org chart) ----------

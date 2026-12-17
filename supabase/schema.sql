@@ -737,7 +737,9 @@ create table public.announcements (
   sent_by text,
   sent_at timestamptz,
   pin_until date,
-  status text
+  status text,
+  edited_at timestamptz,
+  edited_by text
 );
 
 -- The USD 500 rule is also checked by the database, not only by the app:
@@ -3155,4 +3157,11 @@ revoke all on function public.gid_file_trash_done(text[]) from public, anon, aut
 grant execute on function public.gid_file_trash_list(int) to service_role;
 grant execute on function public.gid_file_trash_done(text[]) to service_role;
 
+notify pgrst, 'reload schema';
+
+-- GID Management System · update v88 (asked by Jack, 17 Dec 2026): edit a sent announcement.
+-- The app saves the new text and when / who edited it; existing alerts get the new title quietly (Telegram fires only on insert).
+-- Safe to run more than once.
+alter table public.announcements add column if not exists edited_at timestamptz;
+alter table public.announcements add column if not exists edited_by text;
 notify pgrst, 'reload schema';

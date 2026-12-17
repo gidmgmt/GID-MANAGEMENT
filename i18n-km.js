@@ -1460,3 +1460,6 @@ Object.assign(window.GID_KM, { "Photos": "រូបថត", "Fill in the informa
   "No items filled in yet. Go back to step 4 (Items) first.": "មិនទាន់មានចំណុចបានបំពេញទេ។ សូមត្រឡប់ទៅជំហានទី 4 (ចំណុច) ជាមុនសិន។" });
 window.GID_KM_PATTERNS.push([/^Add photos to the items you filled in\. (\d+) item\(s\) · (\d+) photo\(s\)\. Items you did not fill in are not listed: go back to step 4 for them\.$/,
   (m) => "បន្ថែមរូបថតទៅចំណុចដែលអ្នកបានបំពេញ។ " + m[1] + " ចំណុច · រូបថត " + m[2] + "។ ចំណុចដែលមិនទាន់បំពេញមិនបង្ហាញទេ៖ ត្រឡប់ទៅជំហានទី 4។"]);
+Object.assign(window.GID_KM, { "Edit announcement": "កែសេចក្តីប្រកាស", "Edited": "បានកែ", "Announcement updated for everyone (no new alert)": "សេចក្តីប្រកាសបានធ្វើបច្ចុប្បន្នភាពសម្រាប់គ្រប់គ្នា (គ្មានការជូនដំណឹងថ្មី)",
+  "Everyone who got it sees the new text at once. No new alert and no Telegram message is sent.": "អ្នកដែលបានទទួលនឹងឃើញអត្ថបទថ្មីភ្លាមៗ។ មិនមានការជូនដំណឹងថ្មី និងសារ Telegram ទេ។",
+  "This announcement was withdrawn.": "សេចក្តីប្រកាសនេះត្រូវបានដកវិញ។" });
