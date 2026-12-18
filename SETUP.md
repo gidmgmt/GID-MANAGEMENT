@@ -185,6 +185,18 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 90
+- Fix sweep (asked by Jack): places where Save ignored what was picked or typed.
+  - New tasks → Pick from list: a ticked task becomes a row at once ("Add ticked tasks" is now "Done").
+  - Site assessment: a typed new scope is added when you move on; a typed new item asks "Add … as a new item?" (that box is also the search box).
+  - Material request: Needed by and Note stay as typed when items or photos change.
+  - Update progress: the Status choice stays when scopes are ticked.
+  - My daily work: typing floor / revision / discipline counts as working on that row; a second Send after an error does not make own tasks twice.
+  - An outside tap or the phone Back button no longer closes: material request, weekly report editor, transmittal letter, check stock and order, planned dates.
+  - Save waits while photos are still being read (forms, site report, design report, site visit, test sheet); a second tap cannot save twice.
+  - Manage team: only the MD / System Admin can change the Project Manager (same rule as Project settings).
+- No database change. No need to press Reset demo.
+
 ## Version 89
 - Fix (Jack): Update progress → Scopes in this project. Ticking a scope now adds it to the table at once (marked New, 0% share); unticking takes it out. Before, ticks only counted after a small "Apply scopes" button, and Save progress ignored them, so new scopes were never saved. Shares must still add up to 100% (or tap Use usual shares). Only the PM, QS, MD and System Admin change scopes and shares; site engineers enter progress only.
 - No database change. No need to press Reset demo.

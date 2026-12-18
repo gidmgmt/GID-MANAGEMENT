@@ -77,7 +77,7 @@ async def run(b, vp, tag, out):
     await pg.keyboard.press('Escape'); await pg.keyboard.press('Escape')
     # warranty + handover item
     await login(pg,'s03','handover'); await pg.locator('.main .btn', has_text='Add warranty').click(); await pg.wait_for_timeout(200)
-    await pg.select_option('#mform select[name=project_id]','p1'); await pg.fill('#mform input[name=item]','Test pumps'); await pg.fill('#mform input[name=end_date]','2026-12-10'); await submit(pg)
+    await pg.select_option('#mform select[name=project_id]','p1'); await pg.fill('#mform input[name=item]','Test pumps'); await pg.fill('#mform input[name=end_date]',(__import__('datetime').date.today()+__import__('datetime').timedelta(days=20)).isoformat()); await submit(pg)  # end date always 20 days ahead (the fixed 2026-12-10 went stale)
     await login(pg,'s03','home'); A('PM warranty alert', 'Test pumps ends in' in await pg.inner_text('.main'))
     # site engineer project page tabs
     await login(pg,'s12','projects'); await pg.locator('table.list tbody tr').first.click(); await pg.wait_for_timeout(400)

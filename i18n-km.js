@@ -1466,3 +1466,7 @@ Object.assign(window.GID_KM, { "Edit announcement": "កែសេចក្តី
 Object.assign(window.GID_KM, { "New": "ថ្មី", "Choose at least one scope.": "សូមជ្រើសរើសផ្នែកការងារយ៉ាងហោចណាស់មួយ។",
   "Tick or untick a scope: the table below changes at once. A new scope starts at 0% share: set its share, or tap Use usual shares.": "ធីក ឬដោះធីកផ្នែកការងារ៖ តារាងខាងក្រោមប្តូរភ្លាមៗ។ ផ្នែកការងារថ្មីចាប់ផ្តើមពីចំណែក 0%៖ សូមកំណត់ចំណែករបស់វា ឬចុច ប្រើចំណែកធម្មតា។" });
 window.GID_KM_PATTERNS.push([/^New scope added: (.+)\. Set the shares so they add up to 100%, then Save progress\.$/, (m, tr) => "បានបន្ថែមផ្នែកការងារថ្មី៖ " + m[1].split(", ").map((k) => tr(k) || k).join(", ") + "។ សូមកំណត់ចំណែកឱ្យសរុបបាន 100% រួចចុច រក្សាទុកវឌ្ឍនភាព។"]);
+// v90 save-trap sweep
+Object.assign(window.GID_KM, { "Reading photos…": "កំពុងអានរូបថត…", "Photos are still being read. Wait a moment.": "រូបថតកំពុងអាននៅឡើយ។ សូមរង់ចាំបន្តិច។",
+  "Waiting for the photos to finish…": "កំពុងរង់ចាំរូបថតឱ្យរួចរាល់…" });
+window.GID_KM_PATTERNS.push([/^Add “(.+)” as a new item\?$/, (m) => "បន្ថែម “" + m[1] + "” ជាចំណុចថ្មីឬ?"]);

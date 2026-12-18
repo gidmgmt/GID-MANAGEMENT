@@ -483,7 +483,16 @@
   }
 
   // ================= photos =================
-  function compressImage(file) {
+  // v90 (bug sweep): Save waits while photos are still being read, so the last photos are not left out
+  let PH_BUSY = 0;
+  function compressImage(file) { PH_BUSY++; let done = false; const end = () => { if (!done) { done = true; setTimeout(() => { PH_BUSY = Math.max(0, PH_BUSY - 1); }, 60); } };
+    const guard = setTimeout(end, 30000); // a photo the phone cannot read never blocks saving for long
+    return compressImage0(file).then((r) => { clearTimeout(guard); end(); return r; }, (e) => { clearTimeout(guard); end(); throw e; }); }
+  // true = go on and save; false = another tap is already waiting for the photos (so a second tap never saves twice)
+  let PH_WAIT = false;
+  async function phIdle() { if (PH_WAIT) return false; if (!PH_BUSY) return true; PH_WAIT = true;
+    try { toast("Waiting for the photos to finish…"); for (let k = 0; k < 1200 && PH_BUSY; k++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 80)); return true; } finally { PH_WAIT = false; } }
+  function compressImage0(file) {
     return new Promise((resolve, reject) => {
       const img = new Image(); const url = URL.createObjectURL(file);
       img.onload = () => {
@@ -1444,7 +1453,7 @@
       m.querySelector("#wk-save").onclick = (e) => go(false, e.target);
       m.querySelector("#wk-ready").onclick = (e) => go(true, e.target);
     };
-    openModal("Weekly report · " + p.code, "", (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); paint(m); });
+    openModal("Weekly report · " + p.code, "", (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); paint(m); });
   }
   // planned start and finish of each work package (scope), set once per project by the PM or a site engineer
   function planDates(p, after) {
@@ -1454,6 +1463,7 @@
       <div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Planned start</th><th>Planned finish</th></tr></thead><tbody>${list.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${esc(x.weight)}%</td>
       <td><input type="date" class="pd-s" data-i="${i}" value="${esc(x.plan_start || p.start_date || "")}"></td><td><input type="date" class="pd-e" data-i="${i}" value="${esc(x.plan_end || p.end_date || "")}"></td></tr>`).join("")}</tbody></table></div>
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pd-go">Save planned dates</button></div>`, (m) => {
+      { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90 */
       m.querySelector("#pd-go").onclick = async (e) => {
         m.querySelectorAll(".pd-s").forEach((el) => { list[el.dataset.i].plan_start = el.value; });
         m.querySelectorAll(".pd-e").forEach((el) => { list[el.dataset.i].plan_end = el.value; });
@@ -2678,6 +2688,7 @@
       }
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (PH_BUSY || PH_WAIT) { const b0 = form.querySelector("button[type=submit]"); if (b0) b0.disabled = true; const go = await phIdle(); if (b0) b0.disabled = false; if (!go) return; }
         const vals = Object.fromEntries(new FormData(form).entries());
         for (const f of fields) {
           if (f.type === "number" && vals[f.name] !== "" && vals[f.name] != null) vals[f.name] = Number(vals[f.name]);
@@ -2836,6 +2847,7 @@
   function materialRequest(u, preset) {
     const projects = projectOptions(u);
     const lines = (preset && preset.lines) || [{ item_id: "", name: "", qty: "", cost: "" }], shots = []; // v70: photos on the request
+    let neededBy = (preset && preset.needed_by) || today(), note = (preset && preset.note) || ""; // v90: kept when the form redraws (they used to go back to today / empty)
     let pid = (preset && preset.project_id != null) ? preset.project_id : (state.project || (projects[0] || [])[0] || "");
     const itemOpts = `<option value="">Choose item…</option>${[...new Set(db.stock_items.map((i) => i.category))].map((c) => `<optgroup label="${esc(c)}">${db.stock_items.filter((i) => i.category === c).map((i) => `<option value="${i.id}">${esc(i.code + " " + i.name)}</option>`).join("")}</optgroup>`).join("")}<option value="__new">Other item (not in stock list)</option>`;
     const calc = () => lines.map((l) => {
@@ -2854,8 +2866,8 @@
           ${x.it ? `<div class="avail">${pid ? `In stock: <b>${x.av.site}</b> at site store · <b>${x.av.main}</b> at main store` : "Restock: all ordered"} ${x.q ? `→ ${x.from ? `<span class="tag ok">${x.from} from stock</span>` : ""} ${x.order ? `<span class="tag order">${x.order} to order · ${money(x.order * x.unit_cost)}</span>` : ""}` : ""}</div>` : x.item_id === "__new" && x.q ? `<div class="avail"><span class="tag order">${x.q} to order · ${money(x.q * x.unit_cost)}</span></div>` : ""}
         </div>`).join("")}</div>
         <button class="btn small" id="mr-add">+ Add item</button>
-        <label class="field" style="margin-top:12px"><span>Needed by</span><input id="mr-d" type="date" value="${esc((preset && preset.needed_by) || today())}"></label>
-        <label class="field"><span>Note</span><textarea id="mr-n" rows="2">${esc((preset && preset.note) || "")}</textarea></label>
+        <label class="field" style="margin-top:12px"><span>Needed by</span><input id="mr-d" type="date" value="${esc(neededBy)}"></label>
+        <label class="field"><span>Note</span><textarea id="mr-n" rows="2">${esc(note)}</textarea></label>
         <div class="field"><span>Photos (optional)</span><input type="file" accept="image/*" multiple id="mr-ph"><div class="gallery">${shots.map((p, i) => `<span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-rmph="${i}" aria-label="Remove photo">×</button></span>`).join("")}</div></div>
         <div class="summary">${anyStock ? `<div><span class="tag ok">From stock</span> ${sum(c, (x) => x.from)} units released by the store after PM approval</div>` : ""}
           ${anyOrder ? `<div><span class="tag order">To order</span> ${money(orderAmt)} · route: PM → QS${orderAmt >= APPROVAL_LIMIT ? " → MD" : ""} → Procurement</div>` : ""}
@@ -2864,6 +2876,8 @@
     };
     const paint = () => {
       const m = $("#modal .modal-body"); m.innerHTML = body();
+      $("#mr-d", m).addEventListener("input", (e) => { neededBy = e.target.value; }); $("#mr-d", m).addEventListener("change", (e) => { neededBy = e.target.value; });
+      $("#mr-n", m).addEventListener("input", (e) => { note = e.target.value; });
       $("#mr-p", m).onchange = (e) => { pid = e.target.value; paint(); };
       m.querySelectorAll("[data-k]").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "change", () => { lines[el.dataset.i][el.dataset.k] = el.value; paint(); }));
       m.querySelectorAll("[data-rm]").forEach((el) => el.onclick = () => { lines.splice(Number(el.dataset.rm), 1); paint(); });
@@ -2872,9 +2886,11 @@
       m.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("input", () => { lines[el.dataset.i][el.dataset.k] = el.value; }));
       m.querySelectorAll("#mr-add, #mr-go, [data-rm]").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
       $("#mr-add", m).onclick = () => { lines.push({ item_id: "", name: "", qty: "", cost: "" }); paint(); };
-      $("#mr-ph", m).onchange = async (e) => { const n = $("#mr-n", m).value; for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } paint(); $("#mr-n").value = n; };
-      m.querySelectorAll("[data-rmph]").forEach((b) => b.onclick = () => { const n = $("#mr-n", m).value; shots.splice(Number(b.dataset.rmph), 1); paint(); $("#mr-n").value = n; });
+      $("#mr-ph", m).onchange = async (e) => { phBusy++; const go = $("#mr-go", m); if (go) { go.disabled = true; go.textContent = trTxt("Reading photos…"); }
+        try { for (const f of e.target.files) { try { shots.push(await compressImage(f)); } catch (x) { toast("Could not read a photo", true); } } } finally { phBusy--; } paint(); };
+      m.querySelectorAll("[data-rmph]").forEach((b) => b.onclick = () => { shots.splice(Number(b.dataset.rmph), 1); paint(); });
       $("#mr-go", m).onclick = async (e) => {
+        if (phBusy) return toast("Photos are still being read. Wait a moment.", true);
         const c = calc().filter((x) => x.item_id && x.q > 0);
         if (!c.length) return toast("Add at least one item with a quantity.", true);
         if (c.some((x) => x.item_id === "__new" && !x.name)) return toast("Describe the item that is not in the stock list.", true);
@@ -2884,14 +2900,16 @@
         e.target.disabled = true;
         try {
           const photos = shots.length ? await storeFiles(shots, "request") : [];
-          const r = await save("requests", { type: "Material", project_id: pid, title, details: $("#mr-n").value, amount, leave_days: 0, needed_by: $("#mr-d").value, items, photos,
+          const r = await save("requests", { type: "Material", project_id: pid, title, details: $("#mr-n").value, amount, leave_days: 0, needed_by: $("#mr-d").value || today(), items, photos,
             ref_no: nextNo("requests", "ref_no", "REQ-"), requester_id: u.id, status: "Pending", step_index: 0, steps: buildSteps("Material", amount, { order: items.some((x) => x.to_order > 0) }),
             history: [{ at: nowIso(), by: u.id, action: "Submitted", note: "" }] }, "New material request");
           closeModal(); render(); toast(r.ref_no + " sent to " + waitingOn(r));
         } catch (err) { toast(err.message, true); e.target.disabled = false; }
       };
     };
+    let phBusy = 0;
     openModal("Material request", "", paint);
+    const mm = $("#modal"); if (mm) mm.dataset.keep = "1"; // v90: an outside tap or the phone Back button no longer throws the typed request away
   }
 
   function linesTable(items, withStock) {
@@ -2993,7 +3011,7 @@
         for (const [i, x] of split.entries()) { const tr = m.querySelectorAll(".pw-t tbody tr")[i]; if (x.from_stock > Number(tr.dataset.av) || x.from_stock > Number(tr.dataset.q)) return toast("From stock cannot be more than what is in stock or asked.", true); }
         try { await decide(byId("requests", r.id) || r, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
       })}">Confirm</button></div>`;
-    openModal("Check stock and order · " + r.ref_no, html, (m) => {
+    openModal("Check stock and order · " + r.ref_no, html, (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ 
       const upd = () => { let st = 0, or = 0; m.querySelectorAll(".pw-t tbody tr").forEach((tr) => { const f = Math.max(0, Math.min(Number(tr.dataset.q), Number(tr.querySelector(".pw-fs").value) || 0)), o = Number(tr.dataset.q) - f; tr.querySelector(".pw-to").textContent = o; st += f; or += o; });
         m.querySelector(".pw-sum").innerHTML = items.length ? `<span class="tag ok">From stock ${st}</span> <span class="tag order">To order ${or}</span> ${or > 0 ? '<span class="muted small">→ a PO is made</span>' : '<span class="muted small">→ no order needed</span>'}` : ""; };
       m.querySelectorAll(".pw-fs").forEach((x) => x.addEventListener("input", upd)); upd();
@@ -3056,7 +3074,7 @@
   function manageTeam(p) {
     const cur = new Set(db.project_members.filter((m) => m.project_id === p.id).map((m) => m.staff_id));
     const box = (g, label) => `<fieldset class="pickset"><legend>${label}</legend><div class="pickgrid">${inGroup(g).map((s) => `<label class="pick"><input type="checkbox" name="mem" value="${s.id}" ${cur.has(s.id) ? "checked" : ""}>${avatar(s, "av sm")}<span><b>${esc(s.name)}</b><small>${esc(s.title)}</small></span></label>`).join("")}</div></fieldset>`;
-    openModal("Team · " + p.code, `<form id="tform"><label class="field"><span>Project Manager *</span><select name="pm_id" required>${inGroup("PM").map((s) => `<option value="${s.id}" ${s.id === p.pm_id ? "selected" : ""}>${esc(s.name)} · ${esc(s.title)}</option>`).join("")}</select></label>
+    openModal("Team · " + p.code, `<form id="tform"><label class="field"><span>Project Manager *</span><select name="pm_id" required ${canChangePM(me()) ? "" : "disabled"}>${inGroup("PM").map((s) => `<option value="${s.id}" ${s.id === p.pm_id ? "selected" : ""}>${esc(s.name)} · ${esc(s.title)}</option>`).join("")}</select></label>
       ${box("SITE", "Site team")}${box("QS", "QS team")}${box("DESIGN", "Design team")}${box("ENG", "Technical & Engineering team (optional)")}
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save team</button></div></form>`, (m) => {
       m.querySelector("#tform").addEventListener("submit", async (e) => {
@@ -3064,7 +3082,7 @@
         if (!canManageProject(me(), p.id)) { toast(RULE_MSG.notPM, true); return; } // checked again at save
         const f = new FormData(e.target), want = new Set(f.getAll("mem")), pmId = f.get("pm_id");
         try {
-          if (pmId && pmId !== p.pm_id) await patch("projects", p.id, { pm_id: pmId }, p.code + " Project Manager: " + staffName(pmId));
+          if (pmId && pmId !== p.pm_id && canChangePM(me())) await patch("projects", p.id, { pm_id: pmId }, p.code + " Project Manager: " + staffName(pmId));
           for (const id of want) if (!cur.has(id) && !db.project_members.some((m) => m.project_id === p.id && m.staff_id === id)) await save("project_members", { project_id: p.id, staff_id: id, role: (byId("staff", id) || {}).title }, "Assigned " + staffName(id) + " to " + p.code);
           for (const mm of db.project_members.filter((x) => x.project_id === p.id && !want.has(x.staff_id))) { await Store.remove("project_members", mm.id); await log("Removed", "project_members", mm.id, staffName(mm.staff_id) + " removed from " + p.code); }
           closeModal(); render(); toast("Team saved for " + p.code);
@@ -3117,7 +3135,7 @@
   }
   function updateProgress(p) {
     const u = me(), shares = canSetShares(u, p.id), mgr = canManageProject(u, p.id);
-    let list = scopesOf(p).map((x) => Object.assign({}, x)), pickOpen = !list.length, fresh = new Set();
+    let list = scopesOf(p).map((x) => Object.assign({}, x)), pickOpen = !list.length, fresh = new Set(), stNow = p.status; // v90: the Status choice survives a redraw
     const rowsHtml = () => list.map((x, i) => `<tr data-i="${i}" class="${fresh.has(x.scope) ? "sc-new" : ""}"><td><b>${esc(x.scope)}</b>${fresh.has(x.scope) ? ' <span class="tag info">New</span>' : ""}${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</td>
         <td><input class="num sc-w" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.weight)}" ${shares ? "" : "readonly"} aria-label="Share of project % for ${esc(x.scope)}"></td>
         <td><input class="num sc-p" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.progress)}" aria-label="Progress % for ${esc(x.scope)}"></td></tr>`).join("");
@@ -3127,7 +3145,7 @@
       <tfoot><tr><td><b>Project progress</b></td><td><span class="sc-tw"></span></td><td><b class="sc-total"></b></td></tr></tfoot></table>
       ${shares ? '<button type="button" class="btn small sc-even">Use usual shares</button>' : '<p class="muted small">Shares are set by the PM or QS.</p>'}
       <p class="muted small howcalc">${esc(HOW_CALC)}</p>` : '<p class="muted">Choose the scopes of this project first.</p>'}
-      ${mgr ? `<label class="field"><span>Status</span><select name="status">${["Active", "On hold", "Completed"].map((x) => `<option ${x === p.status ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
+      ${mgr ? `<label class="field"><span>Status</span><select name="status">${["Active", "On hold", "Completed"].map((x) => `<option ${x === stNow ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary" ${list.length ? "" : "disabled"}>Save progress</button></div></form>`;
     const wire = (m) => {
       const f = m.querySelector("#pform");
@@ -3137,6 +3155,7 @@
       const redraw = () => { const b = m.querySelector(".modal-body"); b.innerHTML = body(); wire(m); if (typeof translateNow === "function") translateNow(m); };
       wireScopePicker(m);
       f.addEventListener("input", calc); calc();
+      const stSel = f.querySelector('select[name="status"]'); if (stSel) stSel.addEventListener("change", () => { stNow = stSel.value; });
       // v89 (bug, Jack): ticking a scope changes the list at once (before, ticks waited for an "Apply scopes" button and Save ignored them).
       // Scopes kept keep their share and progress; a new scope starts at 0% share; an unticked scope is taken out.
       const syncPick = () => { read(); const pick = pickedScopes(f), had = list.map((x) => x.scope);
@@ -3476,17 +3495,19 @@
         const siteHtml = `<div class="mt-grp">Site work</div>` + TASK_PRESETS.map(box1).join("") + (usedS.length ? `<div class="mt-grp">Used before</div>` + usedS.map(box1).join("") : "");
         const startDesign = isDesignStaff(state.user) || [...box.querySelectorAll(".mt-who")].some((w) => isDesignStaff(w.value));
         picks.innerHTML = `<div class="mt-kind" role="tablist"><button type="button" class="btn small${startDesign ? "" : " on"}" data-k="site">Site work</button><button type="button" class="btn small${startDesign ? " on" : ""}" data-k="design">Design</button></div>
-          <input type="search" class="mt-q" placeholder="Search tasks" aria-label="Search tasks"><div class="mt-plist" data-k="site"${startDesign ? " hidden" : ""}>${siteHtml}</div><div class="mt-plist" data-k="design"${startDesign ? "" : " hidden"}>${designHtml}</div><button type="button" class="btn small primary" id="mt-addp">Add ticked tasks</button>`;
+          <input type="search" class="mt-q" placeholder="Search tasks" aria-label="Search tasks"><div class="mt-plist" data-k="site"${startDesign ? " hidden" : ""}>${siteHtml}</div><div class="mt-plist" data-k="design"${startDesign ? "" : " hidden"}>${designHtml}</div><button type="button" class="btn small primary" id="mt-addp">Done</button>`;
         picks.hidden = false; if (typeof translateNow === "function") translateNow(picks);
         picks.querySelectorAll(".mt-kind .btn").forEach((b) => b.addEventListener("click", (ev) => { ev.preventDefault();
           picks.querySelectorAll(".mt-kind .btn").forEach((x) => x.classList.toggle("on", x === b));
           picks.querySelectorAll(".mt-plist").forEach((l) => { l.hidden = l.dataset.k !== b.dataset.k; }); }));
         picks.querySelector(".mt-q").addEventListener("input", (ev) => { const q = ev.target.value.toLowerCase(); picks.querySelectorAll(".mt-plist label").forEach((l) => { l.hidden = q && !l.textContent.toLowerCase().includes(q); });
           picks.querySelectorAll(".mt-plist .mt-grp").forEach((h) => { let n = h.nextElementSibling, any = false; while (n && !n.classList.contains("mt-grp")) { if (!n.hidden) any = true; n = n.nextElementSibling; } h.hidden = !any; }); });
-        picks.querySelector("#mt-addp").addEventListener("click", (ev) => { ev.preventDefault();
-          const ticked = [...picks.querySelectorAll(".mt-plist input:checked")].map((c) => c.value); if (!ticked.length) { toast("Tick one or more tasks first", true); return; }
-          [...box.querySelectorAll(".mt-row")].filter((r) => !r.querySelector(".mt-title").value.trim()).forEach((r) => r.remove());
-          ticked.forEach((t) => addRow(t)); picks.hidden = true; });
+        // v90 (bug sweep): a ticked task becomes a row at once (before, ticks waited for "Add ticked tasks" and Save ignored them)
+        [...box.querySelectorAll(".mt-row[data-pick]")].forEach((r) => { const c = [...picks.querySelectorAll(".mt-plist input")].find((x) => x.value === r.dataset.pick); if (c) c.checked = true; });
+        if (!picks._w) picks._w = 1, picks.addEventListener("change", (ev) => { const c = ev.target.closest(".mt-plist input[type=checkbox]"); if (!c) return;
+          if (c.checked) { [...box.querySelectorAll(".mt-row")].filter((r) => !r.dataset.pick && !r.querySelector(".mt-title").value.trim()).forEach((r) => r.remove()); const r = addRow(c.value); r.dataset.pick = c.value; }
+          else { const r = [...box.querySelectorAll(".mt-row[data-pick]")].find((x) => x.dataset.pick === c.value); if (r) r.remove(); if (!box.children.length) addRow(); } });
+        picks.querySelector("#mt-addp").addEventListener("click", (ev) => { ev.preventDefault(); picks.hidden = true; });
       });
     } });
   }
@@ -3853,7 +3874,7 @@
         m.querySelectorAll("[data-t]").forEach((el) => { if (f.trades[el.dataset.t]) f.trades[el.dataset.t][el.dataset.tk] = el.value; });
       };
       const lock = (on) => m.querySelectorAll("input, textarea, select, button").forEach((el) => { if (on) { el.dataset.wasDis = el.disabled ? "1" : ""; el.disabled = true; } else el.disabled = el.dataset.wasDis === "1"; });
-      $("#sd-go", m).onclick = async (e) => {
+      $("#sd-go", m).onclick = async (e) => { if (!(await phIdle())) return;
         readScreen();
         if (editRec) return saveEdit(e);
         const s = sess(), trades = f.trades.filter((t) => t.trade && Number(t.workers) > 0).map((t) => ({ trade: t.trade, workers: Number(t.workers) }));
@@ -4091,7 +4112,8 @@
       const ddDrop = () => { ddTyped = false; clearTimeout(ddTimer); DRAFT.drop(u, ddName); m._beforeClose = null; };
       m._beforeClose = () => { ddSave(); if (ddTyped && DRAFT.get(u, ddName)) toast("Kept as a draft. Open My daily work again to continue."); };
       const ddFresh = m.querySelector(".draft-fresh"); if (ddFresh) ddFresh.onclick = () => { ddDrop(); m._dirty = false; modalBack(); newDesignDaily(u); };
-      $("#dd-go", m).onclick = async (e) => {
+      if (!m._ddT) { m._ddT = 1; const mark = (e) => { const r = e.target.closest && e.target.closest(".ddi"); if (r && !e.target.matches(".ddi-t")) r.dataset.touched = "1"; }; m.addEventListener("input", mark); m.addEventListener("change", mark); }
+      $("#dd-go", m).onclick = async (e) => { if (!(await phIdle())) return;
         const entries = [], meta = []; let bad = "";
         for (const blk of m.querySelectorAll(".ddp")) {
           const sv = blk.querySelector(".ddp-name").value, pname = blk.querySelector(".ddp-pn").value.trim();
@@ -4101,7 +4123,7 @@
             const rt = row.dataset.rt, cur = row.dataset.cur === "" ? null : Number(row.dataset.cur);
             const label = row.querySelector(".ddi-t").value.trim(), pv = row.querySelector(".ddi-pv").value, hv = row.querySelector(".ddi-hv").value;
             const p = pv === "" ? (cur || 0) : Number(pv), h = Number(hv) || 0;
-            const touched = rt === "own" ? !!label : p !== cur || h > 0;
+            const touched = rt === "own" ? !!label : p !== cur || h > 0 || row.dataset.touched === "1"; // v90: typing floor/rev/discipline counts too
             if (!touched) continue;
             if (!label) { bad = "Write the item for each line you filled in."; continue; }
             if (!(p >= 0 && p <= 100)) bad = "Progress must be between 0 and 100% for “" + label + "”.";
@@ -4123,16 +4145,18 @@
         if (!entries.some((x) => x.ref_type !== "other")) return toast("Enter what you did today for at least one project.", true);
         e.target.disabled = true;
         try {
+          const photos = await storeFiles(shots, "design"); // v90: photos first, so a failed upload never leaves half-made tasks behind
+          m._ownDone = m._ownDone || {}; // v90: a second Send after an error does not make the same own task twice
           for (const x of entries) {
+            if (x.ref_type === "own" && m._ownDone[x.project_id + "|" + x.project_name + "|" + x.label]) { Object.assign(x, { ref_type: "task", ref_id: m._ownDone[x.project_id + "|" + x.project_name + "|" + x.label] }); continue; }
             if (x.ref_type === "doc") await patch("documents", x.ref_id, { progress: x.progress }, "Drawing progress " + x.progress + "%: " + x.label);
             if (x.ref_type === "own") {
               const t = await save("tasks", { project_id: x.project_id, project_name: x.project_name || "", title: (x.disc ? x.disc + " " : "") + x.label + (x.area ? " – " + x.area : ""), assignee_id: u.id, due_date: today(), priority: "Normal", created_by: u.id,
                 status: x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : "To do" }, "Own task: " + x.label);
-              Object.assign(x, { ref_type: "task", ref_id: t.id }); continue;
+              m._ownDone[x.project_id + "|" + (x.project_name || "") + "|" + x.label] = t.id; Object.assign(x, { ref_type: "task", ref_id: t.id }); continue;
             }
             if (x.ref_type === "task") { const t = byId("tasks", x.ref_id); if (t) { const st = x.progress >= 100 ? "Done" : x.progress > 0 ? "In progress" : t.status; if (st !== t.status) await patch("tasks", t.id, { status: st }, "Task " + st.toLowerCase() + ": " + t.title); } }
           }
-          const photos = await storeFiles(shots, "design");
           const tgOn = !!($("#dd-tg", m) && $("#dd-tg", m).checked);
           const rec = await save("daily_reports", { kind: "Design", project_id: "", report_date: today(), author_id: u.id, weather: "", manpower: 0, work_done: "", plan: $("#dd-plan", m).value.trim(), issues: "", photo: "", photos, entries, design_meta: meta, status: "Submitted", reviewed_by: "" }, "Design daily report " + u.name);
           ddDrop(); closeModal(); render(); toast("Daily report sent" + (sum(entries, (x) => x.hours) ? ": " + sum(entries, (x) => x.hours) + " hours" : ""));
@@ -4498,7 +4522,7 @@
       <div class="field"><span>Drawings (untick to take one off; copies and remarks print on the letter)</span><div class="tscroll"><table class="list trl-t"><thead><tr><th></th><th>Drawing no.</th><th>Rev</th><th>Title</th><th>Copies</th><th>Remarks</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       <label class="field"><span>Note (under the list, optional)</span><textarea name="note" rows="2">${esc(t.note || "")}</textarea></label></div>
       <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">${existing ? "Cancel" : "Back"}</button><button class="btn primary" data-act="${act(() => trSave(u, t, existing))}">${existing ? "Save changes" : "Submit and make PDF"}</button></div>`;
-    openModal(existing ? "Edit transmittal " + existing.no : "Transmittal letter (draft)", html, (m) => {
+    openModal(existing ? "Edit transmittal " + existing.no : "Transmittal letter (draft)", html, (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ 
       const pu = m.querySelector('[name="purpose"]'), bo = m.querySelector('[name="body"]'), su = m.querySelector('[name="subject"]');
       pu.addEventListener("change", () => { const n = m.querySelectorAll(".tr-on:checked").length;
         if (bo.value === trBody(t.purpose, n) || !bo.value.trim()) bo.value = trBody(pu.value, n);
@@ -5561,7 +5585,7 @@
       form.addEventListener("change", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) f[k] = e.target.value; if (e.target.name === "scope" || e.target.classList.contains("sc-full")) paintCond(); });
       m.querySelector("#sv-addact").onclick = () => { readActs(); f.actions.push({ action: "", who: "", by: "" }); paintActs(); };
       form.addEventListener("submit", async (e) => {
-        e.preventDefault(); readCond(); readActs();
+        e.preventDefault(); if (!(await phIdle())) return; readCond(); readActs();
         if (!svrDraftOk(me(), isNew ? null : byId("site_visits", v.id) || v)) { toast(RULE_MSG.notYours, true); return; }
         f.scopes = pickedScopes(form); f.visited_by = [...form.querySelectorAll('input[name="vby"]:checked')].map((x) => x.value); f.constraints = [...form.querySelectorAll('input[name="cons"]:checked')].map((x) => x.value);
         const miss = [!f.client.trim() && "client", !f.contact_phone.trim() && "contact phone", !f.address.trim() && "site address", !f.visit_date && "visit date", !f.visited_by.length && "who visited", !f.requirements.trim() && "what the client wants", !f.scopes.length && "scope", !f.photos.length && "at least one photo"].filter(Boolean);
@@ -5878,7 +5902,7 @@
       const onHide = () => { if (touched && form.isConnected) { clearTimeout(timer); snap(); } };
       window.addEventListener("beforeunload", onLeave); window.addEventListener("pagehide", onHide); document.addEventListener("visibilitychange", onHide);
       const unhook = () => { window.removeEventListener("online", onOnline); clearTimeout(retry); window.removeEventListener("beforeunload", onLeave); window.removeEventListener("pagehide", onHide); document.removeEventListener("visibilitychange", onHide); };
-      m._beforeClose = () => { unhook(); clearTimeout(timer); if (touched) { snap(); if (rec) dbSave(true).then((ok) => { if (ok === true) DRAFT.drop(u, saDraftName(a.id)); render(); }); }
+      m._beforeClose = () => { try { if (flushAdds()) touched = true; } catch (_e) { /* closing anyway */ } unhook(); clearTimeout(timer); if (touched) { snap(); if (rec) dbSave(true).then((ok) => { if (ok === true) DRAFT.drop(u, saDraftName(a.id)); render(); }); }
         if (touched && (rec || DRAFT.get(u, saDraftName(a.id)))) toast(rec ? "Saved as a draft. Open Site visits → Site assessments to continue." : "Kept as a draft on this phone."); };
       const fresh = m.querySelector("#sa-fresh"); if (fresh) fresh.onclick = () => { DRAFT.drop(u, saDraftName(a.id)); touched = false; m._beforeClose = null; modalBack(); saEditor(u, isNew ? undefined : a, preset); };
       form.addEventListener("input", (e) => { const k = e.target.dataset && e.target.dataset.k; if (k) s.f[k] = e.target.value;
@@ -5969,7 +5993,15 @@
         trNow(scopesEl); trNow(floorsEl); };
       const nextUp = (lv) => { let n = 1; lv.forEach((l) => { const mm = /^(\d+)F$/.exec(l.code); if (mm) n = Math.max(n, Number(mm[1]) + 1); }); return n; };
       const uniq = (lv, code) => { let c = code, k = 2; while (lv.some((l) => l.code === c)) c = code + k++; return c; };
+      // v90 (bug sweep): a scope name or an item typed in an "add" box is added when the user moves on (Next, Back, a step, a tab,
+      // Save draft, another setup button) instead of being dropped because "+ Add" was not tapped
+      const flushAdds = () => { let n = 0;
+        const sc = m.querySelector("#sa-newsc"); if (sc && sc.value.trim()) { const b = m.querySelector('[data-su="add-sc"]'); if (b) { b.click(); n++; } }
+        const el = m.querySelector("#sa-newel"); if (el && el.value.trim()) { // also the search box: ask, never add search text by itself
+          if (confirm(trTxt("Add “" + el.value.trim() + "” as a new item?"))) { const b = m.querySelector("#sa-addx"); if (b) { b.click(); n++; } } else { el.value = ""; const sg = m.querySelector("#sa-sugg"); if (sg) sg.innerHTML = ""; } }
+        return n; };
       const onSetupClick = (e) => { const t = e.target.closest("[data-su]"); if (!t || t.tagName === "INPUT" && t.type !== "radio") return;
+        if (t.dataset.su !== "add-sc") { const sc = m.querySelector("#sa-newsc"); if (sc && sc.value.trim() && !t.matches('input[type="radio"]')) { m.querySelector('[data-su="add-sc"]').click(); } }
         const k = t.dataset.su, i = Number(t.dataset.i), F = fake();
         if (k === "preset") { const lost = s.levels || s.scopes ? filledIn((x) => !saItems({}).some((y) => y.ref === x.ref)) : 0;
           if (lost && view.arm !== "preset") { view.arm = "preset"; t.checked = false; m.querySelector('[data-su="custom"]').checked = true; return toast(lost + " filled item(s) are on your own floors / scopes. Tap Preset again to drop them.", true); }
@@ -6014,7 +6046,7 @@
         m.querySelectorAll(".sa-step").forEach((x) => { x.hidden = Number(x.dataset.step) !== view.step; });
         backB.hidden = view.step === 1; nextB.textContent = view.step === 6 ? "Finish ✓" : "Next ›"; trNow(stepsEl); trNow(m.querySelector(".sa-actions")); };
       const paint = () => { paintSteps(); paintSetup(); paintTabs(); paintBody(); };
-      const go = (n) => { const dir = n > view.step ? "r" : n < view.step ? "l" : ""; view.step = n; view.open = null; view.arm = ""; if (n === 4 && !saScopes(fake()).some((c) => c.id === view.sec)) view.sec = (saScopes(fake())[0] || {}).id; paint();
+      const go = (n) => { flushAdds(); const dir = n > view.step ? "r" : n < view.step ? "l" : ""; view.step = n; view.open = null; view.arm = ""; if (n === 4 && !saScopes(fake()).some((c) => c.id === view.sec)) view.sec = (saScopes(fake())[0] || {}).id; paint();
         if (dir) { if (n < 4) saAnim(m.querySelector(`.sa-step[data-step="${n}"]`), dir); if (n >= 4) saAnim(body, dir); const on = stepsEl.querySelector(".sa-stp.on"); if (on && !SA_REDUCED()) on.classList.add("sa-pop"); }
         const mb = m.querySelector(".modal-body"); if (mb) mb.scrollTop = 0; };
       const createRec = async () => {
@@ -6031,7 +6063,7 @@
       stepsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (!b || b.disabled) return; go(Number(b.dataset.go)); });
       backB.addEventListener("click", () => go(Math.max(1, view.step - 1)));
       const finishOff = () => { touched = false; clearTimeout(timer); unhook(); DRAFT.drop(u, saDraftName(a.id)); m._beforeClose = null; };
-      m.querySelector("#sa-draft").addEventListener("click", async () => {
+      m.querySelector("#sa-draft").addEventListener("click", async () => { flushAdds();
         if (!rec && !(await createRec())) return;
         clearTimeout(timer); setState("Saving… (photos may take a moment)"); const ok = await dbSave(true);
         if (ok === "missing") { go(1); return toast("Please fill in project name, type of project and date first.", true); }
@@ -6039,7 +6071,7 @@
         finishOff(); closeModal(); render(); toast(rec.sa_no + " saved as a draft");
       });
       const setItem = (ref, f, val) => { const v = s.items[ref] = s.items[ref] || {}; v[f] = v[f] === val && f !== "pct" && f !== "rem" ? "" : val; if (f === "st" && v.st === "Done") v.pct = ""; later(); };
-      tabsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-sec]"); if (!b) return; view.sec = b.dataset.sec; view.loc = ""; view.open = null; paint(); tabsEl.scrollIntoView({ block: "nearest" }); });
+      tabsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-sec]"); if (!b) return; flushAdds(); view.sec = b.dataset.sec; view.loc = ""; view.open = null; paint(); tabsEl.scrollIntoView({ block: "nearest" }); });
       body.addEventListener("click", (e) => {
         const t = e.target.closest("button"); if (!t) return;
         if (t.dataset.tog) { view.open = view.open === t.dataset.tog ? null : t.dataset.tog; paintBody(); const el = body.querySelector(`[data-it="${CSS.escape(t.dataset.tog)}"]`); if (el) el.scrollIntoView({ block: "nearest" }); return; }
@@ -7281,7 +7313,7 @@
       const addPh = async (e) => { for (const file of e.target.files) { try { t.photos.push(await compressImage(file)); } catch (x) { toast("Could not read a photo", true); } } e.target.value = ""; paintPh(); };
       f.querySelector("#t-cam").onchange = addPh; f.querySelector("#t-ph").onchange = addPh; paintPh(); repaint();
       f.addEventListener("submit", async (e) => {
-        e.preventDefault(); const b = f.querySelector("button[type=submit]"); b.disabled = true;
+        e.preventDefault(); if (!(await phIdle())) return; const b = f.querySelector("button[type=submit]"); b.disabled = true;
         try {
           t.rows = t.rows.filter((r) => String(r.id || "").trim() || TT[t.test_type].cols.slice(1).some(([k]) => r[k] !== "" && r[k] != null));
           if (!t.rows.length) throw new Error("Add at least one line.");
