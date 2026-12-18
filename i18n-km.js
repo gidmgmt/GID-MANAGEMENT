@@ -1463,3 +1463,6 @@ window.GID_KM_PATTERNS.push([/^Add photos to the items you filled in\. (\d+) ite
 Object.assign(window.GID_KM, { "Edit announcement": "កែសេចក្តីប្រកាស", "Edited": "បានកែ", "Announcement updated for everyone (no new alert)": "សេចក្តីប្រកាសបានធ្វើបច្ចុប្បន្នភាពសម្រាប់គ្រប់គ្នា (គ្មានការជូនដំណឹងថ្មី)",
   "Everyone who got it sees the new text at once. No new alert and no Telegram message is sent.": "អ្នកដែលបានទទួលនឹងឃើញអត្ថបទថ្មីភ្លាមៗ។ មិនមានការជូនដំណឹងថ្មី និងសារ Telegram ទេ។",
   "This announcement was withdrawn.": "សេចក្តីប្រកាសនេះត្រូវបានដកវិញ។" });
+Object.assign(window.GID_KM, { "New": "ថ្មី", "Choose at least one scope.": "សូមជ្រើសរើសផ្នែកការងារយ៉ាងហោចណាស់មួយ។",
+  "Tick or untick a scope: the table below changes at once. A new scope starts at 0% share: set its share, or tap Use usual shares.": "ធីក ឬដោះធីកផ្នែកការងារ៖ តារាងខាងក្រោមប្តូរភ្លាមៗ។ ផ្នែកការងារថ្មីចាប់ផ្តើមពីចំណែក 0%៖ សូមកំណត់ចំណែករបស់វា ឬចុច ប្រើចំណែកធម្មតា។" });
+window.GID_KM_PATTERNS.push([/^New scope added: (.+)\. Set the shares so they add up to 100%, then Save progress\.$/, (m, tr) => "បានបន្ថែមផ្នែកការងារថ្មី៖ " + m[1].split(", ").map((k) => tr(k) || k).join(", ") + "។ សូមកំណត់ចំណែកឱ្យសរុបបាន 100% រួចចុច រក្សាទុកវឌ្ឍនភាព។"]);

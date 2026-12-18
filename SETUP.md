@@ -185,6 +185,10 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 89
+- Fix (Jack): Update progress → Scopes in this project. Ticking a scope now adds it to the table at once (marked New, 0% share); unticking takes it out. Before, ticks only counted after a small "Apply scopes" button, and Save progress ignored them, so new scopes were never saved. Shares must still add up to 100% (or tap Use usual shares). Only the PM, QS, MD and System Admin change scopes and shares; site engineers enter progress only.
+- No database change. No need to press Reset demo.
+
 ## Version 88
 - Announcements can be edited (asked by Jack): Edit next to Withdraw (list and window), for the people who can send announcements. Title, message, importance and "show until" can be changed. Everyone sees the new text at once; no new alert and no Telegram message. The window shows when and by whom it was edited. A withdrawn announcement cannot be edited.
 - Database: supabase/update-v88.sql (already run). No need to press Reset demo.

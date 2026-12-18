@@ -3117,11 +3117,12 @@
   }
   function updateProgress(p) {
     const u = me(), shares = canSetShares(u, p.id), mgr = canManageProject(u, p.id);
-    let list = scopesOf(p).map((x) => Object.assign({}, x));
-    const rowsHtml = () => list.map((x, i) => `<tr data-i="${i}"><td><b>${esc(x.scope)}</b>${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</td>
+    let list = scopesOf(p).map((x) => Object.assign({}, x)), pickOpen = !list.length, fresh = new Set();
+    const rowsHtml = () => list.map((x, i) => `<tr data-i="${i}" class="${fresh.has(x.scope) ? "sc-new" : ""}"><td><b>${esc(x.scope)}</b>${fresh.has(x.scope) ? ' <span class="tag info">New</span>' : ""}${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</td>
         <td><input class="num sc-w" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.weight)}" ${shares ? "" : "readonly"} aria-label="Share of project % for ${esc(x.scope)}"></td>
         <td><input class="num sc-p" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.progress)}" aria-label="Progress % for ${esc(x.scope)}"></td></tr>`).join("");
-    const body = () => `<form id="pform">${shares ? `<details class="scdet"${list.length ? "" : " open"}><summary>Scopes in this project (${list.length})</summary>${scopePicker(list.map((x) => x.scope))}<button type="button" class="btn small sc-apply">Apply scopes</button></details>` : ""}
+    const body = () => `<form id="pform">${shares ? `<details class="scdet"${pickOpen ? " open" : ""}><summary>Scopes in this project (${list.length})</summary>${scopePicker(list.map((x) => x.scope))}<p class="muted small">Tick or untick a scope: the table below changes at once. A new scope starts at 0% share: set its share, or tap Use usual shares.</p></details>` : ""}
+      ${fresh.size ? `<p class="warnline sc-newnote">New scope added: ${esc([...fresh].join(", "))}. Set the shares so they add up to 100%, then Save progress.</p>` : ""}
       ${list.length ? `<table class="scopet edit"><thead><tr><th>Scope</th><th>Share of project %</th><th>Progress %</th></tr></thead><tbody>${rowsHtml()}</tbody>
       <tfoot><tr><td><b>Project progress</b></td><td><span class="sc-tw"></span></td><td><b class="sc-total"></b></td></tr></tfoot></table>
       ${shares ? '<button type="button" class="btn small sc-even">Use usual shares</button>' : '<p class="muted small">Shares are set by the PM or QS.</p>'}
@@ -3136,11 +3137,18 @@
       const redraw = () => { const b = m.querySelector(".modal-body"); b.innerHTML = body(); wire(m); if (typeof translateNow === "function") translateNow(m); };
       wireScopePicker(m);
       f.addEventListener("input", calc); calc();
-      const ap = f.querySelector(".sc-apply"); if (ap) ap.addEventListener("click", () => { read(); const pick = pickedScopes(f); if (!pick.length) { toast("Choose at least one scope.", true); return; }
-        const fresh = defaultShares(pick); list = fresh.map((x) => Object.assign(x, (list.find((o) => o.scope === x.scope) || {}), { weight: x.weight })); redraw(); });
-      const ev = f.querySelector(".sc-even"); if (ev) ev.addEventListener("click", () => { read(); const d = defaultShares(list.map((x) => x.scope)); list.forEach((x, i) => { x.weight = d[i].weight; }); redraw(); });
+      // v89 (bug, Jack): ticking a scope changes the list at once (before, ticks waited for an "Apply scopes" button and Save ignored them).
+      // Scopes kept keep their share and progress; a new scope starts at 0% share; an unticked scope is taken out.
+      const syncPick = () => { read(); const pick = pickedScopes(f), had = list.map((x) => x.scope);
+        list = pick.map((k) => list.find((o) => o.scope === k) || { scope: k, weight: 0, progress: 0 });
+        pick.filter((k) => !had.includes(k)).forEach((k) => fresh.add(k)); [...fresh].forEach((k) => { if (!pick.includes(k)) fresh.delete(k); });
+        pickOpen = true; redraw(); };
+      const sp = f.querySelector(".scopepick"); if (sp) sp.addEventListener("change", () => setTimeout(syncPick, 0));
+      const ev = f.querySelector(".sc-even"); if (ev) ev.addEventListener("click", () => { read(); const d = defaultShares(list.map((x) => x.scope)); list.forEach((x, i) => { x.weight = d[i].weight; }); pickOpen = false; redraw(); });
       f.addEventListener("submit", async (e) => {
         e.preventDefault(); read();
+        if (!canSetShares(me(), p.id)) { const o0 = scopesOf(p); list = list.filter((x) => o0.some((y) => y.scope === x.scope)); list.forEach((x) => { x.weight = (o0.find((y) => y.scope === x.scope) || {}).weight || 0; }); } // only progress for site engineers
+        if (!list.length) { toast("Choose at least one scope.", true); return; }
         const tw = list.reduce((a, x) => a + x.weight, 0);
         if (tw !== 100) { toast("The shares must add up to 100% (now " + tw + "%).", true); return; }
         const old = scopesOf(p), now = nowIso();

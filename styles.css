@@ -2504,3 +2504,6 @@ html[data-theme="dark"] .pdf-w.on { background: #1d3325; }
 .sa-prem { display: block; margin-top: 8px; white-space: pre-wrap; }
 .sa-hint { margin: 4px 0 10px; }
 @media (max-width: 640px) { .sa-pch { flex-direction: column; } }
+/* v89: a scope just ticked in Update progress */
+.scopet tr.sc-new td { background: rgba(46, 125, 50, .08); }
+.sc-newnote { margin: 8px 0; }
