@@ -2677,3 +2677,179 @@ html.theme-vt::view-transition-old(root), html.theme-vt::view-transition-new(roo
 @keyframes spinIn { from { transform: rotate(-180deg) scale(.6); } to { transform: none; } }
 html.anim #uibtn svg.spin-in { animation: spinIn .5s var(--ease-o); }
 @media (prefers-reduced-motion: reduce) { .sk, .ok-tick, .ok-tick *, #ptr i { animation: none !important; } .ok-tick { display: none; } .ok-tick circle, .ok-tick path { stroke-dashoffset: 0; } }
+
+/* ================= v92 (approved by Jack): new dashboard, soft glass (light) and dark green (dark) ================= */
+:root { --dz-track: #e3ebe5; --dz-row: rgba(245, 250, 245, .8); --dz-seg: #eaf3eb; }
+html[data-theme="dark"] { --dz-track: rgba(255, 255, 255, .1); --dz-row: rgba(255, 255, 255, .045); --dz-seg: rgba(255, 255, 255, .07); }
+.live-b { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; margin-left: 10px; background: #1f4d2b; color: #fff; border-radius: 999px; padding: 4px 11px; font-size: 11px; font-weight: 800; letter-spacing: .06em; line-height: 1.2; }
+.live-b i { width: 8px; height: 8px; border-radius: 50%; background: #8cc63f; }
+html[data-theme="dark"] .live-b { background: rgba(140, 198, 63, .16); color: #c6ec8f; }
+@keyframes dzPulseG { 0% { box-shadow: 0 0 0 0 rgba(140, 198, 63, .7); } 100% { box-shadow: 0 0 0 8px rgba(140, 198, 63, 0); } }
+@keyframes dzPulseR { 0% { box-shadow: 0 0 0 0 rgba(230, 72, 60, .6); } 100% { box-shadow: 0 0 0 8px rgba(230, 72, 60, 0); } }
+html.anim .live-b i { animation: dzPulseG 1.6s ease-out infinite; }
+.dz { display: flex; flex-direction: column; gap: 16px; }
+.dz .card { border-radius: 20px; }
+/* KPI trend line */
+.kpi.has-sp { position: relative; }
+.kpi.has-sp { overflow: hidden; }
+.kpi .kspark { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 40px; color: var(--accent); opacity: .35; pointer-events: none; }
+.kpi.has-sp > * { position: relative; }
+.kpi.has-sp > .kspark { position: absolute; }
+/* Needs your attention */
+.dz-att { border-radius: 20px; padding: 14px 18px; color: #fff; background: radial-gradient(circle at 92% 10%, rgba(140, 198, 63, .35), transparent 40%), linear-gradient(120deg, #1f4d2b, #2b6339); box-shadow: 0 10px 26px rgba(31, 77, 43, .25); }
+html[data-theme="dark"] .dz-att { background: radial-gradient(circle at 92% 10%, rgba(140, 198, 63, .25), transparent 40%), linear-gradient(120deg, #1b4227, #24573a); box-shadow: 0 10px 26px rgba(0, 0, 0, .35); border: 1px solid rgba(140, 198, 63, .18); }
+.dz-att-h { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; }
+.dz-att h2 { color: #fff; margin: 0; font-size: 15px; font-weight: 800; flex: none; }
+.dz-chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.dz-chip { display: inline-flex; align-items: center; gap: 8px; border: 0; background: #fff; color: #14241a; border-radius: 999px; padding: 8px 14px; min-height: 38px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background .15s, transform .15s; }
+.dz-chip:hover { transform: translateY(-1px); }
+.dz-chip.on { background: #8cc63f; }
+.dz-chip i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dz-chip i.u { background: #d8392e; } .dz-chip i.a { background: #e0a000; }
+html.anim .dz-chip i.u { animation: dzPulseR 1.6s ease-out infinite; }
+html[data-theme="dark"] .dz-chip { background: rgba(255, 255, 255, .92); }
+html[data-theme="dark"] .dz-chip.on { background: #9bd45a; }
+.dz-clear { margin: 0; color: #d6f0c0; font-weight: 700; font-size: 14px; }
+.dz-panel { margin-top: 12px; background: rgba(255, 255, 255, .1); border-radius: 14px; padding: 8px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+html.anim .dz-panel:not([hidden]) { animation: gidFade .25s ease-out both; }
+.dz-panel[hidden] { display: none; }
+.dz-panel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; flex: 1; min-width: 0; }
+.dz-panel li button { border: 0; background: none; color: #fff; font: inherit; font-size: 13px; text-align: left; padding: 6px 8px; border-radius: 10px; cursor: pointer; min-height: 36px; }
+.dz-panel li button:hover { background: rgba(255, 255, 255, .12); }
+.dz-panel li .dz-plain { display: inline-block; color: #fff; font-size: 13px; padding: 6px 8px; margin: 0; }
+.dz-panel li .dz-plain > span { color: #cfe3d3; margin-left: 6px; }
+.dz-ringb[disabled] { cursor: default; opacity: 1; }
+.dz-panel li b { font-weight: 700; } .dz-panel li span { color: #cfe3d3; margin-left: 6px; }
+.dz-panel li.more span { display: inline-block; padding: 6px 8px; font-size: 13px; color: #cfe3d3; }
+.dz-golist { margin-left: auto; border: 0; background: none; color: #b5e37a; font: inherit; font-weight: 800; font-size: 13px; cursor: pointer; padding: 8px 6px; min-height: 36px; }
+/* map | requests + daily reports */
+.dz-row { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.dz-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.dz-map { display: flex; flex-direction: column; }
+.dz-map .mapbi { flex: 1; grid-template-rows: auto minmax(0, 1fr); }
+.dz-map .mapgrid { grid-template-columns: minmax(0, 1fr) minmax(240px, 1fr); }
+.dz-map .mapstage, .dz-map .mapstage.sat { aspect-ratio: auto; height: auto; min-height: 300px; }
+@media (min-width: 1101px) { .dz-map .mlist { max-height: none; contain: size; } }
+.mlist li { grid-template-columns: 12px 1fr auto auto; }
+.mlist .mopen { align-self: center; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--card-solid); color: var(--accent-ink); font-size: 18px; font-weight: 800; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.mlist .mopen:hover { background: var(--accent); color: #fff; }
+.dz .ship li { grid-template-columns: 42px 1fr auto; }
+.dz-open { font-size: 12px; font-weight: 700; color: var(--accent-ink); border: 1px solid var(--line); background: var(--card-solid); border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
+.dz-req .tpane .ship { max-height: 300px; overflow: auto; }
+.dz-rings { display: flex; gap: 10px; }
+.dz-ringb { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: var(--dz-row); border-radius: 14px; padding: 8px 10px; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink-2); text-align: left; min-height: 44px; }
+.dz-ringb:hover { background: var(--accent-l); }
+.dz-ring { width: 64px; height: 64px; flex: none; color: var(--ink); }
+.dz-tog { display: block; margin-top: 10px; border: 0; background: none; padding: 8px 0; min-height: 40px; color: var(--accent-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; text-align: left; }
+.dz-names[hidden] { display: none; }
+.dz-names .rc-l { max-height: 220px; }
+.dz-names .rc-l li { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.dz-names .rc-l li:hover { background: var(--dz-row); }
+.dz-names .remind-b { flex: none; padding: 4px 10px; font-size: 12px; min-height: 0; }
+/* More details */
+.dz-more > .card-head { flex-wrap: wrap; }
+.dz-tabs { display: flex; gap: 2px; background: var(--dz-seg); border-radius: 999px; padding: 4px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.dz-tabs::-webkit-scrollbar { display: none; }
+.dz-tabs button { flex: none; border: 0; background: none; color: var(--ink-2); border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.dz-tabs button.on { background: var(--card-solid); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, .1); }
+html[data-theme="dark"] .dz-tabs button.on { background: #2e8540; color: #fff; }
+.dz-pane { min-height: 220px; }
+.dz-pane[hidden] { display: none; }
+.dz-money { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+.dz-money > * { grid-column: auto; min-width: 0; }
+.dz-money .arap.card { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.dz-spend { background: var(--dz-row); border-radius: 16px; padding: 14px; }
+.dz-stock { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.dz-sdark { margin: 0; }
+.kv.tap, .stores li.tap { cursor: pointer; }
+.kv.tap:hover span { text-decoration: underline; }
+.dz-checks { columns: 2; column-gap: 28px; }
+.dz-checks h4 { break-after: avoid; }
+.dz-checks ul { break-inside: avoid; }
+.hist li.click { cursor: pointer; }
+.dz-design { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.dz-blk { background: var(--dz-row); border-radius: 16px; padding: 12px 14px; min-width: 0; }
+.dz-bh { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.dz-bh h4 { margin: 0; } .dz-bh b { font-size: 20px; font-weight: 800; }
+.dz-blk > p.muted { margin: 2px 0 6px; }
+.dz-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.dz-list li { display: flex; align-items: center; gap: 8px; border-radius: 10px; }
+.dz-list li.more { padding: 4px 8px; font-size: 12.5px; }
+.dz-li { flex: 1; min-width: 0; border: 0; background: none; font: inherit; text-align: left; padding: 7px 8px; border-radius: 10px; cursor: pointer; color: var(--ink); min-height: 40px; }
+.dz-li:hover { background: var(--accent-l); }
+.dz-li b { display: block; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; } .dz-li small { color: var(--muted); font-size: 12px; }
+.dz .dn { color: var(--bad); font-weight: 700; }
+.dz-hint { margin: 0 0 6px; }
+.dz-sclist { display: grid; gap: 4px; }
+.dz-scrow { border-radius: 14px; }
+.dz-scrow.on { background: var(--dz-row); }
+.dz-scbtn { width: 100%; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) 150px 20px; gap: 16px; align-items: center; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; color: var(--ink); text-align: left; padding: 11px 10px; border-radius: 12px; cursor: pointer; min-height: 48px; }
+.dz-scbtn:hover { background: var(--accent-l); }
+.dz-scrow.on .dz-scbtn { border-bottom-color: transparent; }
+.dz-scn b { display: block; font-size: 13.5px; color: var(--accent-ink); } .dz-scn small { color: var(--muted); font-size: 12px; }
+.dz-scbar .bar { margin: 0; }
+.dz-scv { text-align: right; } .dz-scv b { display: block; font-size: 14px; font-weight: 800; } .dz-scv small { font-size: 11.5px; color: var(--muted); }
+.dz-scv.bad b, .dz-scv.bad small { color: var(--bad); } .dz-scv.warn b { color: var(--warn); } .dz-scv.ok b { color: var(--good); }
+.dz-chev { color: var(--muted); font-size: 18px; font-weight: 800; transition: transform .2s; }
+.dz-scrow.on .dz-chev { transform: rotate(90deg); }
+.dz-scx { padding: 4px 14px 14px; }
+html.anim .dz-scx { animation: gidFade .25s ease-out both; }
+.dz-sch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 8px; }
+.dz-sch b { font-size: 15px; font-weight: 800; }
+.dz-scx .fig { min-height: 260px; }
+.dz-linkb { border: 0; background: none; font: inherit; font-weight: 700; cursor: pointer; color: var(--accent-ink); padding: 6px 0; }
+@media (max-width: 1280px) { .dz-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
+@media (max-width: 1100px) { .dz-row { grid-template-columns: 1fr; } .dz-map .mapgrid { grid-template-columns: 1fr; } .dz-map .mapstage, .dz-map .mapstage.sat { height: 300px; } .dz-map .mlist { max-height: 300px; } }
+@media (max-width: 900px) { .dz-money, .dz-stock, .dz-design { grid-template-columns: 1fr; } .dz-checks { columns: 1; } }
+@media (max-width: 640px) {
+  .live-b { margin-left: 6px; padding: 3px 8px; font-size: 10px; }
+  .kpi.has-sp > div { padding-right: 0; }
+  .kpi .kspark { display: none; }
+  .dz-att { padding: 12px 14px; }
+  .dz-att-h { display: block; }
+  .dz-att h2 { margin-bottom: 8px; }
+  .dz-chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px; padding: 2px 14px 4px; scrollbar-width: none; }
+  .dz-chips::-webkit-scrollbar { display: none; }
+  .dz-chip { min-height: 44px; flex: none; }
+  .dz-panel { display: block; }
+  .dz-panel ul { display: grid; gap: 2px; }
+  .dz-panel li button { width: 100%; min-height: 44px; }
+  .dz-golist { display: block; margin: 4px 0 0 auto; min-height: 44px; }
+  .dz-map .mapstage, .dz-map .mapstage.sat { height: 260px; }
+  .dz-rings { flex-direction: column; }
+  .dz-tog, .dz-ringb { min-height: 44px; }
+  .dz-names .rc-l li { min-height: 44px; }
+  .dz-more > .card-head { display: block; }
+  .dz-more > .card-head h2 { margin-bottom: 10px; }
+  .dz-tabs button { min-height: 44px; padding: 8px 14px; }
+  .dz-scbtn { grid-template-columns: minmax(0, 1fr) auto 16px; gap: 10px; }
+  .dz-scbar { display: none; }
+  .dz-scv { min-width: 84px; }
+  .dz-scx { padding: 4px 8px 12px; }
+  .dz-li { min-height: 44px; }
+  .mlist .mopen { width: 36px; height: 36px; }
+  .dz .ship li { min-height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) { .live-b i, .dz-chip i.u { animation: none !important; } }
+.dz-row:has(.dz-names:not([hidden])) { align-items: start; }
+@media (max-width: 640px) {
+  .dz .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dz .kpi { grid-template-columns: 1fr; gap: 6px; padding: 12px; align-items: start; }
+  .dz .kpi .ic { width: 34px; height: 34px; border-radius: 10px; }
+  .dz .kpi .ic svg { width: 18px; height: 18px; }
+  .dz .kpi small { font-size: 10.5px; }
+  .dz .kpi b { font-size: 21px; }
+  .dz .kpi .chg { font-size: 11.5px; line-height: 1.3; display: block; }
+  .dz .kpi.has-sp .kspark { display: block; height: 30px; }
+}
+html[data-theme="dark"] .apk { background: rgba(255, 255, 255, .045); }
+html[data-theme="dark"] .apk .wn { color: var(--warn); } html[data-theme="dark"] .apk.ap b { color: #f2b43a; }
+
+/* v92: phone tap sizes on the dashboard */
+@media (max-width: 640px) {
+  .dz-names .remind-b { min-height: 40px; padding: 8px 12px; }
+  .dz-req .ttabs button, .dz .ttabs button, [data-tabs] .ttabs button { min-height: 40px; }
+  .dz-map .card-head .link, .dz-rep .card-head .link, .dz-req .link, .dz-more .link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 6px; }
+  .mapcard .mopen { min-width: 44px; min-height: 44px; }
+  .dz-req .ttabs button { padding-top: 10px; padding-bottom: 10px; }
+}

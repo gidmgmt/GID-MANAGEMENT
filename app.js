@@ -8402,7 +8402,7 @@
     const draw = () => {
       const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
       const G = scurveGeo(S, W, H), { pad, iw, ih, n, X } = G;
-      svg.innerHTML = scurveSvg(S, W, H, "Today · W")
+      svg.innerHTML = scurveSvg(S, W, H, (window.I18N && I18N.lang === "km" ? "ថ្ងៃនេះ" : "Today") + " · W")
         + `<line class="xh" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--ink-2)" stroke-dasharray="3 3" opacity="0"/><rect class="hit" x="${pad.l - 10}" y="0" width="${iw + 20}" height="${H}" fill="transparent"/>`;
       const show = (e) => {
         const rr = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - rr.left - pad.l) / iw) * (n - 1)))), w = W8[i];
@@ -8509,7 +8509,7 @@
       <div class="mside"><div class="mkpi"><div><small>Projects</small><b>${vis.length}</b></div><div><small>Contract value</small><b>${moneyShort(sum(vis, (i) => i.p.contract_value))}</b></div><div><small>Workers today</small><b>${sum(vis, (i) => i.workers)}</b></div></div>
         <ul class="mlist">${vis.sort((a, b) => (Number(b.p.contract_value) || 0) - (Number(a.p.contract_value) || 0)).map((i) => `<li data-pid="${i.p.id}" class="${st.sel === i.p.id ? "on" : ""}" data-act="${act(() => selectMapProject(i.p.id))}">
           <i class="hd ${i.h.key}"></i><span><b>${esc(i.p.code)}</b> ${esc(i.p.name)}<small>${esc(i.p.location || "")} · ${esc(i.h.label)}${i.h.plan != null ? ` · ${esc(i.p.progress)}% vs plan ${Math.round(i.h.plan)}%` : ""}</small>${bar(i.p.progress)}</span>
-          <em class="mprog ${i.h.key}" title="Work progress">${Math.round(Number(i.p.progress) || 0)}%<small>done</small></em></li>`).join("") || '<li class="muted">No project in this filter.</li>'}</ul></div></div></div>`;
+          <em class="mprog ${i.h.key}" title="Work progress">${Math.round(Number(i.p.progress) || 0)}%<small>done</small></em><button type="button" class="mopen" aria-label="Open project" title="Open project" data-act="${act(() => openProject(i.p))}">›</button></li>`).join("") || '<li class="muted">No project in this filter.</li>'}</ul></div></div></div>`;
   }
   const mapTipHtml = (x) => `<div class="mt"><div class="mt-h"><i class="hd ${x.h.key}"></i><b>${esc(x.p.code)}</b><span>${esc(x.h.label)}</span></div><div class="mt-n">${esc(x.p.name)}</div>
     <div class="mt-g"><span>Progress</span><b>${esc(x.p.progress)}%</b><span>Plan today</span><b>${x.h.plan != null ? Math.round(x.h.plan) + "%" : "–"}</b><span>Contract</span><b>${money(x.p.contract_value)}</b><span>Workers today</span><b>${x.workers || "–"}</b><span>Open issues</span><b class="${x.issues ? "badc" : ""}">${x.issues}</b><span>PM</span><b>${esc(staffName(x.p.pm_id))}</b></div>
@@ -8697,7 +8697,7 @@
       on = on === r.c ? null : r.c;
       el.closest("tbody").querySelectorAll("tr").forEach((tr) => tr.classList.toggle("on", tr === el && on != null));
       const d = $("#sdetail"); if (!d) return;
-      d.innerHTML = on ? `<b style="color:var(--ink)">${esc(r.c)}:</b> ` + (r.low.length ? `<span class="badge b-low-stock">${r.low.length} below minimum</span> ` + r.low.map((x) => `${esc(x.it.name)} (${x.q} ${esc(x.it.unit)}, min ${esc(x.it.min_qty)})`).join(" · ") : "All items are at or above their minimum level.") : "Tap a category to see items below their minimum level.";
+      d.innerHTML = on ? `<b style="color:var(--ink)">${esc(r.c)}:</b> ` + (r.low.length ? `<span class="badge b-low-stock">${r.low.length} below minimum</span> ` + r.low.map((x) => `${esc(x.it.name)} (${x.q} ${esc(x.it.unit)}, min ${esc(x.it.min_qty)})`).join(" · ") : "All items are at or above their minimum level.") + ` <a class="link" href="#stock">Open stock ›</a>` : "Tap a category to see items below their minimum level.";
     };
     return `<table class="stock-t"><thead><tr><th>Category</th><th style="width:22%">Level</th><th class="n">In stock</th><th class="n">Low items</th><th class="n">Value</th></tr></thead><tbody>
       ${rows.map((r) => `<tr class="row" data-act="${act((e, el) => pickRow(r, el))}"><td><span class="cat">${svgI(r.c)}${esc(r.c)}</span></td><td><div class="bar ${r.health < 50 ? "bad" : ""}"><span style="width:${r.health}%"></span></div></td><td class="n">${r.qty.toLocaleString()}</td><td class="n">${r.low.length ? `<span class="lowv">${r.low.length}</span>` : '<span class="gcp">OK</span>'}</td><td class="n">${money(r.value)}</td></tr>`).join("")}</tbody></table>
@@ -8720,11 +8720,17 @@
     const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status === "Unpaid" && pids.has(i.project_id));
     const arOver = ar.filter((i) => i.due_date < today());
     const started = db.projects.filter((p) => pids.has(p.id) && daysSince(p.start_date) <= 60).length;
-    const kpi = (label, value, icon, sub, route) => `<a class="kpi" href="#${route}"><span class="ic">${svgI(icon)}</span><div><small>${esc(label)}</small><b>${value}</b><span class="chg">${sub}</span></div></a>`;
+    // v92: a small trend line where real monthly numbers exist (spent per month, last 6 months)
+    const spark = (vals) => { const mx = Math.max(...vals), mn = Math.min(...vals); if (!(mx > 0)) return "";
+      const pts = vals.map((v, i) => (2 + i * (72 / (vals.length - 1))).toFixed(1) + "," + (30 - (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * 26).toFixed(1)).join(" ");
+      return `<svg class="kspark" viewBox="0 0 76 34" preserveAspectRatio="none" aria-hidden="true"><polygon points="2,34 ${pts} 74,34" fill="currentColor" opacity=".18"/><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
+    const kpiOk = (route) => navVisible(u, (NAV.find((n) => n[0] === route) || [])[2]);
+    const kpi = (label, value, icon, sub, route, sp) => { const inner = `<span class="ic">${svgI(icon)}</span><div><small>${esc(label)}</small><b>${value}</b><span class="chg">${sub}</span></div>${sp || ""}`;
+      return kpiOk(route) ? `<a class="kpi${sp ? " has-sp" : ""}" href="#${route}">${inner}</a>` : `<div class="kpi${sp ? " has-sp" : ""}">${inner}</div>`; };
     const kpis = `<section class="kpis">
       ${kpi("Active projects", projs.filter((p) => p.status === "Active").length, "projects", started ? `<span class="up">↑ ${started}</span> started in 60 days` : "no new starts", "projects")}
       ${kpi("Approvals waiting", pend.length, "requests", aged.length ? `<span class="dn">${aged.length}</span> over 2 days` : '<span class="up">none</span> over 2 days', "requests")}
-      ${kpi("Spent this month", money(spentM(thisM)), "money", `<span class="${chg > 0 ? "dn" : "up"}">${chg > 0 ? "↑" : "↓"} ${Math.abs(chg)}%</span> vs last month`, "cost")}
+      ${kpi("Spent this month", money(spentM(thisM)), "money", `<span class="${chg > 0 ? "dn" : "up"}">${chg > 0 ? "↑" : "↓"} ${Math.abs(chg)}%</span> vs last month`, "cost", spark(keys.slice(6).map(spentM)))}
       ${kpi("To collect", money(sum(ar, (i) => i.amount)), "finance", `${ar.length} invoice${ar.length === 1 ? "" : "s"}${arOver.length ? ` · <span class="dn">${arOver.length} overdue</span>` : ""}`, "finance")}</section>`;
 
     // Line chart: spent vs billed by month, monthly or running total
@@ -8744,7 +8750,7 @@
     const stCls = (r) => (r.status === "Pending" ? "st-wait" : r.status === "Approved" ? (db.purchase_orders.some((p) => p.request_id === r.id) ? "st-po" : "st-ok") : "st-bad");
     const stTxt = (r) => (r.status === "Pending" ? "Waiting · " + stepWho((r.steps || [])[r.step_index]) : r.status === "Approved" && db.purchase_orders.some((p) => p.request_id === r.id) ? "PO " + db.purchase_orders.find((p) => p.request_id === r.id).status.toLowerCase() : r.status);
     const reqIcon = (t) => (["Material", "Purchase"].includes(t) ? "stock" : ["Payment", "Petty cash"].includes(t) ? "money" : "clock");
-    const recentHtml = `<ul class="ship">${recent.map((r) => `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.ref_no)} ${esc(r.title)}</b><small><span class="st ${stCls(r)}">${esc(stTxt(r))}</span> · ${esc(repLabel(r) || "Office")} · ${fmtDate(r.created_at)}</small></span></li>`).join("")}</ul>`;
+    const recentHtml = `<ul class="ship">${recent.map((r) => `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.ref_no)} ${esc(r.title)}</b><small><span class="st ${stCls(r)}">${esc(stTxt(r))}</span> · ${esc(repLabel(r) || "Office")} · ${fmtDate(r.created_at)}</small></span><span class="dz-open">Open</span></li>`).join("")}</ul>`;
 
     // Spend by category donut (top three cost lines, the rest grouped)
     const lines = [...pids].flatMap((id) => costLinesOf(id));
@@ -8758,9 +8764,10 @@
     const sValue = sum(sItems, (x) => x.q * x.it.unit_cost), sLow = sItems.filter((x) => x.q < Number(x.it.min_qty)).length;
     const storeVals = db.stores.map((s) => ({ s, v: sum(db.stock_items, (i) => stockQty(i.id, s.id) * i.unit_cost) }));
     const maxV = Math.max(1, ...storeVals.map((x) => x.v));
-    const stockDark = `<div class="kv"><span>Stores</span><b>${db.stores.length}</b></div><div class="kv"><span>Items tracked</span><b>${db.stock_items.length}</b></div>
-      <div class="kv"><span>Stock value</span><b>${money(sValue)}</b></div><div class="kv" style="border:0"><span>Below minimum</span><b style="color:var(--accent-2)">${sLow}</b></div>
-      <ul class="stores">${storeVals.map((x) => `<li><span>${esc(x.s.name)}</span><span>${money(x.v)}</span><div class="bar"><span style="width:${pct(x.v, maxV)}%"></span></div></li>`).join("")}</ul>`;
+    const toStock = (t) => act(() => { state.tab.stock = t; go("stock"); });
+    const stockDark = `<div class="kv tap" data-act="${toStock("stores")}"><span>Stores</span><b>${db.stores.length}</b></div><div class="kv tap" data-act="${toStock("list")}"><span>Items tracked</span><b>${db.stock_items.length}</b></div>
+      <div class="kv tap" data-act="${toStock("list")}"><span>Stock value</span><b>${money(sValue)}</b></div><div class="kv tap" style="border:0" data-act="${toStock("list")}"><span>Below minimum</span><b style="color:var(--accent-2)">${sLow}</b></div>
+      <ul class="stores">${storeVals.map((x) => `<li class="tap" data-act="${toStock("stores")}"><span>${esc(x.s.name)}</span><span>${money(x.v)}</span><div class="bar"><span style="width:${pct(x.v, maxV)}%"></span></div></li>`).join("")}</ul>`;
 
     // Week calendar
     const ws = (() => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; })();
@@ -8776,7 +8783,7 @@
     const week = `<div class="week-scroll"><div class="week"><div></div>${days.map((d) => `<div class="dh ${d.toLocaleDateString("en-CA") === today() ? "today" : ""}">${esc(d.toLocaleDateString("en-GB", { weekday: "short" }))}<b>${d.getDate()}</b></div>`).join("")}
       ${WK_LANES.map(([l], li) => `<div class="lane-label">${l}</div>${isoDays.map((d) => `<div class="cell">${evs.filter((e) => e.lane === li && e.d === d).map((e) => `<button class="ev ${e.cls} ${d < today() && !e.done && e.cls === "insp" ? "late" : ""}" data-act="${act(e.go)}"><b>${esc(e.t)}</b>${esc(e.s)}</button>`).join("")}</div>`).join("")}`).join("")}</div></div>`;
 
-    const approvals = `<ul class="ship">${pend.slice().sort((a, b) => waitDays(b) - waitDays(a)).slice(0, 5).map((r) => { const w = Math.floor(waitDays(r)); return `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.title)}</b><small>Step ${r.step_index + 1}/${r.steps.length} · ${esc(waitingOn(r).split(",")[0])} · <span class="${w > 2 ? "dn" : ""}">${w}d</span></small></span></li>`; }).join("") || '<li><span></span><span>Nothing waiting</span></li>'}</ul>`;
+    const approvals = `<ul class="ship">${pend.slice().sort((a, b) => waitDays(b) - waitDays(a)).slice(0, 5).map((r) => { const w = Math.floor(waitDays(r)); return `<li data-act="${act(() => openRequest(r))}"><span class="ic">${svgI(reqIcon(r.type))}</span><span><b>${esc(r.title)}</b><small>Step ${r.step_index + 1}/${r.steps.length} · ${esc(waitingOn(r).split(",")[0])} · <span class="${w > 2 ? "dn" : ""}">${w}d</span></small></span><span class="dz-open">Open</span></li>`; }).join("") || '<li><span></span><span>Nothing waiting</span></li>'}</ul>`;
 
     const days7 = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86400000).toLocaleDateString("en-CA"));
     const pcards = `<div class="pcards">${projs.map((p) => { const L = costLinesOf(p.id); const cu = pct(sum(L, (l) => l.actual), sum(L, (l) => l.budget));
@@ -8793,7 +8800,7 @@
     const lateHtml = `<h4 style="margin-top:0">Late morning reports this month <small class="muted">(after ${LATE_AT})</small></h4>${Object.keys(lateBy).length ? `<ul class="todo">${Object.entries(lateBy).sort((a, b) => b[1].length - a[1].length).map(([id, list]) => `<li data-act="${act(() => openDaily(list[0]))}"><span class="kind late-k">${list.length}×</span><b>${esc(staffName(id))}</b><small>last: ${fmtDate(list[0].report_date)} sent ${esc(timeOf(list[0].submitted_at))}</small></li>`).join("")}</ul>` : '<p class="muted small">None. Everyone reported on time.</p>'}
       <h4>Reports not sent from site this month</h4>${awayN.length ? `<ul class="todo">${awayN.map((d) => `<li data-act="${act(() => openDaily(d))}"><span class="kind late-k">GPS</span><b>${esc(staffName(d.author_id))} · ${esc(repLabel(d))}</b><small>${esc(d.loc_status)}${d.distance_m ? " · " + fmtDist(d.distance_m) : ""}${d.loc_note ? " · " + esc(d.loc_note) : ""}</small></li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
     const checks = lateHtml + `<h4>Possible split orders</h4>${flagged.length ? `<ul class="todo">${flagged.map((p) => `<li data-act="${act(() => openPO(p))}"><span class="kind">PO</span><b>${esc(p.po_no + " " + p.description)}</b><small>${esc(supplierName(p.supplier_id))} · ${money(p.amount)}</small></li>`).join("")}</ul>` : '<p class="muted small">None flagged.</p>'}
-      <h4>Permission changes</h4>${adminActs.length ? `<ul class="hist">${adminActs.map((a) => `<li><small>${fmtDate(a.at)} · ${esc(staffName(a.actor_id))}</small><br>${esc(a.summary)}</li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
+      <h4>Permission changes</h4>${adminActs.length ? `<ul class="hist">${adminActs.map((a) => `<li${isAdminPage(u) ? ` class="click" data-act="${act(() => go("admin/log"))}"` : ""}><small>${fmtDate(a.at)} · ${esc(staffName(a.actor_id))}</small><br>${esc(a.summary)}</li>`).join("")}</ul>` : '<p class="muted small">None.</p>'}`;
 
     // Site progress with the latest reports and photos, and today's daily report check
     const latestSite = (pid) => { const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === pid).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date))); return rs.length ? rs.filter((d) => d.report_date === rs[0].report_date).sort((a, b) => String(b.submitted_at || "").localeCompare(String(a.submitted_at || ""))) : []; };
@@ -8814,20 +8821,149 @@
       return `<section class="card ${cls} tcard" data-tabs="${key}"><div class="card-head"><h2>${esc(title)}</h2><div class="ttabs" role="tablist">${panes.map(([l], n) => `<button role="tab" aria-selected="${n === cur}" class="${n === cur ? "on" : ""}" data-act="${act((e, el) => { tb[key] = n; const c = el.closest(".tcard"); c.querySelectorAll(".ttabs button").forEach((b, m) => { b.classList.toggle("on", m === n); b.setAttribute("aria-selected", m === n); }); c.querySelectorAll(".tpane").forEach((p, m) => p.hidden = m !== n); })}">${esc(l)}</button>`).join("")}</div></div>
         ${panes.map(([, html, route], n) => `<div class="tpane"${n === cur ? "" : " hidden"}>${html}${route ? `<div class="tlink"><a class="link" href="#${route}">View all</a></div>` : ""}</div>`).join("")}</section>`;
     };
-    return `<h1>Dashboard</h1><p class="muted">Welcome back, ${esc(u.name.split(" ").slice(-1)[0])}. Here's what is happening on ${hasTag(u, "MD") || !projectScope(u) ? "GID projects" : "your projects"} today.</p>
+    // ================= v92 (approved by Jack): new dashboard =================
+    // Same information as before, in a new order: KPIs → "Needs your attention" → map | requests + daily reports → "More details" tabs.
+    // Every card, row, chip and number opens its module or item. Tabs, chips, name lists and the open S-curve are kept in state.dashTab.
+    const DZ = (state.dashTab = state.dashTab || {}), T0 = today();
+    const goTab = (route, key, val) => { if (key) state.tab[key] = val; go(route); };
+    const canGo = (route) => navVisible(u, (NAV.find((n) => n[0] === route) || [])[2]);
+    const onLeave = (sid) => medalLeaveDays(sid).has(T0);
+    const restDay = isSunday(T0) || holidaysOn(T0).length > 0;
+    // reports due now and not sent (same times as the 🔔 Remind button: Morning from 08:30, End of day from 16:45, design from 17:30 / Sat 11:30)
+    const siteMiss = restDay ? [] : sExp.filter((x) => remindSiteSession(x.rs) && !onLeave(x.m.staff_id));
+    const designMiss = restDay || !remindDesignOpen() ? [] : dExp.filter((x) => !x.done && !onLeave(x.s.id));
+    const docsOk = navVisible(u, "docs") && !siteOnly(u);
+    const drawLate = docsOk ? db.documents.filter((d) => (docDaysWithClient(d) || 0) >= DOC_WAIT_DAYS && inScope(u, d.project_id)).sort((a, b) => docDaysWithClient(b) - docDaysWithClient(a)) : [];
+    // S-curve numbers for each running project (used by the chip "behind plan" and the S-curve tab)
+    const scInfo = projs.filter((p) => ["Active", "On hold"].includes(p.status) && p.start_date && p.end_date).map((p) => {
+      const S = scurveData(p); if (!S) return { p, S: null, v: null };
+      const v = S.planNow == null ? null : S.nowAct - S.planNow; let ahead = null;
+      if (v != null && v > 0 && S.cur >= 0) { const at = S.weeks.findIndex((w) => w.plan != null && w.plan >= S.nowAct); if (at >= 0) ahead = Math.max(0, at - S.cur); }
+      return { p, S, v, ahead };
+    });
+    const behind = scInfo.filter((x) => x.v != null && x.v < -5);
+    const wk7 = isoAdd(T0, 7), AD = arapData(u, pids, ""), billsDue = AD.ap.filter((x) => x.due && x.due <= wk7).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+    const lowItems = sItems.filter((x) => x.q < Number(x.it.min_qty));
+    const wkTxt = (n) => n === 1 ? "1 week" : n + " weeks";
+    const chips = [
+      { id: "appr", n: aged.length, urgent: true, label: aged.length === 1 ? "1 approval waiting over 2 days" : aged.length + " approvals waiting over 2 days", open: () => go("requests"), route: "requests",
+        items: aged.slice().sort((a, b) => waitDays(b) - waitDays(a)).map((r) => ({ a: r.ref_no + " " + r.title, b: Math.floor(waitDays(r)) + " days · " + waitingOn(r).split(",")[0], go: () => openRequest(r) })) },
+      { id: "rep", n: siteMiss.length + designMiss.length, urgent: true, label: (siteMiss.length + designMiss.length) === 1 ? "1 daily report not sent" : (siteMiss.length + designMiss.length) + " daily reports not sent", route: "daily",
+        open: () => goTab("daily", "daily", siteMiss.length ? "site" : "design"),
+        items: siteMiss.map((x) => ({ a: staffName(x.m.staff_id), b: projLabel(x.m.project_id) + " · " + remindSiteSession(x.rs), go: canGo("daily") ? () => goTab("daily", "daily", "site") : null }))
+          .concat(designMiss.map((x) => ({ a: x.s.name, b: "Design report", go: seesDesignReports(u) ? () => designerTasksWin(u, x.s) : null }))) },
+      { id: "draw", n: drawLate.length, label: drawLate.length === 1 ? "1 drawing with the client over 7 days" : drawLate.length + " drawings with the client over 7 days", route: "docs", open: () => goTab("docs", "docs", "register"),
+        items: drawLate.map((d) => ({ a: d.doc_no + " rev " + d.revision, b: projLabel(d.project_id) + " · " + docDaysWithClient(d) + " days", go: () => openDoc(d) })) },
+      { id: "plan", n: behind.length, label: behind.length === 1 ? "1 project behind plan" : behind.length + " projects behind plan", route: "projects", open: () => goTab("projects", "projects", "projects"),
+        items: behind.map((x) => ({ a: x.p.code + " " + x.p.name, b: x.S.nowAct + "% vs plan " + x.S.planNow + "%" + (x.S.behindWeeks ? " · about " + wkTxt(x.S.behindWeeks) + " behind" : ""), go: () => openProject(x.p) })) },
+      { id: "bills", n: billsDue.length, label: money(sum(billsDue, (x) => x.bal)) + " bills due in 7 days", route: "finance", open: () => go("finance"),
+        items: billsDue.map((x) => ({ a: (x.party || "") + (x.no ? " · " + x.no : ""), b: money(x.bal) + " · due " + fmtDate(x.due), go: x.go || (canGo("finance") ? () => go("finance") : null) })) },
+      { id: "stock", n: lowItems.length, label: lowItems.length === 1 ? "1 stock item below minimum" : lowItems.length + " stock items below minimum", route: "stock", open: () => goTab("stock", "stock", "list"),
+        items: lowItems.map((x) => ({ a: x.it.name, b: x.q + " " + x.it.unit + " · min " + x.it.min_qty, go: canGo("stock") ? () => goTab("stock", "stock", "list") : null })) },
+      { id: "away", n: awayN.length, label: awayN.length === 1 ? "1 report away from site this month" : awayN.length + " reports away from site this month", route: "daily", open: () => goTab("daily", "daily", "site"),
+        items: awayN.map((d) => ({ a: staffName(d.author_id) + " · " + repLabel(d), b: d.loc_status + (d.distance_m ? " · " + fmtDist(d.distance_m) : "") + " · " + fmtDate(d.report_date), go: () => openDaily(d) })) }
+    ].filter((c) => c.n > 0);
+    const curChip = chips.some((c) => c.id === DZ.chip) ? DZ.chip : "";
+    const pickChip = (el, id) => {
+      DZ.chip = DZ.chip === id ? "" : id; const box = el.closest(".dz-att");
+      box.querySelectorAll(".dz-chip").forEach((b) => { const on = b.dataset.chip === DZ.chip; b.classList.toggle("on", on); b.setAttribute("aria-expanded", on ? "true" : "false"); });
+      box.querySelectorAll(".dz-panel").forEach((p) => { p.hidden = p.dataset.panel !== DZ.chip; });
+    };
+    const attention = `<section class="dz-att" aria-label="Needs your attention"><div class="dz-att-h"><h2>Needs your attention</h2>
+      ${chips.length ? `<div class="dz-chips">${chips.map((c) => `<button type="button" class="dz-chip${c.id === curChip ? " on" : ""}" data-chip="${c.id}" aria-expanded="${c.id === curChip}" data-act="${act((e, el) => pickChip(el, c.id))}"><i class="${c.urgent ? "u" : "a"}"></i>${esc(c.label)}</button>`).join("")}</div>`
+        : `<p class="dz-clear">All clear today ✓</p>`}</div>
+      ${chips.map((c) => `<div class="dz-panel" data-panel="${c.id}"${c.id === curChip ? "" : " hidden"}><ul>${c.items.slice(0, 8).map((it) => `<li>${it.go ? `<button type="button" data-act="${act(it.go)}"><b>${esc(it.a)}</b><span>${esc(it.b)}</span></button>` : `<span class="dz-plain"><b>${esc(it.a)}</b><span>${esc(it.b)}</span></span>`}</li>`).join("")}${c.items.length > 8 ? `<li class="more"><span>+${c.items.length - 8} more</span></li>` : ""}</ul>
+        ${canGo(c.route) ? `<button type="button" class="dz-golist" data-act="${act(c.open)}">Open list ›</button>` : ""}</div>`).join("")}</section>`;
+
+    // Daily reports today: two rings, the names behind a toggle, 🔔 Remind as on the Daily report page
+    const ring = (n, d, col, label, fn) => { const r = 31, C = 2 * Math.PI * r, len = d ? C * n / d : 0;
+      return `<button type="button" class="dz-ringb"${fn ? ` data-act="${act(fn)}"` : " disabled"}><svg class="dz-ring" viewBox="0 0 78 78" role="img" aria-label="${esc(label)} ${n}/${d}"><circle cx="39" cy="39" r="${r}" fill="none" stroke="var(--dz-track)" stroke-width="9"/>${len ? `<circle cx="39" cy="39" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" transform="rotate(-90 39 39)"/>` : ""}<text x="39" y="44" text-anchor="middle" font-size="15" font-weight="800" fill="currentColor">${n}/${d}</text></svg><span>${esc(label)}</span></button>`; };
+    const sDone = sExp.filter((x) => x.done).length, dDone = dExp.filter((x) => x.done).length;
+    const siteLi = (x) => { const miss = remindSiteSession(x.rs), rem = miss && !onLeave(x.m.staff_id) && canRemind(u, x.m.staff_id, "site", x.m.project_id);
+      const sGo = x.done ? () => openDaily(x.done) : canGo("daily") ? () => goTab("daily", "daily", "site") : null;
+      return `<li class="${x.done ? "ok" : "no"}"${sGo ? ` data-act="${act(sGo)}"` : ""}><span>${x.done ? "✓" : "–"} ${esc(staffName(x.m.staff_id))} <small>${esc(projLabel(x.m.project_id))}${x.rs.length ? " · " + esc(x.rs.map((r) => r.session || "End of day").join(", ")) + " · " + sum(x.rs, (r) => reportPhotos(r).length) + " photos" : " · not sent"}</small></span>${rem ? `<button type="button" class="btn small remind-b" data-act="${act(() => remindNow(u, x.m.staff_id, "site", miss, x.m.project_id))}">🔔 Remind</button>` : ""}</li>`; };
+    const desLi = (x) => { const rem = !x.done && !onLeave(x.s.id) && remindDesignOpen() && canRemind(u, x.s.id, "design");
+      const dGo = x.done ? () => openDaily(x.done) : seesDesignReports(u) ? () => designerTasksWin(u, x.s) : null;
+      return `<li class="${x.done ? "ok" : "no"}"${dGo ? ` data-act="${act(dGo)}"` : ""}><span>${x.done ? "✓" : "–"} ${esc(x.s.name)} <small>${x.done ? sum(x.done.entries || [], (e) => e.hours) + " h · " + esc((x.done.entries || [])[0] ? x.done.entries[0].label.split(" ").slice(0, 3).join(" ") : "") : "not sent"}</small></span>${rem ? `<button type="button" class="btn small remind-b" data-act="${act(() => remindNow(u, x.s.id, "design"))}">🔔 Remind</button>` : ""}</li>`; };
+    const namesOn = !!DZ.names;
+    const togNames = (e, el) => { DZ.names = !DZ.names; const c = el.closest(".dz-rep"); c.querySelector(".dz-names").hidden = !DZ.names; el.setAttribute("aria-expanded", DZ.names ? "true" : "false"); el.textContent = trTxt(DZ.names ? "Hide the names" : "See who has sent and who has not"); };
+    const repCard = `<section class="card dz-rep">${head("Daily reports today", "daily")}
+      <div class="dz-rings">${ring(sDone, sExp.length, "var(--accent)", "Site engineers", canGo("daily") ? () => goTab("daily", "daily", "site") : null)}${ring(dDone, dExp.length, "var(--accent-2)", "Designers", canGo("daily") ? () => goTab("daily", "daily", "design") : null)}</div>
+      <button type="button" class="dz-tog" aria-expanded="${namesOn}" data-act="${act(togNames)}">${namesOn ? "Hide the names" : "See who has sent and who has not"}</button>
+      <div class="dz-names"${namesOn ? "" : " hidden"}><div class="rc-h"><span>Site engineers</span><b>${sDone}/${sExp.length}</b></div><ul class="rc-l">${sExp.map(siteLi).join("") || '<li class="muted">No one is assigned yet.</li>'}</ul>
+        <div class="rc-h"><span>Designers</span><b>${dDone}/${dExp.length}</b></div><ul class="rc-l">${dExp.map(desLi).join("") || '<li class="muted">No one is assigned yet.</li>'}</ul></div></section>`;
+
+    // Design team (only for people who see documents)
+    let designHtml = "";
+    if (docsOk) {
+      const wkEnd = isoAdd(weekStartOf(T0), 6), mon0 = T0.slice(0, 7);
+      const dueDocs = db.documents.filter((d) => ["Draft", "In review"].includes(d.status) && d.due_date && String(d.due_date).slice(0, 10) <= wkEnd && inScope(u, d.project_id)).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+      const freeD = dExp.map((x) => ({ s: x.s, d: designerNow(x.s) })).filter((x) => x.d.k === "free");
+      const withC = db.documents.filter((d) => docDaysWithClient(d) != null && inScope(u, d.project_id)).sort((a, b) => docDaysWithClient(b) - docDaysWithClient(a));
+      const revs = db.documents.filter((d) => ["C", "D"].includes(d.client_status) && String(d.client_date || "").slice(0, 7) === mon0 && inScope(u, d.project_id));
+      const li = (a, b, fn, extra, cls) => `<li class="${cls || ""}"><button type="button" class="dz-li" data-act="${act(fn)}"><b>${esc(a)}</b><small>${b}</small></button>${extra || ""}</li>`;
+      const blk = (title, n, body, sub) => `<div class="dz-blk"><div class="dz-bh"><h4>${esc(title)}</h4><b>${n}</b></div>${sub ? `<p class="muted small">${sub}</p>` : ""}<ul class="dz-list">${body || '<li class="muted small">None.</li>'}</ul></div>`;
+      const giveOk = canAssignTasks(u);
+      designHtml = `<div class="dz-design">
+        ${blk("Drawings due this week", dueDocs.length, dueDocs.slice(0, 6).map((d) => li(d.doc_no + " " + d.title, `${esc(projLabel(d.project_id))} · ${esc(d.status)} · <span class="${d.due_date < T0 ? "dn" : ""}">${d.due_date < T0 ? "overdue " : "due "}${esc(fmtDate(d.due_date))}</span>`, () => openDoc(d))).join("") + (dueDocs.length > 6 ? `<li class="more"><a class="link" href="#docs">+${dueDocs.length - 6} more</a></li>` : ""), "Not yet approved or issued")}
+        ${blk("Designers free now", freeD.length + "/" + dExp.length, freeD.map((x) => li(x.s.name, "no open task" + (x.d.ws ? " · " + esc(wsText(x.d.ws)) : ""), () => designerTasksWin(u, x.s), giveOk ? `<button type="button" class="btn small primary" data-act="${act(() => newTask(u, x.s.id))}">Give a task</button>` : "")).join(""))}
+        ${blk("Waiting for the client", withC.length, withC.slice(0, 6).map((d) => { const n = docDaysWithClient(d); return li(d.doc_no + " rev " + d.revision + " " + d.title, `${esc(projLabel(d.project_id))} · <span class="${n >= DOC_WAIT_DAYS ? "dn" : ""}">${n} days</span>`, () => openDoc(d)); }).join("") + (withC.length > 6 ? `<li class="more"><a class="link" href="#docs">+${withC.length - 6} more</a></li>` : ""),
+          withC.filter((d) => docDaysWithClient(d) >= DOC_WAIT_DAYS).length + " over 7 days")}
+        ${blk("Revisions this month", revs.length, revs.slice(0, 6).map((d) => li(d.doc_no + " rev " + d.revision + " " + d.title, `${esc(d.client_status + " · " + CLIENT_CODES[d.client_status])} · ${esc(d.revise_reason || "Other")}`, () => openDoc(d))).join(""),
+          REVISE_REASONS.map((r) => `${esc(r)} <b>${revs.filter((d) => (d.revise_reason || "Other") === r).length}</b>`).join(" · "))}</div>`;
+    }
+
+    // S-curve: a list of projects; tap one to open its chart under the row (one at a time)
+    const scVar = (x) => x.v == null ? "—" : (x.v >= 0 ? "+" : "−") + Math.abs(x.v) + "%";
+    const scNote = (x) => !x.S ? "no dates" : x.v == null ? "" : x.v < 0 ? (x.S.behindWeeks ? "about " + wkTxt(x.S.behindWeeks) + " behind" : "behind plan") : x.v > 0 ? (x.ahead ? "about " + wkTxt(x.ahead) + " ahead" : "ahead of plan") : "on plan";
+    const scCls = (x) => x.v == null ? "" : x.v < -5 ? "bad" : x.v < 0 ? "warn" : "ok";
+    const scPanel = (x) => { const S = x.S, p = x.p;
+      if (!S) return `<div class="dz-scx scurve"><p class="muted">Set the project's start and finish dates to see the S-curve.</p></div>`;
+      const wkNow = S.cur >= 0 ? S.cur + 1 : null, kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
+      return `<div class="dz-scx scurve"><div class="dz-sch"><b>${esc(p.code)} · S-curve</b><button type="button" class="btn small dz-scclose" data-act="${act((e, el) => scToggle(el.closest(".dz-scrow"), x))}">Close</button></div>
+        <div class="apks sc4">${kp("Planned to date", S.planNow == null ? "—" : S.planNow + "%")}${kp("Actual to date", S.nowAct + "%", "", "ok")}${kp("Variance", scVar(x), x.v == null ? "" : x.v >= 0 ? "on or ahead of plan" : `<span class="dn">${esc(scNote(x))}</span>`, x.v == null ? "" : x.v >= 0 ? "ok" : "bad")}${kp("Planned finish", fmtDate(p.end_date), wkNow ? "week " + wkNow + " of " + S.weeks.length : "")}</div>
+        <div class="legend-row"><span><i style="background:#9fb3a5"></i>Planned</span><span><i style="background:var(--good)"></i>Actual</span><span><i style="background:var(--bad)"></i>Today</span></div>
+        <div class="fig" id="scfig"><svg role="img" aria-label="S-curve"></svg><div class="tip"></div></div>
+        <p class="muted small">${S.hasPlan ? "Planned line from each work package's planned dates and weight." : "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan."} Actual from the weekly client reports and today's progress.</p>
+        <div class="tlink"><button type="button" class="link dz-linkb" data-act="${act(() => openProject(p))}">Open project ›</button></div></div>`; };
+    const scToggle = (row, x) => {
+      if (!row) return; const list = row.parentElement, was = row.classList.contains("on");
+      list.querySelectorAll(".dz-scx").forEach((e) => e.remove()); list.querySelectorAll(".dz-scrow").forEach((r) => { r.classList.remove("on"); const b = r.querySelector(".dz-scbtn"); if (b) b.setAttribute("aria-expanded", "false"); });
+      DZ.sc = was ? "" : x.p.id; if (was) return;
+      row.classList.add("on"); row.querySelector(".dz-scbtn").setAttribute("aria-expanded", "true"); row.insertAdjacentHTML("beforeend", scPanel(x));
+      const pnl = row.querySelector(".dz-scx"); trNow(pnl); const f = pnl.querySelector("#scfig"); if (f && x.S) scurveChart(f, x.S);
+    };
+    const scOpen = scInfo.find((x) => x.p.id === DZ.sc);
+    if (scOpen && scOpen.S) AFTER.push(() => { const f = $("#scfig"); if (f) scurveChart(f, scOpen.S); });
+    const scHtml = scInfo.length ? `<p class="muted small dz-hint">Tap a project to see its S-curve.</p><div class="dz-sclist">${scInfo.map((x) => `<div class="dz-scrow${scOpen === x ? " on" : ""}" data-sc="${esc(x.p.id)}">
+        <button type="button" class="dz-scbtn" aria-expanded="${scOpen === x}" data-act="${act((e, el) => scToggle(el.closest(".dz-scrow"), x))}"><span class="dz-scn"><b>${esc(x.p.code)} ${esc(x.p.name)}</b><small>${x.S ? `planned ${x.S.planNow == null ? "—" : x.S.planNow + "%"} · actual ${x.S.nowAct}%` : "Set the project's start and finish dates to see the S-curve."}</small></span>
+          <span class="dz-scbar">${x.S ? bar(x.S.nowAct, x.v != null && x.v < -5) : ""}</span><span class="dz-scv ${scCls(x)}"><b>${scVar(x)}</b><small>${esc(scNote(x))}</small></span><span class="dz-chev" aria-hidden="true">›</span></button>${scOpen === x ? scPanel(x) : ""}</div>`).join("")}</div>`
+      : '<p class="muted">No running project with start and finish dates yet.</p>';
+
+    // the "More details" box: tabs switch without a redraw (the map keeps its place)
+    const moneyHtml = `<div class="dz-money">${arap}<div class="dz-spend"><div class="card-head"><h2>Spend by category</h2><a class="link" href="#cost">View all</a></div>${dn}</div></div>`;
+    const stockHtml = `<div class="dz-stock"><div class="dz-stk">${head("Stock status", "stock")}${stockCategoryTable()}</div><div class="card dark dz-sdark"><div class="card-head"><h2>Stock overview</h2><a class="link" href="#stock" style="color:var(--accent-2)">Open</a></div>${stockDark}</div></div>`;
+    const more = [["sites", "Sites today", siteProgress, "daily"], ["week", "This week", week, "schedule"], ["proj", "Projects", pcards, "projects"],
+      svrAccess(u) ? ["svr", "Site visits", svrDashBody(), "svr"] : null, docsOk ? ["design", "Design team", designHtml, "docs"] : null,
+      ["money", "Money", moneyHtml, ""], ["scurve", "S-curve", scHtml, ""], ["stock", "Stock", stockHtml, ""], ["checks", "MD checks", `<div class="dz-checks">${checks}</div>`, ""]].filter(Boolean);
+    const curT = more.some((m) => m[0] === DZ.more) ? DZ.more : "sites";
+    const pickTab = (el, k) => { DZ.more = k; const c = el.closest(".dz-more");
+      c.querySelectorAll(".dz-tabs button").forEach((b) => { const on = b.dataset.k === k; b.classList.toggle("on", on); b.setAttribute("aria-selected", on ? "true" : "false"); });
+      c.querySelectorAll(".dz-pane").forEach((p) => { p.hidden = p.dataset.k !== k; if (!p.hidden && MOTION()) { p.classList.remove("tab-fade"); void p.offsetWidth; p.classList.add("tab-fade"); setTimeout(() => p.classList.remove("tab-fade"), 320); } });
+      if (PHONE()) el.scrollIntoView({ block: "nearest", inline: "center", behavior: MOTION() ? "smooth" : "auto" }); };
+    const moreCard = `<section class="card dz-more"><div class="card-head"><h2>More details</h2><div class="dz-tabs" role="tablist">${more.map(([k, l]) => `<button type="button" role="tab" data-k="${k}" aria-selected="${k === curT}" class="${k === curT ? "on" : ""}" data-act="${act((e, el) => pickTab(el, k))}">${esc(l)}</button>`).join("")}</div></div>
+      ${more.map(([k, , html, route]) => `<div class="dz-pane" role="tabpanel" data-k="${k}"${k === curT ? "" : " hidden"}>${html}${route ? `<div class="tlink"><a class="link" href="#${route}">View all</a></div>` : ""}</div>`).join("")}</section>`;
+
+    return `<h1>Dashboard <span class="live-b"><i aria-hidden="true"></i>LIVE</span></h1><p class="muted">Welcome back, ${esc(u.name.split(" ").slice(-1)[0])}. Here's what is happening on ${hasTag(u, "MD") || !projectScope(u) ? "GID projects" : "your projects"} today.</p>
       ${annBanners(u)}
-      ${kpis}
-      <div class="dash">
-        <section class="card c12 mapcard">${head("Projects map · live", "projects")}${projectMap(projs)}</section>
-        ${dTab("req", "Requests", [["Waiting", approvals, "requests"], ["Recent", recentHtml, "requests"]], "c4 eq")}
-        <section class="card c4 eq">${head("Daily reports today", "daily")}${reportCheck}</section>
-        <section class="card c4 eq">${head("Checks for the MD", null)}${checks}</section>
-        ${dTab("sites", "Sites and projects", [["Progress", siteProgress, "daily"], ["This week", week, "schedule"], ["Projects", pcards, "projects"], ...(svrAccess(u) ? [["Site visits", svrDashBody(), "svr"]] : [])], "c12")}
-        ${arap}
-        <section class="card c4">${head("Spend by category", "cost")}${dn}</section>
-        ${scurveBox(u, projs)}
-        <section class="card c8">${head("Stock status", "stock")}${stockCategoryTable()}</section>
-        <section class="card dark c4"><div class="card-head"><h2>Stock overview</h2><a class="link" href="#stock" style="color:var(--accent-2)">Open</a></div>${stockDark}</section>
+      <div class="dz">
+        ${kpis}
+        ${attention}
+        <div class="dz-row">
+          <section class="card dz-map mapcard">${head("Projects map · live", "projects")}${projectMap(projs)}</section>
+          <div class="dz-side">${dTab("req", "Requests", [["Waiting", approvals, "requests"], ["Recent", recentHtml, "requests"]], "dz-req")}${repCard}</div>
+        </div>
+        ${moreCard}
       </div>`;
   };
 

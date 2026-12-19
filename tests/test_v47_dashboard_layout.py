@@ -1,6 +1,6 @@
-"""v47 (approved by Jack): dashboard in 5 even rows. Map full width; Requests (Waiting / Recent tabs), Daily reports today
-and Checks for the MD the same height; Sites and projects box with tabs (Progress, This week, Projects, Site visits);
-Money row; Stock row. Tabs switch without redrawing the page, and phone tab labels do not overlap."""
+"""v47 dashboard layout, updated for v92 (approved by Jack): KPIs → "Needs your attention" → map | Requests + Daily reports today →
+"More details" box with tabs (Sites today, This week, Projects, Site visits, Design team, Money, S-curve, Stock, MD checks).
+Tabs switch without redrawing the page, the chosen tab is kept after a redraw, and nothing is wider than a phone."""
 import asyncio, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from playwright.async_api import async_playwright
@@ -23,46 +23,46 @@ async def main():
                 if lang == "km": await pg.add_init_script("try{localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))}catch(e){}")
                 t = f"{tag} {lang}"
                 await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
-                heads = await pg.locator(".dash > .card > .card-head h2").all_inner_texts()
-                check(len(heads) == 9, f"{t}: 9 boxes ({len(heads)})")
-                check(await pg.locator(".dash > .card").first.evaluate("e => e.classList.contains('mapcard') && e.classList.contains('c12')"), f"{t}: map first, full width")
+                check(await pg.locator(".dz .kpis .kpi").count() == 4, f"{t}: 4 KPI boxes")
+                check(await pg.locator(".dz-att").count() == 1, f"{t}: Needs your attention bar")
+                check(await pg.locator(".dz-row .mapcard .mapstage.sat").count() == 1, f"{t}: satellite map in the map card")
+                check(await pg.locator(".dz-side .tcard[data-tabs=req]").count() == 1 and await pg.locator(".dz-side .dz-rep").count() == 1, f"{t}: Requests and Daily reports beside the map")
                 if not phone:
-                    hs = await pg.locator(".dash > .card.eq").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().height))")
-                    tops = await pg.locator(".dash > .card.eq").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().top))")
-                    check(len(hs) == 3 and len(set(hs)) == 1 and len(set(tops)) == 1, f"{t}: 3 boxes in one row, same height {hs}")
-                sites = pg.locator(".tcard[data-tabs=sites]")
-                btns = sites.locator(".ttabs button")
-                check(await btns.count() == 4, f"{t}: Sites and projects has 4 tabs")
-                # tab labels inside their buttons (no overlapping text)
-                over = await pg.locator(".ttabs button").evaluate_all("bs => bs.filter(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1).length")
-                check(over == 0, f"{t}: tab labels fit ({over} cut)")
-                ov = await sites.locator(".ttabs").evaluate("el => { const r = [...el.children].map(b => b.getBoundingClientRect()); return r.some((a, i) => i && a.left < r[i-1].right - 1); }")
-                check(not ov, f"{t}: tabs do not overlap")
-                mapbox = await pg.evaluate("document.querySelector('.msat')")
-                await btns.nth(1).click(); await pg.wait_for_timeout(300)
-                check(await sites.locator(".tpane:not([hidden])").count() == 1 and await sites.locator(".tpane:not([hidden]) .wk, .tpane:not([hidden]) table, .tpane:not([hidden]) div").count() > 0, f"{t}: This week tab shows")
-                await btns.nth(2).click(); await pg.wait_for_timeout(300)
-                check(await sites.locator(".tpane:not([hidden]) .pcard").count() >= 3, f"{t}: Projects tab shows project cards")
-                await btns.nth(3).click(); await pg.wait_for_timeout(300)
-                check(await sites.locator(".tpane:not([hidden]) .svrstats").count() == 1, f"{t}: Site visits tab")
+                    mx = await pg.locator(".dz-row .mapcard").evaluate("e => e.getBoundingClientRect().width")
+                    sx = await pg.locator(".dz-side").evaluate("e => e.getBoundingClientRect().width")
+                    check(mx > sx * 1.3, f"{t}: map card wider than the side column ({mx:.0f} / {sx:.0f})")
+                more = pg.locator(".dz-more"); btns = more.locator(".dz-tabs button")
+                check(await btns.count() == 9, f"{t}: More details has 9 tabs ({await btns.count()})")
+                for i in range(await btns.count()):
+                    await btns.nth(i).click(); await pg.wait_for_timeout(200)
+                    check(await more.locator(".dz-pane:not([hidden])").count() == 1, f"{t}: tab {i} shows one pane")
                 check(await pg.locator(".mapstage.sat").count() == 1, f"{t}: switching tabs keeps the satellite map")
+                await more.locator(".dz-tabs button[data-k=proj]").click(); await pg.wait_for_timeout(200)
+                check(await more.locator(".dz-pane:not([hidden]) .pcard").count() >= 3, f"{t}: Projects tab shows project cards")
+                await more.locator(".dz-tabs button[data-k=svr]").click(); await pg.wait_for_timeout(200)
+                check(await more.locator(".dz-pane:not([hidden]) .svrstats").count() == 1, f"{t}: Site visits tab")
                 req = pg.locator(".tcard[data-tabs=req]")
                 await req.locator(".ttabs button").nth(1).click(); await pg.wait_for_timeout(300)
                 check(await req.locator(".tpane:not([hidden]) li").count() >= 1, f"{t}: Requests Recent tab")
-                # tab is remembered after a redraw (e.g. map filter)
                 await pg.click(".mchip.ok"); await pg.wait_for_timeout(700)
-                check(await pg.locator(".tcard[data-tabs=sites] .ttabs button.on").inner_text() == await pg.locator(".tcard[data-tabs=sites] .ttabs button").nth(3).inner_text(), f"{t}: chosen tab kept after a redraw")
+                check(await pg.locator(".dz-tabs button.on").get_attribute("data-k") == "svr", f"{t}: chosen tab kept after a redraw")
+                # chips and names open in place
+                if await pg.locator(".dz-chip").count():
+                    await pg.locator(".dz-chip").first.click(); await pg.wait_for_timeout(300)
+                    check(await pg.locator(".dz-panel:not([hidden]) li button").count() >= 1, f"{t}: tapping a chip lists its items")
+                await pg.locator(".dz-tog").click(); await pg.wait_for_timeout(300)
+                check(await pg.locator(".dz-names:not([hidden]) .rc-l li").count() >= 2, f"{t}: names shown after the toggle")
+                check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), f"{t}: no sideways page scroll")
                 if lang == "km":
-                    txt = await sites.locator("h2").inner_text()
-                    check("គម្រោង" in txt, f"{t}: box title in Khmer")
+                    txt = await pg.locator(".dz-req h2").inner_text()
+                    check(txt.strip() != "Requests", f"{t}: box title in Khmer")
                 await pg.screenshot(path=f"/tmp/v47-dash-{tag}-{lang}.png", full_page=True)
                 await ctx.close()
-        # someone without site visits access has 3 tabs; a PM sees the dashboard fine
         ctx = await new_context(b); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
-        for who in ("s33", "s03"):
+        for who in ("s33", "s03", "s31", "s34"):
             await login(pg, who, "dashboard"); await pg.wait_for_timeout(1200)
-            n = await pg.locator(".tcard[data-tabs=sites] .ttabs button").count()
-            check(n in (3, 4), f"{who}: dashboard loads with {n} site tabs")
+            n = await pg.locator(".dz-tabs button").count()
+            check(n >= 7, f"{who}: dashboard loads with {n} detail tabs")
         await ctx.close()
         check(not errs, f"no page errors {errs[:3]}")
         await b.close()

@@ -1255,7 +1255,7 @@ Object.assign(window.GID_KM, {
   "Variance": "គម្លាត", "Planned finish": "បញ្ចប់តាមផែនការ", "on or ahead of plan": "តាមផែនការ ឬលឿនជាង", "behind plan": "យឺតជាងផែនការ", "Gap": "គម្លាត",
   "Set the project's start and finish dates to see the S-curve.": "កំណត់ថ្ងៃចាប់ផ្តើម និងបញ្ចប់គម្រោង ដើម្បីមើលខ្សែកោង S។",
   "Planned line from each work package's planned dates and weight.": "បន្ទាត់ផែនការពីថ្ងៃផែនការ និងទម្ងន់នៃផ្នែកការងារនីមួយៗ។",
-  "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan.": "ខ្សែកោង S ស្តង់ដារពីថ្ងៃគម្រោង។ កំណត់ថ្ងៃផែនការសម្រាប់ផ្នែកការងារនីមួយៗ (គម្រោង → ធ្វើបច្ចុប្បន្នភាពវឌ្ឍនភាព → ថ្ងៃផែនការ) ដើម្បីបានផែនការពិត។",
+  "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan.": "ខ្សែកោង S ស្តង់ដារពីថ្ងៃគម្រោង។ កំណត់ថ្ងៃផែនការសម្រាប់ផ្នែកការងារនីមួយៗ (គម្រោង → បញ្ចូលវឌ្ឍនភាព → កាលបរិច្ឆេទផែនការ) ដើម្បីបានផែនការពិត។",
   "Actual from the weekly client reports and today's progress.": "ជាក់ស្តែងពីរបាយការណ៍ប្រចាំសប្តាហ៍ និងវឌ្ឍនភាពថ្ងៃនេះ។"
 });
 window.GID_KM_PATTERNS.unshift(
@@ -1484,3 +1484,38 @@ Object.assign(window.GID_KM, { "This request changed. Open it to check.": "ស�
 window.GID_KM_PATTERNS.push(
   [/^(.*?)\b(Annual|Sick|Personal|Unpaid|Maternity|Special) leave,? (\d+(?:\.\d+)?) days?$/i, (m) => (m[1] || "") + ({ annual: "ច្បាប់ឈប់សម្រាកប្រចាំឆ្នាំ", sick: "ច្បាប់ឈប់សម្រាកព្យាបាលជំងឺ", personal: "ច្បាប់ឈប់សម្រាកផ្ទាល់ខ្លួន", unpaid: "ច្បាប់ឈប់សម្រាកគ្មានប្រាក់ខែ", maternity: "ច្បាប់ឈប់សម្រាកលំហែមាតុភាព", special: "ច្បាប់ឈប់សម្រាកពិសេស" })[m[2].toLowerCase()] + " " + m[3] + " ថ្ងៃ"],
   [/^(.*?)\b(Annual|Sick|Personal|Unpaid|Maternity|Special) leave$/i, (m) => (m[1] || "") + ({ annual: "ច្បាប់ឈប់សម្រាកប្រចាំឆ្នាំ", sick: "ច្បាប់ឈប់សម្រាកព្យាបាលជំងឺ", personal: "ច្បាប់ឈប់សម្រាកផ្ទាល់ខ្លួន", unpaid: "ច្បាប់ឈប់សម្រាកគ្មានប្រាក់ខែ", maternity: "ច្បាប់ឈប់សម្រាកលំហែមាតុភាព", special: "ច្បាប់ឈប់សម្រាកពិសេស" })[m[2].toLowerCase()]]);
+// v92 new dashboard: attention chips, daily report rings, "More details" tabs, S-curve list
+Object.assign(window.GID_KM, { "LIVE": "ផ្ទាល់", "Needs your attention": "ត្រូវយកចិត្តទុកដាក់", "All clear today ✓": "ថ្ងៃនេះគ្មានបញ្ហា ✓", "Open list ›": "បើកបញ្ជី ›",
+  "See who has sent and who has not": "មើលអ្នកបានផ្ញើ និងមិនទាន់ផ្ញើ", "Hide the names": "លាក់ឈ្មោះ", "More details": "ព័ត៌មានបន្ថែម", "Sites today": "ការដ្ឋានថ្ងៃនេះ",
+  "Money": "ហិរញ្ញវត្ថុ", "S-curve": "ខ្សែកោង S", "MD checks": "ការពិនិត្យរបស់ MD", "Drawings due this week": "ប្លង់ដល់កំណត់សប្តាហ៍នេះ",
+  "Not yet approved or issued": "មិនទាន់អនុម័ត ឬចេញ", "Designers free now": "អ្នករចនាទំនេរឥឡូវ", "no open task": "គ្មានកិច្ចការកំពុងធ្វើ",
+  "Waiting for the client": "រង់ចាំម្ចាស់គម្រោង", "Revisions this month": "ការកែប្រែខែនេះ", "Tap a project to see its S-curve.": "ចុចលើគម្រោង ដើម្បីមើលខ្សែកោង S។",
+  "No running project with start and finish dates yet.": "មិនទាន់មានគម្រោងកំពុងដំណើរការ ដែលមានថ្ងៃចាប់ផ្តើម និងថ្ងៃបញ្ចប់។",
+  "Open project ›": "បើកគម្រោង ›", "Open stock ›": "បើកស្តុក ›", "no dates": "គ្មានកាលបរិច្ឆេទ", "on plan": "តាមផែនការ", "ahead of plan": "លឿនជាងផែនការ",
+  "Design report": "របាយការណ៍រចនា", "Approved with comments": "អនុម័តជាមួយមតិ", "Revise & resubmit": "កែប្រែ ហើយដាក់ម្តងទៀត" });
+(function () {
+  const MON = { Jan: "មករា", Feb: "កុម្ភៈ", Mar: "មីនា", Apr: "មេសា", May: "ឧសភា", Jun: "មិថុនា", Jul: "កក្កដា", Aug: "សីហា", Sep: "កញ្ញា", Sept: "កញ្ញា", Oct: "តុលា", Nov: "វិច្ឆិកា", Dec: "ធ្នូ" };
+  const date = (s) => s.replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b/g, (_, d, m) => d + " " + MON[m]);
+  const CC = { "Approved": "អនុម័ត", "Approved with comments": "អនុម័តជាមួយមតិ", "Revise & resubmit": "កែប្រែ ហើយដាក់ម្តងទៀត", "Rejected": "បដិសេធ" };
+  window.GID_KM_PATTERNS.unshift(
+    [/^(\d+) approvals? waiting over 2 days$/, (m) => "សំណើ " + m[1] + " រង់ចាំការអនុម័តលើស 2 ថ្ងៃ"],
+    [/^(\d+) daily reports? not sent$/, (m) => "របាយការណ៍ប្រចាំថ្ងៃ " + m[1] + " មិនទាន់ផ្ញើ"],
+    [/^(\d+) drawings? with the client over 7 days$/, (m) => "ប្លង់ " + m[1] + " នៅម្ចាស់គម្រោងលើស 7 ថ្ងៃ"],
+    [/^(\d+) projects? behind plan$/, (m) => "គម្រោង " + m[1] + " យឺតជាងផែនការ"],
+    [/^(-?\$[\d,.]+) bills due in 7 days$/, (m) => "វិក្កយបត្រ " + m[1] + " ត្រូវបង់ក្នុង 7 ថ្ងៃ"],
+    [/^(\d+) stock items? below minimum$/, (m) => "ស្តុក " + m[1] + " មុខ ក្រោមកម្រិតអប្បបរមា"],
+    [/^(\d+) below minimum$/, (m) => m[1] + " ក្រោមកម្រិតអប្បបរមា"],
+    [/^(\d+) reports? away from site this month$/, (m) => "របាយការណ៍ " + m[1] + " ផ្ញើក្រៅការដ្ឋានខែនេះ"],
+    [/^(\d+) over 7 days$/, (m) => m[1] + " លើស 7 ថ្ងៃ"],
+    [/^(\d+)d$/, (m) => m[1] + " ថ្ងៃ"],
+    [/^about (\d+) weeks? ahead$/, (m) => "លឿនប្រហែល " + m[1] + " សប្តាហ៍"],
+    [/^planned (—|\d+(?:\.\d+)?%) · actual (\d+(?:\.\d+)?%)$/, (m) => "ផែនការ " + m[1] + " · ជាក់ស្តែង " + m[2]],
+    [/^(\S+) · S-curve$/, (m) => m[1] + " · ខ្សែកោង S"],
+    [/^overdue (.+)$/, (m) => "ហួសកំណត់ " + date(m[1])],
+    [/^min (\d+(?:\.\d+)?)$/, (m) => "អប្បបរមា " + m[1]],
+    [/^(\d+(?:\.\d+)?) (\S+) · min (\d+(?:\.\d+)?)$/, (m) => m[1] + " " + m[2] + " · អប្បបរមា " + m[3]],
+    [/^(.+ \(\d+(?:\.\d+)? [^,()]+, min \d+(?:\.\d+)?\))(?: · .+ \(\d+(?:\.\d+)? [^,()]+, min \d+(?:\.\d+)?\))*$/, (m) => m[0].replace(/, min (\d+(?:\.\d+)?)\)/g, ", អប្បបរមា $1)")],
+    [/^([A-D]) · (Approved|Approved with comments|Revise & resubmit|Rejected) · (.+)$/, (m, tr) => m[1] + " · " + CC[m[2]] + " · " + (tr(m[3]) || m[3])]);
+})();
+// v92 S-curve note: the plan sentence and the "Actual from…" sentence arrive as one piece of text
+window.GID_KM_PATTERNS.unshift([/^(.+?\.) (Actual from the weekly client reports and today's progress\.)$/, (m, tr) => { const a = window.GID_KM[m[1]], b = window.GID_KM[m[2]]; return a && b ? a + " " + b : null; }]);

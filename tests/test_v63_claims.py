@@ -59,6 +59,7 @@ async def main():
         check(await pg.locator("#modal .btn", has_text="Raise invoice").count() == 1, "an older claim (QS checked) can be invoiced by Finance")
         # 5. Receivable and payable: one project, or all
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
+        await pg.locator(".dz-tabs button", has_text="Money").click(); await pg.wait_for_timeout(600)  # v92: money is a tab in More details
         opts = await pg.evaluate("[...document.querySelectorAll('.arap select option')].map(o => o.value)")
         check(len(opts) > 2 and opts[-1] == "all" and await pg.locator(".arap select").input_value() != "all", "project picker, a project chosen first, All projects last")
         one = await pg.locator(".arap .apk.ar b").inner_text()
@@ -74,6 +75,8 @@ async def main():
         ctx = await new_context(b, phone=True); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
         check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), "phone: dashboard fits")
+        await pg.evaluate("document.querySelectorAll('.dz-tabs button').forEach(b => { if (b.dataset.k === 'money') b.click(); })"); await pg.wait_for_timeout(600)
+        check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), "phone: money tab fits")
         await pg.locator(".arap").screenshot(path="/tmp/v63-arap-phone.png")
         check(not errs, f"no page errors {errs[:3]}")
         await b.close()

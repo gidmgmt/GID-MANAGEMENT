@@ -55,6 +55,7 @@ async def main():
         check("Site walk" in opts and "Client visit" in opts and "Deadline" not in opts and "From other pages" in opts, f"event types {opts}")
         # 4. dashboard: receivable and payable
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
+        await pg.locator(".dz-tabs button", has_text="Money").click(); await pg.wait_for_timeout(600)  # v92: money is a tab in More details
         check(await pg.locator(".arap").count() == 1 and "Spent vs billed" not in await pg.locator(".main").inner_text(), "Receivable and payable box replaces Spent vs billed")
         check(await pg.locator(".arap .bk").count() == 10, "bars for 5 ages × 2")
         txt = await pg.evaluate("[...document.querySelectorAll('.main svg text')].map(t => t.textContent).join(' ')")
@@ -66,24 +67,35 @@ async def main():
         await pg.locator(".arap .seg button", has_text="Monthly").click(); await pg.wait_for_timeout(700)
         check(await pg.locator(".arap #arapfig circle").count() >= 12, "Monthly view draws the two lines")
         # 5. S-curve
+        # v92 (asked by Jack): the S-curve tab lists the projects; tapping one opens its chart under the row
+        await pg.locator(".dz-tabs button", has_text="S-curve").click(); await pg.wait_for_timeout(400)
+        check(await pg.locator(".dz-scrow").count() >= 2 and await pg.locator("#scfig").count() == 0, "S-curve tab: project list, no chart until tapped")
+        await pg.locator(".dz-scbtn").first.click(); await pg.wait_for_timeout(700)
         check(await pg.locator(".scurve #scfig path").count() >= 2 and await pg.locator(".scurve .apk").count() == 4, "S-curve with planned and actual lines and 4 numbers")
-        opts = await pg.evaluate("[...document.querySelectorAll('.scurve select option')].map(o => o.value)")
-        if len(opts) > 1:
-            await pg.select_option(".scurve select", opts[1]); await pg.wait_for_timeout(700)
-            check(await pg.evaluate(f"document.querySelector('.scurve select').value") == opts[1], "S-curve project can be changed")
+        await pg.locator(".dz-scbtn").nth(1).click(); await pg.wait_for_timeout(700)
+        check(await pg.locator(".dz-scrow.on").count() == 1 and await pg.locator(".dz-scrow").nth(1).evaluate("e => e.classList.contains('on')") and await pg.locator("#scfig path").count() >= 2, "S-curve project can be changed (one open at a time)")
+        await pg.locator(".dz-scclose").click(); await pg.wait_for_timeout(300)
+        check(await pg.locator("#scfig").count() == 0, "Close folds the S-curve")
         # 6. Khmer
         await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'light',lang:'km'}))")
         for _ in range(3):
             try: await pg.goto("http://localhost/index.html?km=1#dashboard"); break
             except Exception: await pg.wait_for_timeout(500)
         await pg.wait_for_timeout(1800)
+        await pg.evaluate("document.querySelectorAll('.dz-tabs button').forEach(b => { if (b.dataset.k === 'money') b.click(); })"); await pg.wait_for_timeout(500)
         km = await pg.locator(".main").inner_text()
+        await pg.evaluate("document.querySelectorAll('.dz-tabs button').forEach(b => { if (b.dataset.k === 'scurve') b.click(); })"); await pg.wait_for_timeout(400)
+        await pg.locator(".dz-scbtn").first.click(); await pg.wait_for_timeout(600)
+        km += await pg.locator(".main").inner_text()
         check("ប្រាក់ត្រូវទទួល" in km and "ខ្សែកោង S" in km, "Khmer headings")
         await ctx.close()
         # 7. phone
         ctx = await new_context(b, phone=True); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
         check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), "phone: dashboard fits")
+        await pg.evaluate("document.querySelectorAll('.dz-tabs button').forEach(b => { if (b.dataset.k === 'scurve') b.click(); })"); await pg.wait_for_timeout(400)
+        await pg.locator(".dz-scbtn").first.click(); await pg.wait_for_timeout(600)
+        check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), "phone: open S-curve fits")
         await pg.locator(".scurve").screenshot(path="/tmp/v62-scurve-phone.png")
         await login(pg, "s01", "daily"); await pg.locator(".main .tabs .tab", has_text="Design reports").click(); await pg.wait_for_timeout(500)
         check(not await pg.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1"), "phone: designers panel fits")

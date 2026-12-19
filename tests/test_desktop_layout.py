@@ -42,6 +42,7 @@ async def main():
             pg.on("pageerror", lambda e: errs.append(str(e)))
             # 1
             await login(pg, "s01", "dashboard"); await ui(pg, mode)
+            await pg.evaluate("document.querySelectorAll('.dz-tabs button').forEach(b => { if (b.dataset.k === 'money') b.click(); })"); await pg.wait_for_timeout(500)  # v92: money is a tab
             await pg.locator("#d-cat").scroll_into_view_if_needed(); await pg.wait_for_timeout(300)
             n = await pg.evaluate(OVERLAP_JS, "#d-cat .legend .lg > span, #d-cat .legend .lg > b")
             w = await pg.evaluate("Math.min(...[...document.querySelectorAll('#d-cat .legend .lg')].map(e => e.getBoundingClientRect().width))")

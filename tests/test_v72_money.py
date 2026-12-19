@@ -15,6 +15,7 @@ async def main():
         await ctx.add_init_script("window.GID_TEST_AP = [['Cent Supply', '', 'CS-1', -5, 10, 9749.5, 0], ['Small Co', '', 'SC-2', -2, 20, 1234.56, 0]]")
         pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
+        await pg.locator(".dz-tabs button", has_text="Money").click(); await pg.wait_for_timeout(600)  # v92: money is a tab in More details
         out = await pg.evaluate("() => [0, 9750, 9749.5, 1234.56, -9749.5, 0.1, 1e6].map(v => window.GID_money ? window.GID_money(v) : null)")
         check(out == ["$0", "$9,750", "$9,749.50", "$1,234.56", "-$9,749.50", "$0.10", "$1,000,000"], f"money format {out}")
         txt = await pg.locator(".arap").first.inner_text()

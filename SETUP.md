@@ -185,6 +185,15 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 92
+- Asked by Jack: a new Dashboard (only the inside of the Dashboard page changed; menu and top bar the same).
+  - LIVE badge, the same 4 number boxes, and a new green "Needs your attention" bar: approvals waiting over 2 days, daily reports not sent, drawings with the client over 7 days, projects behind plan, bills due in 7 days, stock below minimum, reports away from site. Tap a chip to see the items, tap an item to open it.
+  - Map row: the projects map and list, Requests (Waiting / Recent) and Daily reports today (rings, names, Remind).
+  - "More details" tabs: Sites today, This week, Projects, Site visits, Design team (new), Money, S-curve (tap a project to open its curve), Stock, MD checks. Nothing from the old dashboard was removed.
+  - Every card and line opens its page or item. People only see and open what they could before.
+  - Dark mode has its own dark green look. Khmer for all new words.
+- No need to press Reset demo.
+
 ## Version 91
 - Asked by Jack: easier screens and animation.
   - My work says Good morning / Good afternoon / Good evening (Khmer name in Khmer).
