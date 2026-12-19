@@ -97,6 +97,10 @@ async def new_context(browser, phone=False, remembered_device=True, **kw):
         await ctx.add_init_script(remember_script())
     # v55: report medals never start in the regular tests (no medal pop-up covering the screens); test_v55_medals.py sets its own start day
     await ctx.add_init_script("window.GID_MEDAL_START = '2999-01-01'")
+    # v91: GID_TEST_CLOCK=HH:MM runs a test as if it were that Phnom Penh time today (a test's own GID_TEST_NOW still wins)
+    hm = os.environ.get("GID_TEST_CLOCK", "")
+    if re.fullmatch(r"\d\d:\d\d", hm):
+        await ctx.add_init_script("window.GID_TEST_NOW = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' }) + 'T%s:00+07:00';" % hm)
     return ctx
 
 

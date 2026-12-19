@@ -36,9 +36,14 @@
     const fn = ACTS.get(el.dataset.act);
     if (!fn) return;
     e.preventDefault();
+    runAct(el, e);
+  });
+  function runAct(el, e) {
+    const fn = el && ACTS.get(el.dataset.act); if (!fn) return;
+    e = e || null;
     OPENER = () => fn(e, el); // a window opened by this tap can be opened again (fresh) when the person comes back to it
     try { fn(e, el); } finally { OPENER = null; }
-  });
+  }
 
   // Escape closes the top layer only: the photo viewer first, then the window, then the alerts panel
   document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (closeLightbox()) { e.preventDefault(); return; } if (badgesOnTop()) { e.preventDefault(); closeBadges(); return; } if (document.getElementById("modal")) modalBack(); else if (document.getElementById("drawer")) closeDrawer(); else document.body.classList.remove("nav-open"); });
@@ -50,6 +55,7 @@
     t.textContent = msg;
     box.appendChild(t);
     setTimeout(() => t.remove(), bad ? 5000 : 3500);
+    if (!bad && OK_RE.test(msg) && !NOT_OK_RE.test(msg)) successTick(); // v91: a green tick after a successful save / send / approve
   }
 
 
@@ -666,6 +672,10 @@
   const OUTBOX_KEY = "gid-outbox";
   const outbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX_KEY) || "[]"); } catch (e) { return []; } };
   const setOutbox = (l) => { try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(l)); return true; } catch (e) { toast("The phone's storage is full. Free some space, then try again.", true); return false; } };
+  // v91 (decided by Jack): End of day site reports only from 16:00 Phnom Penh time (also checked by the database: eod_too_early)
+  const EOD_FROM = "16:00";
+  const EOD_MSG = "End of day report can be sent from " + EOD_FROM + ". Choose Morning.";
+  const eodTooEarly = (e) => /eod_too_early/i.test(String((e && (e.message || e.details || e.hint)) || e)); // v91: database refusal before 16:00
   const isNetErr = (e) => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|fetch failed|timeout/i.test(String((e && e.message) || e));
   const offlineNow = () => Store.mode === "supabase" && !navigator.onLine;
   function queueOffline(t, row, photos, summary) {
@@ -690,7 +700,10 @@
           await save(it.t, row, it.summary);
           setOutbox(outbox().filter((x) => x.qid !== it.qid)); sent++;
           if (it.tg && it.t === "daily_reports") reportToTelegram(row.id, true);
-        } catch (e) { if (isNetErr(e)) break; console.warn("outbox item failed", e); }
+        } catch (e) { if (isNetErr(e)) break;
+          // v91: the database refuses an End of day report before 16:00 (eod_too_early): keep it, try again every minute
+          if (eodTooEarly(e)) { const ob = outbox(), x = ob.find((y) => y.qid === it.qid); if (x && !x.waitEod) { x.waitEod = true; setOutbox(ob); if (!quiet) toast(EOD_MSG, true); } continue; }
+          console.warn("outbox item failed", e); }
       }
     } finally { flushing = false; }
     if (sent) { render(); if (!quiet) toast(sent === 1 ? "1 saved report was sent." : sent + " saved reports were sent."); }
@@ -700,7 +713,8 @@
   setInterval(() => { if (outbox().length) flushOutbox(true); }, 60000);
   function outboxBar() {
     const l = outbox(); if (!l.length) return "";
-    return `<div class="queue" role="status"><span class="sigdot"></span><span><b>${l.length} waiting to send</b><small>${esc(l.map((x) => x.label || x.summary).slice(0, 2).join(" · "))}${navigator.onLine ? " · sending…" : " · no internet"}</small></span>${navigator.onLine ? `<button class="btn small" data-act="${act(() => flushOutbox())}">Send now</button>` : ""}</div>`;
+    const eodW = l.some((x) => x.waitEod); // v91: an End of day report sent before 16:00 waits for 16:00
+    return `<div class="queue" role="status"><span class="sigdot"></span><span><b>${l.length} waiting to send</b><small>${eodW ? `<span>End of day report: waiting for ${EOD_FROM}</span> · ` : ""}${esc(l.map((x) => x.label || x.summary).slice(0, 2).join(" · "))}${navigator.onLine ? " · sending…" : " · no internet"}</small></span>${navigator.onLine ? `<button class="btn small" data-act="${act(() => flushOutbox())}">Send now</button>` : ""}</div>`;
   }
   window.addEventListener("offline", () => { if (typeof render === "function") render(); });
 
@@ -2268,6 +2282,7 @@
   const badgeTxt = (n) => n > 99 ? "99+" : String(n);
   let favBase = null, lastBadge = -1;
   function setTabBadge(n) {
+    bellFx(n);
     document.title = (n ? "(" + badgeTxt(n) + ") " : "") + "GID Management System · Demo";
     try { if (navigator.setAppBadge) { if (n) navigator.setAppBadge(n).catch(() => {}); else navigator.clearAppBadge().catch(() => {}); } } catch (e) { /* not supported */ }
     if (n === lastBadge) return; lastBadge = n;
@@ -2470,15 +2485,15 @@
   const btn = (label, fn, cls) => `<button class="btn ${cls || ""}" data-act="${act(fn)}">${esc(label)}</button>`;
   const empty = (msg) => `<div class="empty">${esc(msg)}</div>`;
 
-  function table(cols, rows, onOpen) {
+  function table(cols, rows, onOpen, swipeOf) {
     if (!rows.length) return empty("Nothing here yet.");
     return `<table class="list"><thead><tr>${cols.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) =>
-      `<tr ${onOpen ? `data-act="${act(() => onOpen(r))}" class="click"` : ""}>${cols.map((c) => `<td data-label="${esc(c.label)}"><span class="tdv">${c.get(r)}</span></td>`).join("")}</tr>`).join("")}</tbody></table>`;
+      `<tr ${onOpen ? `data-act="${act(() => onOpen(r))}" class="click"` : ""}${swipeOf && swipeOf(r) ? ` data-swipe="${esc(swipeOf(r))}"` : ""}>${cols.map((c) => `<td data-label="${esc(c.label)}"><span class="tdv">${c.get(r)}</span></td>`).join("")}</tr>`).join("")}</tbody></table>`;
   }
 
   function tabs(key, list) {
     const cur = state.tab[key] || list[0][0];
-    return { cur, html: `<div class="tabs">${list.map(([k, label]) => `<button class="tab ${k === cur ? "on" : ""}" data-act="${act(() => { state.tab[key] = k; render(); })}">${esc(label)}</button>`).join("")}</div>` };
+    return { cur, html: `<div class="tabs" data-tabs="${esc(key)}">${list.map(([k, label]) => `<button class="tab ${k === cur ? "on" : ""}" data-act="${act((e, el) => { tabFrom(key, el); state.tab[key] = k; render(); })}">${esc(label)}</button>`).join("")}</div>` };
   }
 
   function projectFilter(u) {
@@ -2514,7 +2529,7 @@
   };
   const draftWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : (dateInPP(d) === today() ? "" : fmtDate(dateInPP(d)) + " ") + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" }); };
   function openModal(title, bodyHtml, onReady) {
-    const cur = $("#modal");
+    const cur = $("#modal"), fresh = !cur && !REOPENING;
     if (cur) {
       if (!REOPENING && cur.dataset.title !== title) {
         const body = cur.querySelector(".modal-body");
@@ -2530,6 +2545,7 @@
     m.addEventListener("input", (e) => { if (e.isTrusted !== false && e.target.matches && e.target.matches("input, textarea, select") && (e.target.closest("form") || m.dataset.keep)) m._dirty = true; });
     m.addEventListener("click", (e) => { if (e.target !== m) return; if (m._dirty) { keepOpenNudge(m); return; } closeAllModals(); });
     document.body.appendChild(m);
+    if (MOTION()) { const k = fresh ? "m-in" : "m-sw"; m.classList.add(k); setTimeout(() => m.classList.remove(k), 420); } // v91: phone = slides up, computer = grows from the middle
     if (!(history.state && history.state.gidModal)) { try { history.pushState({ gidModal: true }, "", location.href); } catch (e) { /* ignore */ } }
     if (onReady) onReady(m);
     if (typeof translateNow === "function") translateNow(m);
@@ -2538,7 +2554,7 @@
   function keepOpenNudge(m) { const w = m.querySelector(".modal"); if (w) { w.classList.remove("nudge"); void w.offsetWidth; w.classList.add("nudge"); } toast("Not closed, so you keep what you typed. Use Cancel or × to close."); }
   const beforeClose = (m) => { if (m && m._beforeClose) { const f = m._beforeClose; m._beforeClose = null; try { f(); } catch (e) { console.error(e); } setTimeout(() => { if (!$("#modal") && state.route === "svr") render(); }, 60); } };
   function modalBack() {
-    const m = $("#modal"); beforeClose(m); if (m) m.remove();
+    const m = $("#modal"); beforeClose(m); closeFx(m); if (m) m.remove();
     const prev = MSTACK.pop();
     if (!prev) { syncHistory(); return; }
     prev.acts.forEach((f, k) => ACTS.set(k, f));
@@ -2547,7 +2563,7 @@
   }
   // After a save: open the window underneath again, so it shows the new information
   function closeModal() {
-    const m = $("#modal"); beforeClose(m); if (m) m.remove();
+    const m = $("#modal"); beforeClose(m); closeFx(m); if (m) m.remove();
     const prev = MSTACK.pop();
     if (!prev) { syncHistory(); return; }
     if (prev.reopen) {
@@ -2557,10 +2573,288 @@
     }
     if (!$("#modal")) { prev.acts.forEach((f, k) => ACTS.set(k, f)); document.body.appendChild(prev.node); }
   }
-  function dropModal() { const m = $("#modal"); beforeClose(m); if (m) m.remove(); }
-  function closeAllModals() { closeLightbox(); MSTACK.forEach((x) => beforeClose(x.node)); MSTACK.length = 0; const m = $("#modal"); beforeClose(m); if (m) m.remove(); syncHistory(); }
+  function dropModal() { const m = $("#modal"); beforeClose(m); closeFx(m); if (m) m.remove(); }
+  function closeAllModals() { closeLightbox(); MSTACK.forEach((x) => beforeClose(x.node)); MSTACK.length = 0; const m = $("#modal"); beforeClose(m); closeFx(m); if (m) m.remove(); syncHistory(); }
   // The photo viewer sits above every window. Returns true when it was open.
   function closeLightbox() { const lb = document.getElementById("lightbox"); if (!lb) return false; lb.remove(); return true; }
+
+  // ================= v91 (approved by Jack): UI animation, built once and used by every screen =================
+  // Short (about 1/4 to 1/3 second), never blocks a tap or a save, off when the phone asks for less motion.
+  // Automated tests (navigator.webdriver) get no page slide, list stagger, count-up or closing picture, so they stay exact;
+  // a test can turn motion on with window.GID_TEST_ANIM = true.
+  function REDUCED() { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
+  function MOTION() { return !REDUCED() && !window.GID_TEST_NOANIM && (!navigator.webdriver || !!window.GID_TEST_ANIM); }
+  const PHONE = () => !!(window.matchMedia && window.matchMedia("(max-width: 640px)").matches);
+  // the panel slides in from the side it comes from ("r", "l" or "up"); its children come in one after another
+  function animIn(el, dir) { if (!el || REDUCED()) return; el.classList.remove("sa-in-r", "sa-in-l", "sa-in-up"); void el.offsetWidth; el.classList.add("sa-in-" + dir);
+    Array.from(el.children).forEach((c, i) => c.style.setProperty("--d", (Math.min(i, 7) * 45) + "ms")); }
+  // 2. buttons: press-in (CSS) and a soft ripple from the finger
+  const RIP_SA = ".sa-tile, .sa-actions .btn, .sa-acts .btn, .sa-seg button, #sa-addx";
+  const RIP_ALL = ".btn, .tab, .tabbar a, .tabbar button, .nav a, .ngroup";
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest && e.target.closest(RIP_SA + ", " + RIP_ALL); if (!b || b.disabled) return;
+    if (b.matches(RIP_SA) ? REDUCED() : !MOTION()) return;
+    const r = b.getBoundingClientRect(); if (!r.width || !r.height) return;
+    const z = Math.max(r.width, r.height) * 2.2, box = document.createElement("span"), sp = document.createElement("span");
+    box.className = "rip-box"; box.setAttribute("aria-hidden", "true"); sp.className = "sa-rip";
+    sp.style.cssText = `width:${z}px;height:${z}px;left:${e.clientX - r.left - z / 2}px;top:${e.clientY - r.top - z / 2}px`;
+    let setPos = false; if (getComputedStyle(b).position === "static") { b.style.position = "relative"; setPos = true; }
+    box.appendChild(sp); b.appendChild(box);
+    setTimeout(() => { box.remove(); if (setPos && !b.querySelector(".rip-box")) b.style.position = ""; }, 600);
+  }, true);
+
+  // 1, 4, 5, 6. a new page: content slides in (direction by menu order), lists come in one by one, numbers count up, bars fill
+  function navDir(from, to, items) {
+    const i = items.findIndex((n) => n[0] === from), j = items.findIndex((n) => n[0] === to);
+    return i < 0 || j < 0 ? "up" : j > i ? "r" : "l";
+  }
+  let PAGE_IN = { route: "", at: 0 };
+  function pageFx(dir, route) {
+    document.documentElement.classList.toggle("anim", MOTION());
+    imgsLoaded(document.getElementById("app"));
+    if (!MOTION()) return;
+    const main = document.querySelector("#app .main"); if (!main) return;
+    if (!dir) { // a redraw right after the page opened (data finished loading): numbers and bars carry on, nothing slides again
+      const left = 800 - (Date.now() - PAGE_IN.at); if (PAGE_IN.route === route && left > 150) { countUp(main, left); fillIn(main, left); } return; }
+    PAGE_IN = { route, at: Date.now() };
+    const kids = Array.from(main.children).filter((c) => !c.matches(".head, .banner")), k = "pg-in-" + dir;
+    kids.forEach((c) => c.classList.add(k));
+    setTimeout(() => kids.forEach((c) => c.classList.remove(k)), 450);
+    staggerIn(main); countUp(main); fillIn(main);
+  }
+  function staggerIn(root) {
+    const all = [];
+    root.querySelectorAll(".grid2, .kpis, .todo, table.list > tbody, .trc-pills").forEach((box) => {
+      Array.from(box.children).slice(0, 12).forEach((c, i) => { if (all.length >= 60) return; c.style.setProperty("--sd", (i * 35) + "ms"); c.classList.add("stg"); all.push(c); });
+    });
+    if (all.length) setTimeout(() => all.forEach((c) => { c.classList.remove("stg"); c.style.removeProperty("--sd"); }), 900);
+  }
+  // money keeps its exact text (v72): the number rolls up, then the final text is put back exactly as it was
+  const CU_RE = /^([+-]?)(\$?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%?)$/;
+  function countUp(root, D) {
+    D = D || 800;
+    root.querySelectorAll(".kpi b, .kp b, .mkpi b").forEach((el) => {
+      if (el.children.length) return;
+      const fin = el.textContent, m = CU_RE.exec(fin.trim()); if (!m) return;
+      const [, sign, cur, ints, dec = "", pct] = m, target = Number(ints.replace(/,/g, "") + dec);
+      if (!isFinite(target) || target === 0) return;
+      const dp = dec ? dec.length - 1 : 0, comma = ints.includes(",") || !!cur;
+      const fmt = (v) => sign + cur + (comma ? v.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : v.toFixed(dp)) + pct;
+      el.dataset.final = fin; const t0 = performance.now();
+      const step = (t) => { if (!el.isConnected) return; const q = Math.min(1, (t - t0) / D);
+        if (q >= 1) { el.textContent = fin; return; }
+        const v = target * (1 - Math.pow(1 - q, 3)); el.textContent = fmt(dp ? v : Math.round(v)); requestAnimationFrame(step); };
+      el.textContent = fmt(0); requestAnimationFrame(step);
+    });
+  }
+  function fillIn(root, D) {
+    const sec = ((D || 900) / 1000).toFixed(2) + "s";
+    const bars = Array.from(root.querySelectorAll(".bar > span")).slice(0, 40);
+    const rings = Array.from(root.querySelectorAll("circle[stroke-dasharray]")).filter((c) => { const r = Number(c.getAttribute("r")), d = String(c.getAttribute("stroke-dasharray")).trim().split(/[\s,]+/).map(Number);
+      return r > 0 && d.length === 2 && Math.abs(d[1] - 2 * Math.PI * r) < 2 && !c.hasAttribute("stroke-dashoffset"); }).slice(0, 20);
+    if (!bars.length && !rings.length) return;
+    bars.forEach((b) => { b._w = b.style.width; b.style.transition = "none"; b.style.width = "0"; });
+    rings.forEach((c) => { c.style.transition = "none"; c.style.strokeDasharray = "0 " + String(c.getAttribute("stroke-dasharray")).trim().split(/[\s,]+/)[1]; });
+    void root.offsetWidth;
+    requestAnimationFrame(() => {
+      bars.forEach((b) => { b.style.transition = "width " + sec + " cubic-bezier(.2, .8, .2, 1)"; b.style.width = b._w; });
+      rings.forEach((c) => { c.style.transition = "stroke-dasharray " + sec + " cubic-bezier(.2, .8, .2, 1)"; c.style.strokeDasharray = ""; });
+      setTimeout(() => { bars.forEach((b) => { b.style.transition = ""; }); rings.forEach((c) => { c.style.transition = ""; }); }, 1100);
+    });
+  }
+
+  // 9. tabs: the highlight slides to the tapped tab and the content fades in
+  let TAB_FX = null;
+  function tabFrom(key, el) {
+    const bar = el && el.closest(".tabs"), on = bar && bar.querySelector(".tab.on");
+    TAB_FX = bar ? { key, scroll: bar.scrollLeft, left: on ? on.offsetLeft : 0, top: on ? on.offsetTop : 0, w: on ? on.offsetWidth : 0, h: on ? on.offsetHeight : 0, had: !!on } : null;
+  }
+  function tabsFx() {
+    const fx = TAB_FX; TAB_FX = null; if (!fx) return;
+    const bar = Array.from(document.querySelectorAll("#app .tabs[data-tabs]")).find((b) => b.dataset.tabs === fx.key); if (!bar) return;
+    bar.scrollLeft = fx.scroll;
+    if (!MOTION()) return;
+    const on = bar.querySelector(".tab.on");
+    if (on && fx.had && on.offsetLeft !== fx.left) {
+      const pill = document.createElement("i"); pill.className = "tab-pill"; pill.setAttribute("aria-hidden", "true");
+      pill.style.cssText = `left:${fx.left}px;top:${fx.top}px;width:${fx.w}px;height:${fx.h}px`;
+      bar.appendChild(pill); on.classList.add("tab-ghost"); void pill.offsetWidth;
+      pill.style.transform = `translateX(${on.offsetLeft - fx.left}px)`; pill.style.width = on.offsetWidth + "px";
+      setTimeout(() => { pill.remove(); on.classList.remove("tab-ghost"); }, 330);
+    }
+    let n = bar.nextElementSibling; for (let k = 0; n && k < 6; k++, n = n.nextElementSibling) { const x = n; x.classList.add("tab-fade"); setTimeout(() => x.classList.remove("tab-fade"), 320); }
+  }
+
+  // 3. windows: closing shows a short picture of the window going away; the real window is already gone (nothing waits for it)
+  function closeFx(m) {
+    if (!m || !m.isConnected || !MOTION() || document.documentElement.classList.contains("theme-vt")) return;
+    const w = m.querySelector(".modal"); if (!w) return;
+    const g = document.createElement("div"), c = w.cloneNode(true);
+    g.className = "modal-wrap mghost"; g.setAttribute("aria-hidden", "true"); g.inert = true;
+    // security fix: the picture never carries players or frames (no second load / sound) and never secret values
+    c.querySelectorAll("iframe, video, audio, object, embed").forEach((x) => x.remove());
+    const SECRET = /pass|token|otp|code/i;
+    const src = w.querySelectorAll("input, textarea, select"), dst = c.querySelectorAll("input, textarea, select");
+    src.forEach((el, i) => { const d = dst[i]; if (!d) return; try {
+      if (el.type === "password" || SECRET.test(el.name || "") || SECRET.test(el.id || "")) { d.removeAttribute("value"); d.value = ""; return; }
+      if (el.type === "checkbox" || el.type === "radio") d.checked = el.checked; else if (el.type !== "file") d.value = el.value; } catch (e) { /* picture only */ } });
+    c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id")); c.querySelectorAll("[name]").forEach((e) => e.removeAttribute("name")); c.querySelectorAll("[data-act]").forEach((e) => e.removeAttribute("data-act"));
+    c.style.transform = ""; c.style.transition = ""; c.style.setProperty("--gy", (w._dragY || 0) + "px");
+    const wrapTop = m.scrollTop, winTop = w.scrollTop, bodyEl = w.querySelector(".modal-body"), bodyTop = bodyEl ? bodyEl.scrollTop : 0;
+    g.appendChild(c);
+    requestAnimationFrame(() => {
+      if (document.getElementById("modal")) return; // another window took its place: no closing picture
+      document.body.appendChild(g); g.scrollTop = wrapTop; c.scrollTop = winTop; const cb = c.querySelector(".modal-body"); if (cb) cb.scrollTop = bodyTop;
+      g.classList.add("m-out"); setTimeout(() => g.remove(), 220);
+    });
+  }
+  // phone: pull the window down by its top bar to close it (a window with typing asks first, like a tap outside)
+  let SHEET = null;
+  document.addEventListener("touchstart", (e) => {
+    const h = e.target.closest && e.target.closest("#modal .modal-head"); if (!h || e.target.closest("button, a, input, select, textarea, label") || !PHONE() || e.touches.length !== 1) return;
+    const m = document.getElementById("modal"), w = m && m.querySelector(".modal"); if (!w || w.scrollTop > 2) return;
+    SHEET = { m, w, y0: e.touches[0].clientY, dy: 0 };
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!SHEET) return; const dy = Math.max(0, e.touches[0].clientY - SHEET.y0); SHEET.dy = dy;
+    SHEET.w.style.transition = "none"; SHEET.w.style.transform = dy ? `translateY(${dy}px)` : "";
+  }, { passive: true });
+  const sheetEnd = () => {
+    if (!SHEET) return; const { m, w, dy } = SHEET; SHEET = null;
+    const reset = () => { w.style.transition = "transform .2s cubic-bezier(.2, .8, .2, 1)"; w.style.transform = ""; w._dragY = 0; setTimeout(() => { w.style.transition = ""; }, 220); };
+    if (dy < 90 || !m.isConnected) return reset();
+    if (m._dirty) { reset(); keepOpenNudge(m); return; }
+    w._dragY = dy; modalBack(); w.style.transform = ""; w.style.transition = "";
+  };
+  document.addEventListener("touchend", sheetEnd, { passive: true });
+  document.addEventListener("touchcancel", sheetEnd, { passive: true });
+
+  // 7. success: a green tick draws itself in the middle of the screen (taps go through it)
+  const OK_RE = /\b(saved|sent|approved|paid|added|created|submitted|updated|uploaded|issued|confirmed|received|restored|archived|changed|recorded)\b/i;
+  const NOT_OK_RE = /\b(not|could|cannot|can't|fail|failed|error|only|please|first|wait|full|kept|draft)\b/i;
+  function successTick() {
+    const now = Date.now();
+    if (!MOTION() || now - (successTick.at || 0) < 1200 || now < (successTick.block || 0)) return; successTick.at = now;
+    const d = document.createElement("div"); d.className = "ok-tick"; d.setAttribute("aria-hidden", "true");
+    d.innerHTML = '<svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34"/><path d="M24 41 l11 11 l21 -23"/></svg>';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 800);
+  }
+
+  // 10. a new alert: the bell swings and the red number pops (only when the number goes up)
+  let BELL_LAST = null;
+  function bellFx(n) {
+    const prev = BELL_LAST; BELL_LAST = { k: state.user, n };
+    if (!prev || prev.k !== state.user || n <= prev.n || !MOTION()) return;
+    ringBell(); document.querySelectorAll(".bell-ring .nb").forEach((b) => { b.classList.remove("nb-pop"); void b.offsetWidth; b.classList.add("nb-pop"); });
+  }
+  // 16. the sun / moon button turns after a theme change
+  function themeIconFx() { if (!MOTION()) return; const i = document.querySelector("#uibtn svg"); if (i) i.classList.add("spin-in"); }
+
+  // 8. loading: grey lines shimmer while the data loads; photos shimmer until they appear
+  const skeletonHtml = () => `<div class="skel-page" role="status" aria-label="Loading"><div class="skel-side"></div><div class="skel-main"><div class="sk" style="width:38%;height:22px"></div><div class="sk" style="width:62%"></div>
+    ${[0, 1, 2].map(() => `<div class="skel-card"><div class="sk" style="width:45%"></div><div class="sk"></div><div class="sk" style="width:80%"></div></div>`).join("")}</div></div>`;
+  const imgsLoaded = (root) => { if (root) root.querySelectorAll("img:not(.ld)").forEach((i) => { if (i.complete && i.naturalWidth) i.classList.add("ld"); }); };
+  document.addEventListener("load", (e) => { if (e.target && e.target.tagName === "IMG") e.target.classList.add("ld"); }, true);
+  document.addEventListener("error", (e) => { if (e.target && e.target.tagName === "IMG") e.target.classList.add("ld"); }, true);
+
+  // 11. photos: a new thumbnail pops in; a waiting upload shows a small ring, then a tick when it is saved
+  const PH_SEEN = new Set();
+  const phKey = (src) => String(src || "").length + ":" + String(src || "").slice(-48);
+  new MutationObserver((list) => {
+    if (!MOTION()) return;
+    for (const r of list) r.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1 || !(n.closest && n.closest("#modal"))) return;
+      const imgs = n.matches && n.matches(".ph, .sa-ph") ? [n.querySelector("img")] : Array.from(n.querySelectorAll ? n.querySelectorAll(".ph > img, .sa-ph > img") : []);
+      imgs.forEach((img) => { if (!img) return; const k = phKey(img.getAttribute("src")); if (PH_SEEN.has(k)) return; if (PH_SEEN.size > 2000) PH_SEEN.clear(); PH_SEEN.add(k);
+        const w = img.parentElement; w.classList.add("ph-new"); setTimeout(() => w.classList.remove("ph-new"), 400); });
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+  function phDone(root, src) {
+    if (!root) return; root.querySelectorAll(".sa-ph.up > img").forEach((img) => { if (img.getAttribute("src") !== src) return; const w = img.parentElement; w.classList.remove("up"); w.classList.add("done"); setTimeout(() => w.classList.remove("done"), 1600); });
+  }
+
+  // 13. phone: swipe an approval row right = Approve (always asks first, then the same steps as the Approve button); left = open it
+  let SWIPE = null, SWIPED_AT = 0;
+  document.addEventListener("touchstart", (e) => {
+    const row = e.target.closest && e.target.closest("[data-swipe]"); if (!row || !PHONE() || e.touches.length !== 1 || e.target.closest("button, a, input, select, textarea")) return;
+    SWIPE = { row, x0: e.touches[0].clientX, y0: e.touches[0].clientY, dx: 0, on: false, rev: null };
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    const S = SWIPE; if (!S) return;
+    const dx = e.touches[0].clientX - S.x0, dy = e.touches[0].clientY - S.y0;
+    if (!S.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { SWIPE = null; return; } if (Math.abs(dx) < 14) return;
+      S.on = true; S.row.classList.add("swr"); S.rev = document.createElement("span"); S.rev.className = "sw-rev"; S.rev.setAttribute("aria-hidden", "true"); S.row.appendChild(S.rev); }
+    S.dx = Math.max(-140, Math.min(140, dx));
+    const right = S.dx > 0, ready = Math.abs(S.dx) > 80;
+    S.rev.className = "sw-rev " + (right ? "sw-ok" : "sw-more") + (ready ? " ready" : "");
+    S.rev.textContent = right ? "✓ " + tr("Approve") : tr("Open ⋯");
+    S.rev.style.width = Math.abs(S.dx) + "px";
+  }, { passive: true });
+  const tr = (t) => (window.I18N && I18N.lang === "km" && (I18N.t ? I18N.t(t) : window.GID_KM && window.GID_KM[t])) || t; // also for SVG text, which the screen translator skips
+  const swipeEnd = () => {
+    const S = SWIPE; SWIPE = null; if (!S || !S.on) return;
+    SWIPED_AT = Date.now();
+    const done = () => { if (S.rev) { S.rev.style.transition = "width .2s ease"; S.rev.style.width = "0"; setTimeout(() => { S.rev.remove(); S.row.classList.remove("swr"); }, 220); } };
+    if (S.dx > 80) { done(); swipeApprove(S.row.dataset.swipe); }
+    else if (S.dx < -80) { done(); runAct(S.row); } // same as a normal tap (OPENER set, so Back and reopen work the same)
+    else done();
+  };
+  document.addEventListener("touchend", swipeEnd, { passive: true });
+  document.addEventListener("touchcancel", swipeEnd, { passive: true });
+  document.addEventListener("click", (e) => { if (Date.now() - SWIPED_AT < 450 && e.target.closest && e.target.closest("[data-swipe]")) { e.stopPropagation(); e.preventDefault(); } }, true);
+  // security fix: swipe = Approve only for plain approval steps; Procurement, Store, Finance (Mark paid) and HR need the request opened
+  const SWIPE_ROLES = ["PM", "QS", "MD", "HEAD", "LINE"];
+  function swipeApprove(id) {
+    const r = byId("requests", id), u = me(); if (!r) return;
+    if (!canDecideReq(u, r)) { toast(RULE_MSG.notYours, true); return; }
+    const at = r.step_index, step = (r.steps || [])[at] || {}, role = step.role;
+    if (!SWIPE_ROLES.includes(role)) { openRequest(r); return; }
+    confirmAction("Approve " + r.ref_no + "?", [{ name: "note", label: "Comment", type: "textarea" }], (v) => {
+      const cur = byId("requests", r.id);
+      if (!cur || cur.step_index !== at || ((cur.steps || [])[cur.step_index] || {}).role !== role || !canDecideReq(me(), cur)) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; }
+      return decide(cur, true, v.note, v);
+    }, "Approve");
+  }
+
+  // 14. phone: pull the page down at the top to load the newest data (a green spinner)
+  let PTR = null;
+  const ptrEl = () => { let el = document.getElementById("ptr"); if (!el) { el = document.createElement("div"); el.id = "ptr"; el.setAttribute("aria-hidden", "true"); el.innerHTML = "<i></i>"; document.body.appendChild(el); } return el; };
+  document.addEventListener("touchstart", (e) => {
+    PTR = null;
+    if (!PHONE() || !state.user || window.scrollY > 0 || layerOpen() || e.touches.length !== 1 || ptrEl().classList.contains("spin")) return;
+    if (e.target.closest && e.target.closest("#modal, #drawer, .tscroll, .leaflet-container, input, textarea, select, canvas, [data-swipe], .tabs, .ptabs")) return;
+    PTR = { y0: e.touches[0].clientY, x0: e.touches[0].clientX, dy: 0, on: false };
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!PTR) return; const dy = e.touches[0].clientY - PTR.y0, dx = e.touches[0].clientX - PTR.x0;
+    if (!PTR.on) { if (dy < 0 || Math.abs(dx) > Math.abs(dy) || window.scrollY > 0) { PTR = null; return; } if (dy < 12) return; PTR.on = true; }
+    PTR.dy = dy; const el = ptrEl(), y = Math.min(dy * 0.45, 76);
+    el.style.transition = "none"; el.style.opacity = String(Math.min(1, dy / 120)); el.style.transform = `translate(-50%, ${y}px) rotate(${dy * 2}deg)`; el.classList.toggle("ready", dy > 130);
+  }, { passive: true });
+  const ptrHide = () => { const el = ptrEl(); el.style.transition = "transform .25s ease, opacity .25s ease"; el.style.opacity = "0"; el.style.transform = "translate(-50%, 0)"; el.classList.remove("ready", "spin"); };
+  document.addEventListener("touchend", () => { const P = PTR; PTR = null; if (!P || !P.on) return; if (P.dy > 130) pullRefresh(); else ptrHide(); }, { passive: true });
+  let PTR_AT = 0;
+  async function pullRefresh() {
+    // security fix: no pull with no internet, and at most one pull every 15 seconds
+    if (navigator.onLine === false) { ptrHide(); toast("Could not load the newest data. Check the internet and try again.", true); return; }
+    if (Date.now() - PTR_AT < 15000) { ptrHide(); return; }
+    PTR_AT = Date.now();
+    const el = ptrEl(); el.classList.remove("ready"); el.classList.add("spin"); el.style.transition = "transform .2s ease"; el.style.opacity = "1"; el.style.transform = "translate(-50%, 34px)";
+    try { if (Store.mode === "supabase") await Store.loadAllRemote(); if (typeof flushOutbox === "function") flushOutbox(true); }
+    catch (e) { toast("Could not load the newest data. Check the internet and try again.", true); }
+    finally { setTimeout(ptrHide, 250); if (!document.getElementById("modal")) renderKeep(); }
+  }
+
+  // 15. menu groups fold (kept on this device)
+  const NAV_FOLD_LS = "gid-navfold";
+  function navFolds() { try { return JSON.parse(localStorage.getItem(NAV_FOLD_LS) || "{}") || {}; } catch (e) { return {}; } }
+  function navFold(el, g) {
+    const f = navFolds(), fold = el.nextElementSibling, shut = !el.classList.contains("c");
+    if (shut && fold && fold.querySelector("a.on")) return; // the group of the open page always stays open
+    el.classList.toggle("c", shut); el.setAttribute("aria-expanded", shut ? "false" : "true"); if (fold) fold.classList.toggle("c", shut);
+    if (shut) f[g] = 1; else delete f[g];
+    try { localStorage.setItem(NAV_FOLD_LS, JSON.stringify(f)); } catch (e) { /* not kept on this device */ }
+  }
   // Layers on top of the page: a window, the photo viewer, the alerts panel, the phone menu
   const layerOpen = () => !!(document.querySelector("body > #modal, body > #lightbox, body > #drawer, body > #badges") || document.body.classList.contains("nav-open"));
   function pushLayer() { if (!(history.state && history.state.gidModal)) { try { history.pushState({ gidModal: true }, "", location.href); } catch (e) { /* ignore */ } } }
@@ -2602,11 +2896,18 @@
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
   // Keep the phone's back button in step with the windows
+  // (v91 fix) history.back() only takes effect at the next popstate; until then history.state still shows the layer marker,
+  // so a second close (formModal's closeModal + a later closeAllModals) must not step back again (it left the screen).
+  let BACK_PENDING = 0;
   function syncHistory() {
-    setTimeout(() => { if (!layerOpen() && history.state && history.state.gidModal) { POP_SKIP++; history.back(); } }, 0);
+    setTimeout(() => {
+      if (BACK_PENDING && Date.now() - BACK_PENDING < 1500) return;
+      if (!layerOpen() && history.state && history.state.gidModal) { BACK_PENDING = Date.now(); POP_SKIP++; history.back(); }
+    }, 0);
   }
   window.addEventListener("popstate", () => {
-    if (POP_SKIP) { POP_SKIP--; return; }
+    BACK_PENDING = 0;
+    if (POP_SKIP) { POP_SKIP--; if (layerOpen()) pushLayer(); return; } // a window opened while our own Back step was on its way keeps its Back step
     // phone Back closes the top layer only: photo viewer, then the staff badges, then alerts panel, then menu, then one window
     let closed = closeLightbox();
     if (!closed && badgesOnTop()) closed = closeBadges();
@@ -2697,7 +2998,11 @@
           if (f.type === "pdf") { delete vals[f.name + "_name"]; vals.file_name = form.querySelector(`input[name="${f.name}_name"]`).value; if (f.required && !vals[f.name]) { toast("Choose the PDF file.", true); return; } }
         }
         const b = form.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Saving…";
-        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { if (m._dropDraft) m._dropDraft(); closeModal(); render(); } } catch (err) { toast(err.message || String(err), true); }
+        // v91: photos show a small spinning ring while they upload; no green tick for Reject / Remove / Delete windows
+        const gals = form.querySelectorAll(".gallery, .photo-prev"); gals.forEach((g) => g.classList.add("ph-upl"));
+        const noTick = /reject|remove|delete|withdraw|cancel|sign out|disable/i.test(title + " " + (submitLabel || "")); if (noTick) successTick.block = Date.now() + 600000;
+        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { if (m._dropDraft) m._dropDraft(); closeModal(); render(); if (!noTick) successTick(); } } catch (err) { toast(err.message || String(err), true); }
+        finally { if (noTick) successTick.block = 0; gals.forEach((g) => g.classList.remove("ph-upl")); }
         b.disabled = false; b.textContent = submitLabel || "Save";
       });
     });
@@ -2711,7 +3016,7 @@
   }
 
   // Ask for a note (and optional extra fields) before an action
-  function confirmAction(title, fields, run, label) { formModal(title, fields, async (v) => { await run(v); toast("Saved"); }, label || "Confirm"); }
+  function confirmAction(title, fields, run, label) { formModal(title, fields, async (v) => { if (await run(v) === false) return false; toast("Saved"); }, label || "Confirm"); }
 
   // ================= screens =================
   const SCREENS = {};
@@ -2751,7 +3056,7 @@
   SCREENS.home = (u) => {
     const todo = [];
     const appr = myApprovals(u);
-    appr.forEach((r) => todo.push({ kind: "Approval", text: `${r.ref_no} ${r.title}`, sub: `${r.type}${r.amount ? " · " + money(r.amount) : ""} · ${staffName(r.requester_id)}`, go: () => openRequest(r) }));
+    appr.forEach((r) => todo.push({ kind: "Approval", text: `${r.ref_no} ${r.title}`, sub: `${r.type}${r.amount ? " · " + money(r.amount) : ""} · ${staffName(r.requester_id)}`, go: () => openRequest(r), swipe: SWIPE_ROLES.includes(((r.steps || [])[r.step_index] || {}).role) ? r.id : "" }));
     if (can(u, "daily", "approve") || hasTag(u, "SITEMGR"))
       db.daily_reports.filter((d) => d.kind !== "Design" && d.status === "Submitted" && inScope(u, d.project_id) && (hasTag(u, "SITEMGR") || isPMof(u, d.project_id)))
         .forEach((d) => todo.push({ kind: "Review report", text: `${repLabel(d)} ${(d.session || "End of day").toLowerCase()} report · ${reportPhotos(d).length} photos`, sub: fmtDate(d.report_date) + " · " + staffName(d.author_id), go: () => openDaily(d) }));
@@ -2773,7 +3078,9 @@
 
     const quick = [];
     quick.push(btn("New request", () => newRequest(u), "primary"));
-    if (isSiteEng(u)) quick.push(btn("Site daily report", () => newSiteDaily(u)));
+    // v91 (approved by Jack): site staff on a project get the "Today's reports" card with one big button instead of this quick button
+    const trc = isSiteEng(u) ? todayReportsCard(u) : "";
+    if (isSiteEng(u) && !trc) quick.push(btn("Site daily report", () => newSiteDaily(u)));
     if (isDesigner(u)) quick.push(btn("My daily work", () => newDesignDaily(u)));
     if (can(u, "stock", "view") || level(u, "stock") === "edit") quick.push(btn("Check stock", () => go("stock")));
     if (canRaiseQA(u)) quick.push(btn("Report a defect", () => newDefect(u)));
@@ -2781,25 +3088,73 @@
     if (can(u, "dashboard", "view")) quick.push(btn("Open dashboard", () => go("dashboard")));
 
     const mine = db.requests.filter((r) => r.requester_id === u.id).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 6);
-    const dueSess = new Date().getHours() < 12 ? "Morning" : "End of day";
-    const missing = isSiteEng(u) ? db.project_members.filter((m) => m.staff_id === u.id && !db.daily_reports.some((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === m.project_id && d.report_date === today() && (d.session || "End of day") === dueSess)).map((m) => byId("projects", m.project_id)).filter(Boolean) : [];
     const designMissing = isDesigner(u) && !hasTag(u, "HEAD") && !db.daily_reports.some((d) => d.kind === "Design" && d.author_id === u.id && d.report_date === today());
 
-    return `<h1>Welcome in, ${esc(u.name.split(" ").slice(-1)[0])}</h1>
-      <p class="muted">${esc(u.title)} · ${groupsOf(u).map((g) => GROUPS[g]).join(" + ")}${isSysAdmin(u) ? " · System administrator" : hasTag(u, "BACKUPADMIN") ? " · Backup administrator" : ""}</p>
+    const gr = greeting();
+    // v91: in Khmer the greeting uses the Khmer name (last word); doNames only swaps full names, so it is never swapped twice
+    const kmN = window.I18N && I18N.lang === "km" ? (u.name_km || (Store.mode !== "supabase" && GID.STAFF_NAME_KM ? GID.STAFF_NAME_KM[u.id] : "") || "") : "";
+    const callName = String(kmN).trim() ? String(kmN).trim().split(/\s+/).slice(-1)[0] : u.name.split(" ").slice(-1)[0];
+    return `<h1>${esc(gr.text + ", " + callName)}\u2060<span class="greet-ic" aria-hidden="true">${gr.icon}</span></h1>
+      <p class="muted">${esc(u.title)} · ${esc(groupsOf(u).map((g) => GROUPS[g]).join(" + "))}${isSysAdmin(u) || hasTag(u, "BACKUPADMIN") ? `<span class="ph-hide">${isSysAdmin(u) ? " · System administrator" : " · Backup administrator"}</span>` : ""}</p>
       ${annBanners(u)}
+      ${trc}
       <div class="quick">${quick.join("")}</div>
-      ${missing.length ? `<div class="alert">You haven't sent today's ${dueSess.toLowerCase()} report for ${missing.map((p) => esc(p.code)).join(", ")}. ${btn("Send now", () => newSiteDaily(u), "small")}</div>` : ""}
       ${designMissing ? `<div class="alert">You haven't sent today's daily work report. ${btn("Send now", () => newDesignDaily(u), "small")}</div>` : ""}
       <div class="grid2">
         <section class="card"><h2>Waiting for you <span class="count">${todo.length}</span></h2>
-          ${todo.length ? `<ul class="todo">${todo.map((t) => `<li data-act="${act(t.go)}"><span class="kind">${esc(t.kind)}</span><b>${esc(t.text)}</b><small>${esc(t.sub)}</small></li>`).join("")}</ul>` : empty("You're all caught up.")}
+          ${todo.length ? `<ul class="todo">${todo.map((t) => `<li data-act="${act(t.go)}"${t.swipe ? ` data-swipe="${esc(t.swipe)}"` : ""}><span class="kind">${esc(t.kind)}</span><b>${esc(t.text)}</b><small>${esc(t.sub)}</small></li>`).join("")}</ul>` : empty("You're all caught up.")}
         </section>
         <section class="card"><h2>My requests</h2>
           ${mine.length ? `<ul class="todo">${mine.map((r) => `<li data-act="${act(() => openRequest(r))}"><span class="kind">${badge(r.status)}</span><b>${esc(r.ref_no + " " + r.title)}</b><small>${r.status === "Pending" ? "Waiting for " + esc(waitingOn(r)) : esc(r.type)}</small></li>`).join("")}</ul>` : empty("No requests yet.")}
         </section>
       </div>${todayScheduleCard(u, "sch-home")}`;
   };
+
+  // v91 (approved by Jack): greeting by the Phnom Penh hour (tests set window.GID_TEST_NOW)
+  const ppNow = () => timeOf(window.GID_TEST_NOW || nowIso());
+  function greeting() {
+    const h = Number(ppNow().slice(0, 2)) || 0;
+    return h < 12 ? { text: "Good morning", icon: "☀️" } : h < 17 ? { text: "Good afternoon", icon: "🌤️" } : { text: "Good evening", icon: "🌙" };
+  }
+  // v91 (approved by Jack): "Today's reports" card on My work for site staff: Morning / End of day / Overtime per project
+  // green = sent (time), red = due now or late, grey = not open yet; one big button for the next report to send
+  const TRC_PREV = new Map();
+  function todayReportsCard(u) {
+    const seen = new Set();
+    const projs = db.project_members.filter((m) => m.staff_id === u.id).map((m) => byId("projects", m.project_id))
+      .filter((p) => p && !p.archived_on && !p.removed_at && !["Completed", "Removed"].includes(p.status) && !seen.has(p.id) && seen.add(p.id));
+    if (!projs.length) return "";
+    const t = ppNow();
+    let next = null, otNext = null;
+    const rows = projs.map((p) => {
+      const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === p.id && d.report_date === today());
+      const got = (ss) => rs.find((d) => (d.session || "End of day") === ss);
+      const pills = SESSIONS.map((ss) => {
+        const r = got(ss);
+        let cls, word;
+        if (r) { cls = r.late ? "late" : ss === "Overtime" ? "ot" : "ok"; word = rTime(r.submitted_at || r.created_at); }
+        else if (ss === "Morning") { cls = "no"; word = t >= LATE_AT ? "late" : "due now"; }
+        else if (ss === "End of day") { if (t < EOD_FROM) { cls = "wait"; word = "from " + EOD_FROM; } else { cls = "no"; word = t >= "17:30" ? "late" : "due now"; } }
+        else if (otOpen()) { cls = "open"; word = "if you worked overtime"; }
+        else { cls = "wait"; word = "from " + OT_FROM; }
+        // v91: a pill that just turned to sent bounces once (the last state is remembered in memory only)
+        const tk = u.id + "|" + p.id + "|" + ss, was = TRC_PREV.get(tk); TRC_PREV.set(tk, !!r);
+        if (r && was === false) cls += " trc-new";
+        return `<span class="trc-pill ${cls}"><i aria-hidden="true">${r ? "✓" : cls === "no" ? "!" : "·"}</i><b>${esc(ss)}</b><small>${esc(word)}</small></span>`;
+      }).join("");
+      // the next report: End of day once it is open, else a missing Morning (like the reminders)
+      const want = t >= EOD_FROM && !got("End of day") ? "End of day" : !got("Morning") ? "Morning" : null;
+      if (want && !next) next = { session: want, project_id: p.id, code: p.code };
+      if (!want && otOpen() && !got("Overtime") && !otNext) otNext = { session: "Overtime", project_id: p.id, code: p.code };
+      return `<div class="trc-row">${projs.length > 1 ? `<b class="trc-p">${esc(p.code)}</b>` : ""}<div class="trc-pills">${pills}</div></div>`;
+    }).join("");
+    const many = projs.length > 1;
+    const label = (x) => "Send " + x.session + " report";
+    const goBtn = (x, cls) => `<button type="button" class="btn ${cls}" data-act="${act(() => newSiteDaily(u, null, null, { session: x.session, project_id: x.project_id }))}"><span class="trc-ic" aria-hidden="true">📷</span><span>${esc(label(x))}</span>${many ? `<small class="trc-code">${esc(x.code)}</small>` : ""}</button>`;
+    const foot = next ? goBtn(next, "primary trc-go")
+      : `<p class="trc-done"><span>All sent for now ✓</span></p>${otNext ? goBtn(otNext, "small trc-ot") : ""}`;
+    return `<section class="card trc"><div class="trc-h"><h2>Today's reports</h2>${many ? "" : `<span class="trc-code">${esc(projs[0].code)}</span>`}</div>${rows}${foot}</section>`;
+  }
 
   // ---------- REQUESTS ----------
   const TYPE_INFO = {
@@ -3002,14 +3357,20 @@
       return `<tr data-i="${i}" data-q="${q}" data-av="${av.total}"><td><b>${esc(x.name)}</b>${x.item_id ? "" : '<br><small class="muted">not a stock item</small>'}</td><td class="n">${esc(q)} ${esc(x.unit || "")}</td>
         <td class="n">${x.item_id ? `<b>${av.site}</b> site · <b>${av.main}</b> main` : "—"}</td>
         <td class="n"><input type="number" class="pw-fs" min="0" max="${Math.min(q, av.total)}" step="any" value="${def}" ${x.item_id && av.total > 0 ? "" : "disabled"} aria-label="From stock"></td><td class="n pw-to">${q - def}</td></tr>`; }).join("");
+    let pwBusy = false; const stepAt = r.step_index; // security fix: one Confirm at a time, and only for the step this window was opened on
     const html = `<p class="muted small">Check the stores first. What the stores have is released to the site; the rest is ordered. No supplier or price to type: the order uses the rates already approved.</p>
       ${items.length ? `<div class="tscroll"><table class="list pw-t"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">In stock</th><th class="n">From stock</th><th class="n">To order</th></tr></thead><tbody>${rows}</tbody></table></div>`
         : `<p><b>${esc(r.title)}</b> · ${money(r.amount)}<br><span class="muted small">No stock items on this request: it will be ordered.</span></p>`}
       <div class="pw-sum"></div><label class="field"><span>Comment</span><textarea name="note" rows="2"></textarea></label>
-      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" data-act="${act(async () => {
+      <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" data-act="${act(async (e, el) => {
+        if (pwBusy) return;
         const m = $("#modal"), split = [...m.querySelectorAll(".pw-t tbody tr")].map((tr) => ({ from_stock: Number(tr.querySelector(".pw-fs").value) || 0 }));
         for (const [i, x] of split.entries()) { const tr = m.querySelectorAll(".pw-t tbody tr")[i]; if (x.from_stock > Number(tr.dataset.av) || x.from_stock > Number(tr.dataset.q)) return toast("From stock cannot be more than what is in stock or asked.", true); }
-        try { await decide(byId("requests", r.id) || r, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
+        const cur = byId("requests", r.id) || r;
+        if (cur.step_index !== stepAt || ((cur.steps || [])[cur.step_index] || {}).role !== "PROC" || !canDecideReq(me(), cur)) { toast("This request changed. Open it to check.", true); return; }
+        pwBusy = true; if (el) el.disabled = true;
+        try { await decide(cur, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
+        finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
       })}">Confirm</button></div>`;
     openModal("Check stock and order · " + r.ref_no, html, (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ 
       const upd = () => { let st = 0, or = 0; m.querySelectorAll(".pw-t tbody tr").forEach((tr) => { const f = Math.max(0, Math.min(Number(tr.dataset.q), Number(tr.querySelector(".pw-fs").value) || 0)), o = Number(tr.dataset.q) - f; tr.querySelector(".pw-to").textContent = o; st += f; or += o; });
@@ -3018,16 +3379,16 @@
     });
   }
   function openRequest(r) {
-    const u = me(); const acts = [];
+    const u = me(); const acts = []; const r_at = r.step_index;
     if (canDecideReq(u, r)) {
       const step = r.steps[r.step_index];
       const fields = [{ name: "note", label: "Comment", type: "textarea" }];
       const orders = !(r.items || []).length || r.items.some((x) => x.to_order > 0);
       void orders;
       if (step.role === "PROC" && r.proc_status !== "In progress") acts.push(btn("Mark in progress", async () => { const cur = byId("requests", r.id) || r; if (!canDecideReq(me(), cur) || ((cur.steps || [])[cur.step_index] || {}).role !== "PROC") return toast(RULE_MSG.notYours, true); await patch("requests", r.id, { proc_status: "In progress" }, r.ref_no + " procurement in progress"); closeModal(); render(); toast("Saved"); }));
-      acts.push(btn("Reject", () => confirmAction("Reject " + r.ref_no, [{ name: "note", label: "Reason (required)", type: "textarea", required: true }], (v) => decide(r, false, v.note), "Reject"), "danger"));
+      acts.push(btn("Reject", () => confirmAction("Reject " + r.ref_no, [{ name: "note", label: "Reason (required)", type: "textarea", required: true }], (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, false, v.note); }, "Reject"), "danger"));
       acts.push(btn(step.role === "PROC" ? "Check stock and order" : step.role === "STORE" ? "Release stock" : step.role === "FIN" ? "Mark paid" : step.role === "HR" ? "Record" : "Approve",
-        () => step.role === "PROC" ? procWindow(r) : confirmAction(step.label + " · " + r.ref_no, fields, (v) => decide(r, true, v.note, v), "Confirm"), "primary"));
+        () => step.role === "PROC" ? procWindow(r) : confirmAction(step.label + " · " + r.ref_no, fields, (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, true, v.note, v); }, "Confirm"), "primary"));
     }
     if (canSetRates(u, r)) acts.unshift(btn("Unit rates", () => editRates(r, u)));
     // v70: the site confirms it received the items, with photos (an order goes through its PO delivery, which also makes the supplier bill)
@@ -3065,7 +3426,7 @@
         { label: "Ref", get: (r) => esc(r.ref_no) }, { label: "Request", get: (r) => `<b>${esc(r.title)}</b>` }, { label: "Type", get: (r) => esc(r.type) },
         { label: "Project", get: (r) => esc(repLabel(r)) }, { label: "Amount", get: (r) => (r.amount ? money(r.amount) : "") },
         { label: "Status", get: (r) => badge(r.status) }, { label: "Waiting for", get: (r) => (r.status === "Pending" ? esc(waitingOn(r)) + ` <small class="age">${Math.floor(daysSince((r.history || [])[r.history.length - 1]?.at || r.created_at))}d</small>` : "") }
-      ], rows, openRequest)}`;
+      ], rows, openRequest, T.cur === "approve" ? (r) => (SWIPE_ROLES.includes(((r.steps || [])[r.step_index] || {}).role) ? r.id : "") : null)}`;
   };
 
   // ---------- PROJECTS & TASKS ----------
@@ -3746,7 +4107,8 @@
   function newDaily(u) { if (isDesigner(u)) return newDesignDaily(u); return newSiteDaily(u); }
   // ----- Site reports: Morning, End of day (5 PM) and Overtime -----
   const SESSIONS = ["Morning", "End of day", "Overtime"];
-  const defaultSession = () => { const h = new Date().getHours(); return h < 12 ? "Morning" : h < 18 ? "End of day" : "Overtime"; };
+  // v91 (decided by Jack): Morning before 16:00, End of day from 16:00 (Phnom Penh time); Overtime only when picked after 18:30
+  const defaultSession = () => eodOpen() ? "End of day" : "Morning";
   const TRADES = ["GID site staff", "Drywall and ceiling (sub.)", "Electrical (sub.)", "Plumbing (sub.)", "HVAC (sub.)", "Fire alarm (sub.)", "ELV (sub.)", "Painting (sub.)", "Civil (sub.)", "General labour"];
   const nowHM = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   // Morning reports sent at or after this time (Phnom Penh time) are counted as late
@@ -3754,6 +4116,9 @@
   // v70 (asked by Jack): the overtime report can be sent only from 18:30 (Phnom Penh time)
   const OT_FROM = "18:30";
   const otOpen = () => timeOf(window.GID_TEST_NOW || nowIso()) >= OT_FROM;
+  // v91 (decided by Jack): the End of day report can be sent only from 16:00 (EOD_FROM, Phnom Penh time), so a Morning
+  // report cannot be sent as End of day by mistake (that blocked the real End of day report later)
+  const eodOpen = () => ppNow() >= EOD_FROM;
   function lateInfo(iso, session) {
     if (session !== "Morning") return { late: false, late_minutes: 0 };
     const t = timeOf(iso), [h, m] = t.split(":").map(Number), [lh, lm] = LATE_AT.split(":").map(Number);
@@ -3777,7 +4142,7 @@
   const sentChip = (r) => r && r.submitted_at ? `<span class="tag">${svgI("clock")}Sent ${esc(timeOf(r.submitted_at))}</span>` : "";
   // v33: editRec = a report already sent (or waiting to send) by this person: everything can be changed except the
   // location, project, date, session and the time it was sent (the database keeps those too).
-  function newSiteDaily(u, preset, editRec) {
+  function newSiteDaily(u, preset, editRec, want) {
     // v74: the half-filled report comes back after a tap outside, Back or Cancel (kept on this phone until it is sent)
     const sdd = !editRec && !preset ? DRAFT.get(u, "site-report") : null;
     if (sdd) { const d = Object.assign({}, sdd.v); ["photos", "captions", "times", "trades"].forEach((k) => { if (!Array.isArray(d[k])) delete d[k]; }); delete d.report_date; delete d.tg; preset = d; }
@@ -3795,6 +4160,10 @@
     const f = Object.assign({ project_id: state.project || projects[0][0], project_name: "", report_date: today(), session: defaultSession(), weather: "Sunny", manpower: "", work_done: "", issues: "", plan: "", safety_note: "",
       ot_start: "17:30", ot_end: "", trades: [{ trade: "GID site staff", workers: "" }], photos: [], captions: [], times: [], loc_note: "" }, preset || {});
     f.report_date = editRec ? editRec.report_date : today(); // a site report is always for today: the date cannot be changed
+    // v91: a kept draft (or a preset) on End of day before 16:00 goes back to Morning
+    if (!editRec && f.session === "End of day" && !eodOpen()) { f.session = "Morning"; if (sdd) setTimeout(() => toast("End of day opens at " + EOD_FROM + ". Your draft was switched to the Morning report."), 300); }
+    // v91: the "Today's reports" button opens the form on its session and project (a kept draft keeps its typing, project and session)
+    if (want && !editRec && !sdd) { if (want.session && (want.session !== "Overtime" || otOpen()) && (want.session !== "End of day" || eodOpen())) f.session = want.session; if (want.project_id && projects.some(([id]) => id === want.project_id)) f.project_id = want.project_id; }
     f.tg = editRec ? false : tgPref(u);
     let pos = null, locBusy = !editRec;
     const findPos = async () => { locBusy = true; repaintLoc(); pos = await getPosition(); locBusy = false; repaintLoc(); };
@@ -3819,7 +4188,8 @@
     const body = () => {
       const s = sess(), tradeTotal = sum(f.trades, (t) => Number(t.workers) || 0);
       const workLabel = s === "Morning" ? "Workers arrived" : s === "Overtime" ? "Workers on overtime" : "Workers on site";
-      return `${sdNote && sdd ? DRAFT.note(sdd) : ""}<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => `<button type="button" class="${x === s ? "on" : ""}" ${editRec ? "disabled" : `data-sess="${x}"`}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "5 PM report" : otOpen() ? "after overtime" : "from " + OT_FROM}</small></button>`).join("")}</div>
+      return `${sdNote && sdd ? DRAFT.note(sdd) : ""}<div class="sessions" role="group" aria-label="Session">${SESSIONS.filter((x) => !editRec || x === s).map((x) => { const shut = !editRec && x === "End of day" && !eodOpen() && x !== s;
+          return `<button type="button" class="${x === s ? "on" : ""}${shut ? " wait" : ""}" ${editRec || shut ? "disabled" : `data-sess="${x}"`}${shut ? ` title="${esc(EOD_MSG)}"` : ""}><b>${x}</b><small>${x === "Morning" ? "start of work" : x === "End of day" ? "from " + EOD_FROM : otOpen() ? "after overtime" : "from " + OT_FROM}</small></button>`; }).join("")}</div>
         <div class="row2"><label class="field"><span>Project *</span><select data-f="project_id" ${editRec ? "disabled" : ""}>${(() => { const o = (list) => list.map(([v, l]) => `<option value="${v}" ${v === f.project_id ? "selected" : ""}>${esc(l)}</option>`).join("");
           return (others.length && own.length ? `<optgroup label="My projects">${o(own)}</optgroup><optgroup label="Other company projects">${o(others)}</optgroup>` : o(projects))
             + (editRec ? (editRec.project_id ? "" : `<option value="${OTHER_PROJECT}" selected>${esc(editRec.project_name || "Other project")}</option>`) : `<option value="${OTHER_PROJECT}" ${f.project_id === OTHER_PROJECT ? "selected" : ""}>Other project (type the name)</option>`); })()}</select>
@@ -3873,7 +4243,8 @@
         m.querySelectorAll("[data-cap]").forEach((el) => { f.captions[el.dataset.cap] = el.value; });
         m.querySelectorAll("[data-t]").forEach((el) => { if (f.trades[el.dataset.t]) f.trades[el.dataset.t][el.dataset.tk] = el.value; });
       };
-      const lock = (on) => m.querySelectorAll("input, textarea, select, button").forEach((el) => { if (on) { el.dataset.wasDis = el.disabled ? "1" : ""; el.disabled = true; } else el.disabled = el.dataset.wasDis === "1"; });
+      const lock = (on) => { m.querySelectorAll("input, textarea, select, button").forEach((el) => { if (on) { el.dataset.wasDis = el.disabled ? "1" : ""; el.disabled = true; } else el.disabled = el.dataset.wasDis === "1"; });
+        const cg = m.querySelector(".capgrid"); if (cg) cg.classList.toggle("ph-upl", !!on); }; // v91: photos show a ring while the report sends
       $("#sd-go", m).onclick = async (e) => { if (!(await phIdle())) return;
         readScreen();
         if (editRec) return saveEdit(e);
@@ -3882,6 +4253,7 @@
         const need = (ok, msg) => { if (!ok) throw new Error(msg); };
         try {
           need(s !== "Overtime" || otOpen(), "The overtime report opens at " + OT_FROM + ". Send it after " + OT_FROM + ".");
+          need(s !== "End of day" || eodOpen(), EOD_MSG);
           const isOther = f.project_id === OTHER_PROJECT, pid = isOther ? "" : f.project_id, pname = isOther ? String(f.project_name || "").trim() : "";
           need((pid || pname) && f.report_date, isOther ? "Type the project name." : "Choose the project and date.");
           const plabel = pid ? projLabel(pid) : pname;
@@ -3897,6 +4269,8 @@
           if (lc.loc_status === "Away from site") need(String(f.loc_note || "").trim(), "Give the reason why the report is not sent from site.");
           lock(true); e.target.textContent = "Sending…";
           const sentAt = nowIso(), li = lateInfo(sentAt, s);
+          // v91: checked again at the send time itself, before both the online send and the offline queue
+          if (s === "End of day" && !eodOpen()) throw new Error(EOD_MSG);
           const caps = f.photos.map((_, i) => (f.captions[i] || "").trim() || (f.times[i] ? "Photo taken " + f.times[i] : ""));
           const base = { kind: "Site", session: s, project_id: pid, project_name: pname, report_date: f.report_date, author_id: u.id, weather: f.weather, manpower: workers, trades,
             work_done: f.work_done.trim(), issues: s === "End of day" ? f.issues.trim() : "", plan: f.plan.trim(), safety_note: f.safety_note.trim(), ot_start: s === "Overtime" ? f.ot_start : "", ot_end: s === "Overtime" ? f.ot_end : "",
@@ -3929,7 +4303,7 @@
             <p class="quick" style="justify-content:center">${locChip(rec)}${lateChip(rec)}</p>${rec.late ? `<p class="muted small">Morning reports are due before ${LATE_AT}. Your PM and the MD have been told.</p>` : ""}
             <p class="muted">Download the photo report as a PDF to share with the client or the office.</p>
             <div class="quick" style="justify-content:center">${btn("PDF in English", () => reportPdf(rec, "en"), "primary")}${btn("PDF ជាភាសាខ្មែរ", () => reportPdf(rec, "km"), "primary")}${btn("Close", closeAllModals)}</div></div>`);
-        } catch (err) { toast(err.message, true); lock(false); e.target.textContent = "Send " + s.toLowerCase() + " report"; }
+        } catch (err) { toast(eodTooEarly(err) ? EOD_MSG : err.message, true); lock(false); e.target.textContent = "Send " + s.toLowerCase() + " report"; }
       };
       // v33: save the changes to a report already sent (or still waiting to send on this phone)
       const saveEdit = async (e) => {
@@ -5867,7 +6241,7 @@
             setState("Uploading photos… " + left + " left");
             const url = (await storeFiles([p], "sa-" + ref))[0];
             const cur = s.items[ref] && s.items[ref].photos, i = cur ? cur.indexOf(p) : -1;
-            if (i >= 0 && url) cur[i] = url;
+            if (i >= 0 && url) { cur[i] = url; if (url !== p) phDone(m, p); }
             if (url && (url !== p || window.GID_TEST_PEND)) SA_PEND.dropData(u, rec.id, p);
           } }
         const so = s.signoff || {};
@@ -5930,7 +6304,7 @@
       const photoHtml = (x) => { const v = s.items[x.ref] || {}, ph = v.photos || [];
         const sum = [v.st, v.st === "Partial" || v.st === "Rework" ? (v.pct ? v.pct + "%" : "") : "", v.cond, v.act].filter(Boolean).join(" · ");
         return `<div class="sa-pcard" data-it="${esc(x.ref)}"><div class="sa-pch"><span><b class="sa-ref">${esc(x.ref)}</b> ${esc(x.el)}<small class="muted"> · ${esc(x.sec || "")}${x.loc ? " · " + esc(x.loc) : ""}</small></span><span class="tag ${ph.length ? "ok" : ""}">${esc(sum)} · 📷${ph.length}</span></div>
-            <div class="sa-phs">${ph.map((p, i) => `<span class="sa-ph"><img src="${esc(p)}" alt="${esc(saPhotoRef(s.f, x.ref, i))}"><small>${esc(saPhotoRef(s.f, x.ref, i))}</small><button type="button" class="rm" data-prm="${esc(x.ref)}" data-i="${i}" aria-label="Remove photo">×</button></span>`).join("")}
+            <div class="sa-phs">${ph.map((p, i) => `<span class="sa-ph${Store.mode === "supabase" && typeof p === "string" && /^data:/.test(p) ? " up" : ""}"><img src="${esc(p)}" alt="${esc(saPhotoRef(s.f, x.ref, i))}"><small>${esc(saPhotoRef(s.f, x.ref, i))}</small><button type="button" class="rm" data-prm="${esc(x.ref)}" data-i="${i}" aria-label="Remove photo">×</button></span>`).join("")}
               <label class="sa-add"><input type="file" accept="image/*" capture="environment" data-cam="${esc(x.ref)}" hidden>${svgI("camera")}<span>Camera</span></label><label class="sa-add"><input type="file" accept="image/*" multiple data-cam="${esc(x.ref)}" hidden>＋<span>Gallery</span></label></div>
           ${v.rem ? `<small class="muted sa-prem">${esc(v.rem)}</small>` : ""}</div>`; };
       const photosStep = () => { const F = fake(), list = saItems(F).filter((x) => saFilled(s.items[x.ref] || {}));
@@ -6154,12 +6528,9 @@
   // v83: a small step-by-step chooser in one window: tap a choice, it shows the next choices (‹ to go back) or does the job
   // v83 (asked by Jack): small UI animations: the next panel slides in from the side it comes from, tiles come in one after another,
   // a tapped tile shows ✓ before it runs, buttons show a ripple. Off when the phone asks for less motion.
-  const SA_REDUCED = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  function saAnim(el, dir) { if (!el || SA_REDUCED()) return; el.classList.remove("sa-in-r", "sa-in-l", "sa-in-up"); void el.offsetWidth; el.classList.add("sa-in-" + dir);
-    Array.from(el.children).forEach((c, i) => c.style.setProperty("--d", (Math.min(i, 7) * 45) + "ms")); }
-  document.addEventListener("pointerdown", (e) => { const b = e.target.closest && e.target.closest(".sa-tile, .sa-actions .btn, .sa-acts .btn, .sa-seg button, #sa-addx"); if (!b || SA_REDUCED()) return;
-    const r = b.getBoundingClientRect(), z = Math.max(r.width, r.height) * 2, sp = document.createElement("span"); sp.className = "sa-rip";
-    sp.style.cssText = `width:${z}px;height:${z}px;left:${e.clientX - r.left - z / 2}px;top:${e.clientY - r.top - z / 2}px`; b.appendChild(sp); setTimeout(() => sp.remove(), 600); }, true);
+  // v91: these pieces are now the shared app-wide helpers (REDUCED, animIn, the ripple listener in the "UI animation" block)
+  const SA_REDUCED = REDUCED;
+  const saAnim = animIn;
   function saChoose(title, list) {
     const stack = [list], names = [];
     const paint = (m, dir) => { const cur = stack[stack.length - 1];
@@ -7953,7 +8324,7 @@
         + labels.map((l, i) => { const cx = pad.l + gw * i + gw / 2, x0 = cx - (series.length * (bw + 4) - 4) / 2;
           return series.map((s, j) => { const v = s.values[i] || 0, x = x0 + j * (bw + 4), h = Math.max(v ? 2 : 0, ih - (Y(v) - pad.t));
             return `<g class="bk" data-i="${i}" data-j="${j}" style="cursor:pointer"><rect x="${x}" y="${pad.t}" width="${bw}" height="${ih}" fill="transparent"/><rect x="${x}" y="${pad.t + ih - h}" width="${bw}" height="${h}" rx="4" fill="${s.color}"/>${v && !small ? `<text x="${x + bw / 2}" y="${pad.t + ih - h - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink)">${kk(v)}</text>` : ""}</g>`; }).join("")
-            + `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="${small ? 9.5 : 11.5}" fill="var(--muted)">${esc(small ? l.replace(" days late", "d").replace("Not due yet", "Not due").replace("Over 90d", "90+d") : l)}</text>`; }).join("");
+            + `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="${small ? 9.5 : 11.5}" fill="var(--muted)">${esc(tr(small ? l.replace(" days late", "d").replace("Not due yet", "Not due").replace("Over 90d", "90+d") : l))}</text>`; }).join("");
       svg.querySelectorAll(".bk").forEach((g) => {
         const i = +g.dataset.i, j = +g.dataset.j;
         g.addEventListener("pointerenter", () => { tip.innerHTML = `<b>${esc(labels[i])}</b><span><span><i style="background:${series[j].color}"></i>${esc(series[j].name)}</span>${esc(fmt(series[j].values[i] || 0))}</span>`;
@@ -10113,7 +10484,12 @@
     const sv = (db.app_settings || []).find((x) => x.key === key);
     // Change the saved copy on this device first, so the screen uses the new choice straight away (one tap)
     if (sv) sv.value = row.value; // (a new person has no saved row yet: the device copy written by applyUI is used)
-    applyUI(v); closeAllModals(); render();
+    const was = document.documentElement.dataset.theme;
+    const swap = () => { applyUI(v); closeAllModals(); render(); if (document.documentElement.dataset.theme !== was) themeIconFx(); };
+    // v91 (approved by Jack): light / dark colours fade over instead of flashing (browsers with View Transitions; others switch at once)
+    if (patch.theme && MOTION() && document.startViewTransition) { const h = document.documentElement; h.classList.add("theme-vt");
+      try { const vt = document.startViewTransition(swap); vt.finished.finally(() => h.classList.remove("theme-vt")); } catch (e) { h.classList.remove("theme-vt"); swap(); } }
+    else swap();
     try { if (sv) await Store.update("app_settings", sv.id, row); else await Store.insert("app_settings", Object.assign({ id: "ui-" + u.id }, row)); } catch (e) { /* the choice still applies on this device */ }
   }
   function openDisplay() {
@@ -10133,6 +10509,11 @@
     window.scrollTo(window.scrollX, y);
     if (focusSel) { const f = document.querySelector(focusSel); if (f) try { f.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   }
+  function toggleHeadInfo() {
+    const h = $(".head .htitle"); if (!h) return;
+    const on = h.classList.toggle("info-open"), b = h.querySelector(".hinfo-b");
+    if (b) b.setAttribute("aria-expanded", on ? "true" : "false");
+  }
   function render() {
     if (!state.user) return; // (v23) nobody signed in yet (sign-in screen showing): never draw the app behind it
     // keep the buttons of an open window or the alerts panel working when the page behind is redrawn
@@ -10149,13 +10530,20 @@
     const pendN = myApprovals(u).length, mods = unreadByModule(u), unread = unreadCount(u);
     const nb = (k, v) => v ? `<span class="nb">${badgeTxt(v)}</span>` : "";
     const navItems = NAV.filter(([, , m]) => navVisible(u, m));
-    let lastGroup = "";
-    const nav = navItems.map(([r, label, , grp]) => (grp && grp !== lastGroup ? `<div class="ngroup">${esc((lastGroup = grp))}</div>` : "") +
-      `<a href="#${r}" class="${r === route ? "on" : ""}${mods[r] ? " has-nb" : ""}" data-badge="${r}">${svgI(r)}<span class="nl">${esc(label)}</span>${r === "requests" && pendN && !mods[r] ? `<span class="pill-n" title="Waiting for your approval">${pendN}</span>` : ""}${nb(r, mods[r])}</a>`).join("");
+    // v91 (approved by Jack): menu groups fold open and closed (kept on this device); the group of the open page is always open
+    const folded = navFolds(), curGrp = (navItems.find((n) => n[0] === route) || [])[3] || "";
+    const navA = ([r, label]) => `<a href="#${r}" class="${r === route ? "on" : ""}${mods[r] ? " has-nb" : ""}" data-badge="${r}">${svgI(r)}<span class="nl">${esc(label)}</span>${r === "requests" && pendN && !mods[r] ? `<span class="pill-n" title="Waiting for your approval">${pendN}</span>` : ""}${nb(r, mods[r])}</a>`;
+    const navGroups = []; navItems.forEach((n) => { const g = n[3] || ""; const last = navGroups[navGroups.length - 1]; if (g && last && last.g === g) last.items.push(n); else navGroups.push({ g, items: [n] }); });
+    const nav = navGroups.map(({ g, items }) => { if (!g) return items.map(navA).join("");
+      const shut = !!folded[g] && g !== curGrp;
+      return `<button type="button" class="ngroup${shut ? " c" : ""}" aria-expanded="${shut ? "false" : "true"}" data-act="${act((e, el) => navFold(el, g))}"><span>${esc(g)}</span><i class="nchev" aria-hidden="true">▾</i></button><div class="nfold${shut ? " c" : ""}"><div class="nfold-in">${items.map(navA).join("")}</div></div>`; }).join("");
+    const prevRoute = render.route; render.route = route; // v91: the page slides in only when the page changes, never on a redraw
     let body = SCREENS[route](u);
     let title = "", sub = "";
     const m = body.match(/^\s*<h1>([\s\S]*?)<\/h1>(\s*<p class="muted">([\s\S]*?)<\/p>)?/);
     if (m) { title = m[1]; sub = m[3] || ""; body = body.slice(m[0].length); }
+    // v91 (approved by Jack): a long explanation under the title folds away on phones behind a small round "i" button
+    const subLong = sub.replace(/<[^>]*>/g, "").trim().length > 80;
     // Phone tab bar: the four most used places plus the full menu
     const has = (r) => navItems.some((n) => n[0] === r);
     const tabs = [has("dashboard") ? ["dashboard", "Dashboard"] : ["home", "My work"], has("requests") ? ["requests", "Requests"] : ["projects", "Projects"], has("daily") ? ["daily", "Reports"] : has("docs") ? ["docs", "Documents"] : has("schedule") ? ["schedule", "Schedule"] : ["home", "My work"]];
@@ -10173,7 +10561,7 @@
       <main class="main">
         <header class="head"><button class="icon menu-btn" aria-label="Open menu" data-act="${act(() => document.body.classList.toggle("nav-open"))}">${svgI("menu")}</button>
           <img class="mlogo" src="img/logo-mark.png" alt="GID">
-          <div class="htitle"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ""}</div>
+          <div class="htitle${subLong ? " has-info" : ""}"><div class="hrow"><h1>${title}</h1>${subLong ? `<button type="button" class="hinfo-b" aria-label="About this page" aria-expanded="false" aria-controls="hinfo-t" data-act="${act(toggleHeadInfo)}">i</button>` : ""}</div>${sub ? `<p${subLong ? ' id="hinfo-t" class="hinfo"' : ""}>${sub}</p>` : ""}</div>
           <div class="tools">
             <div class="gsearch"><label>${svgI("search")}<input id="gq" placeholder="Search projects, POs, drawings, stock" aria-label="Search everything" autocomplete="off"></label><div class="gresults" id="gres" hidden></div></div>
             <button class="icon uibtn" id="uibtn" aria-label="Display: theme and language" title="Theme and language" data-act="${act(openDisplay)}">${svgI(document.documentElement.dataset.theme === "dark" ? "moon" : "sun")}</button>
@@ -10203,6 +10591,7 @@
     setTabBadge(unread);
     AFTER.forEach((f) => f());
     translateNow();
+    pageFx(prevRoute === route ? null : prevRoute === undefined ? "up" : navDir(prevRoute, route, navItems), route); tabsFx();
     if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
     clearTimeout(render.mt); render.mt = setTimeout(() => { medalCheck().catch(() => {}); docReminders().catch(() => {}); }, 900);
   }
@@ -10219,6 +10608,8 @@
       await authGate();
       // v26: the data is read once we know who signed in: a staff account opens the shared database, the demo passkey the browser demo
       const loading = Store.init().then(() => { loaded = true; }, (e) => { loadErr = e; });
+      // v91: grey shimmering lines while the data loads (only when it takes a moment and nothing else is on screen)
+      setTimeout(() => { const a = $("#app"); if (!loaded && !loadErr && !state.user && a && a.children.length === 1 && a.firstElementChild.matches(".setup") && !a.querySelector("h1, button")) a.innerHTML = skeletonHtml(); }, 250);
       await Promise.race([loading, new Promise((res) => setTimeout(() => { if (!loaded && Store.mode === "supabase") loadErr = loadErr || authErr("network"); res(); }, 45000))]);
       if (loadErr) throw loadErr;
       if (Store.mode === "supabase" && !db.staff.length) { // v26: the shared database never loads demo data; no staff = not let in

@@ -433,6 +433,7 @@ window.GID_KM = {
   "Go": "បន្ត", "More info": "ព័ត៌មានបន្ថែម", "Project Management": "ការគ្រប់គ្រងគម្រោង",
   "Architecture & Design": "ស្ថាបត្យកម្ម និងការរចនា", "Quantity Surveying": "ការគណនាបរិមាណ (QS)", "IPC Claim": "ការស្នើសុំទូទាត់ (IPC)",
   "Site Daily Photo Report": "របាយការណ៍ប្រចាំថ្ងៃការដ្ឋាន", "Trade / company": "ជំនាញ / ក្រុមហ៊ុន", "Morning report today": "របាយការណ៍ពេលព្រឹកថ្ងៃនេះ",
+  "Today's reports": "របាយការណ៍ថ្ងៃនេះ", "due now": "ត្រូវផ្ញើឥឡូវ", "if you worked overtime": "បើអ្នកធ្វើការថែមម៉ោង", "Send Morning report": "ផ្ញើរបាយការណ៍ពេលព្រឹក", "Send End of day report": "ផ្ញើរបាយការណ៍ចុងថ្ងៃ", "Send Overtime report": "ផ្ញើរបាយការណ៍ថែមម៉ោង", "All sent for now ✓": "ផ្ញើរួចហើយសម្រាប់ពេលនេះ ✓", "About this page": "អំពីទំព័រនេះ",
   "Planned today": "ផែនការថ្ងៃនេះ", "No issues reported.": "គ្មានបញ្ហា។", "Overtime hours": "ម៉ោងធ្វើការថែម",
   "Materials today": "សម្ភារៈប្រើប្រាស់ថ្ងៃនេះ", "Prepared by": "រៀបចំដោយ", "Reviewed by": "ត្រួតពិនិត្យដោយ",
   "Submitted in GID system": "បានដាក់ជូនក្នុងប្រព័ន្ធ GID", "Fills in when the report is marked reviewed": "បំពេញនៅពេលរបាយការណ៍ត្រូវបានត្រួតពិនិត្យ", "Site photos": "រូបថតការដ្ឋាន",
@@ -548,6 +549,9 @@ window.GID_KM = {
     [/^Welcome back, (.+)\. Here's what is happening on GID projects today\.$/, (m) => "សូមស្វាគមន៍ " + m[1] + "។ នេះជាស្ថានភាពគម្រោង GID ថ្ងៃនេះ។"],
     [/^Welcome back, (.+)\. Here's what is happening on your projects today\.$/, (m) => "សូមស្វាគមន៍ " + m[1] + "។ នេះជាស្ថានភាពគម្រោងរបស់អ្នកថ្ងៃនេះ។"],
     [/^Welcome in, (.+)$/, (m) => "សូមស្វាគមន៍ " + m[1]],
+    [/^Good morning, (.+)$/, (m) => "អរុណសួស្តី " + m[1]],
+    [/^Good afternoon, (.+)$/, (m) => "ទិវាសួស្តី " + m[1]],
+    [/^Good evening, (.+)$/, (m) => "សាយណ្ហសួស្តី " + m[1]],
     [/^Saved for (.+) and used on every phone or computer\. System follows the phone's light or dark setting\.$/, (m) => "រក្សាទុកសម្រាប់ " + m[1] + " ហើយប្រើលើគ្រប់ទូរស័ព្ទ ឬកុំព្យូទ័រ។ «តាមទូរស័ព្ទ» មានន័យថាតាមការកំណត់ភ្លឺ ឬងងឹតរបស់ទូរស័ព្ទ។"],
     [/^Send (morning|end of day|overtime) report$/, (m) => ({ morning: "ផ្ញើរបាយការណ៍ពេលព្រឹក", "end of day": "ផ្ញើរបាយការណ៍ចុងថ្ងៃ", overtime: "ផ្ញើរបាយការណ៍ថែមម៉ោង" })[m[1]]],
     [/^(\d+) photos?$/, (m) => "រូបថត " + m[1]],
@@ -1245,7 +1249,7 @@ Object.assign(window.GID_KM, {
   "Billed to clients": "បានចេញវិក្កយបត្រឱ្យម្ចាស់គម្រោង", "Bills received": "វិក្កយបត្របានទទួល", "Demo: sample sheet rows": "សាកល្បង៖ ជួរគំរូ", "Open payables sheet": "បើកតារាងប្រាក់ត្រូវបង់",
   "Reading…": "កំពុងអាន…", "Make the payables Google Sheet": "បង្កើត Google Sheet ប្រាក់ត្រូវបង់", "Tap a bar to see the bills.": "ចុចលើរបារ ដើម្បីមើលវិក្កយបត្រ។",
   "Not due yet": "មិនទាន់ដល់កំណត់", "1–30 days late": "យឺត 1–30 ថ្ងៃ", "31–60 days late": "យឺត 31–60 ថ្ងៃ", "61–90 days late": "យឺត 61–90 ថ្ងៃ", "Over 90 days late": "យឺតលើស 90 ថ្ងៃ",
-  "Not due": "មិនទាន់កំណត់", "Paid to / client": "បង់ទៅ / ម្ចាស់គម្រោង", "Bill no.": "លេខវិក្កយបត្រ", "Balance": "សមតុល្យ", "From": "ពី", "Client invoice": "វិក្កយបត្រម្ចាស់គម្រោង", "App bill": "វិក្កយបត្រក្នុងកម្មវិធី",
+  "Not due": "មិនទាន់ដល់ថ្ងៃ", "Paid to / client": "បង់ទៅ / ម្ចាស់គម្រោង", "Bill no.": "លេខវិក្កយបត្រ", "Balance": "សមតុល្យ", "From": "ពី", "Client invoice": "វិក្កយបត្រម្ចាស់គម្រោង", "App bill": "វិក្កយបត្រក្នុងកម្មវិធី",
   "Nothing here.": "គ្មានអ្វីនៅទីនេះ។", "Making the Google Sheet…": "កំពុងបង្កើត Google Sheet…", "Sheet made": "បានបង្កើតតារាង",
   "S-curve · planned vs actual": "ខ្សែកោង S · ផែនការ និងជាក់ស្តែង", "S-curve: planned vs actual": "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង", "Planned to date": "ផែនការដល់ថ្ងៃនេះ", "Actual to date": "ជាក់ស្តែងដល់ថ្ងៃនេះ",
   "Variance": "គម្លាត", "Planned finish": "បញ្ចប់តាមផែនការ", "on or ahead of plan": "តាមផែនការ ឬលឿនជាង", "behind plan": "យឺតជាងផែនការ", "Gap": "គម្លាត",
@@ -1320,7 +1324,7 @@ Object.assign(window.GID_KM, {
   "Opening with the SUPERSEDED mark…": "កំពុងបើកជាមួយសញ្ញាលែងប្រើ…", "📄 Open PDF (marked SUPERSEDED)": "📄 បើក PDF (សម្គាល់លែងប្រើ)" });
 window.GID_KM_PATTERNS.unshift([/^A · Approved$/, () => "A · អនុម័ត"], [/^B · Approved with comments$/, () => "B · អនុម័តជាមួយមតិ"], [/^C · Revise & resubmit$/, () => "C · កែប្រែ ហើយដាក់ម្តងទៀត"], [/^D · Rejected$/, () => "D · បដិសេធ"],
   [/^Revisions \(revised (\d+) times?\)$/, (m) => "កំណែ (កែ " + m[1] + " ដង)"], [/^Upload revision \(rev (\d+)\)$/, (m) => "បញ្ចូលកំណែថ្មី (កំណែ " + m[1] + ")"], [/^(\d+) days$/, (m) => m[1] + " ថ្ងៃ"],
-  [/^Check stock and order · (\S+)$/, (m) => "ពិនិត្យស្តុក និងបញ្ជាទិញ · " + m[1]], [/^Received on site · (\S+)$/, (m) => "បានទទួលនៅការដ្ឋាន · " + m[1]], [/^From stock (\d+)$/, (m) => "ពីស្តុក " + m[1]], [/^To order (\d+)$/, (m) => "ត្រូវបញ្ជាទិញ " + m[1]], [/^from (\d\d:\d\d)$/, (m) => "ចាប់ពី " + m[1]], [/^The overtime report opens at (\S+)\. Send it after \S+\.$/, (m) => "របាយការណ៍ថែមម៉ោង បើកនៅម៉ោង " + m[1] + "។ សូមផ្ញើក្រោយម៉ោងនោះ។"], [/^Filled (\d+) sections from (.+?)(?: \(sheet (.+?)\))?\. Check and edit them, then press Save budget\.( Many lines: keep only the BOQ sections\.)?$/, (m) => "បានបំពេញ " + m[1] + " ផ្នែក ពី " + m[2] + (m[3] ? " (សន្លឹក " + m[3] + ")" : "") + "។ សូមពិនិត្យ និងកែ រួចចុច រក្សាទុកថវិកា។" + (m[4] ? " មានច្រើនបន្ទាត់៖ ទុកតែផ្នែក BOQ ប៉ុណ្ណោះ។" : "")],
+  [/^Check stock and order · (\S+)$/, (m) => "ពិនិត្យស្តុក និងបញ្ជាទិញ · " + m[1]], [/^Received on site · (\S+)$/, (m) => "បានទទួលនៅការដ្ឋាន · " + m[1]], [/^From stock (\d+)$/, (m) => "ពីស្តុក " + m[1]], [/^To order (\d+)$/, (m) => "ត្រូវបញ្ជាទិញ " + m[1]], [/^from (\d\d:\d\d)$/, (m) => "ចាប់ពី " + m[1]], [/^End of day report can be sent from (\d\d:\d\d)\. Choose Morning\.$/, (m) => "របាយការណ៍ចុងថ្ងៃ អាចផ្ញើបានចាប់ពីម៉ោង " + m[1] + "។ សូមជ្រើសរើស ពេលព្រឹក។"], [/^End of day report: waiting for (\d\d:\d\d)$/, (m) => "របាយការណ៍ចុងថ្ងៃ៖ កំពុងរង់ចាំដល់ម៉ោង " + m[1]], [/^End of day opens at (\d\d:\d\d)\. Your draft was switched to the Morning report\.$/, (m) => "ចុងថ្ងៃ បើកនៅម៉ោង " + m[1] + "។ សេចក្តីព្រាងរបស់អ្នក ត្រូវបានប្តូរទៅ របាយការណ៍ពេលព្រឹក។"], [/^The overtime report opens at (\S+)\. Send it after \S+\.$/, (m) => "របាយការណ៍ថែមម៉ោង បើកនៅម៉ោង " + m[1] + "។ សូមផ្ញើក្រោយម៉ោងនោះ។"], [/^Filled (\d+) sections from (.+?)(?: \(sheet (.+?)\))?\. Check and edit them, then press Save budget\.( Many lines: keep only the BOQ sections\.)?$/, (m) => "បានបំពេញ " + m[1] + " ផ្នែក ពី " + m[2] + (m[3] ? " (សន្លឹក " + m[3] + ")" : "") + "។ សូមពិនិត្យ និងកែ រួចចុច រក្សាទុកថវិកា។" + (m[4] ? " មានច្រើនបន្ទាត់៖ ទុកតែផ្នែក BOQ ប៉ុណ្ណោះ។" : "")],
     [/^Reading (.+)…$/, (m) => "កំពុងអាន " + m[1] + "…"], [/^No sections with amounts were found in (.+)\. Check the file has a description column and an amount column\.$/, (m) => "រកមិនឃើញផ្នែកដែលមានចំនួនទឹកប្រាក់ក្នុង " + m[1] + " ទេ។ សូមពិនិត្យថាឯកសារមានជួរឈរពិពណ៌នា និងជួរឈរចំនួនទឹកប្រាក់។"],
     [/^Could not read the file: (.+)$/, (m) => "មិនអាចអានឯកសារបាន៖ " + m[1]], [/^Edit details · (\S+) rev (\d+)$/, (m) => "កែព័ត៌មាន · " + m[1] + " កំណែ " + m[2]], [/^Edit transmittal (\S+)$/, (m) => "កែលិខិតបញ្ជូន " + m[1]], [/^Delete transmittal (\S+)$/, (m) => "លុបលិខិតបញ្ជូន " + m[1]], [/^Transmittal (TR-\S+)$/, (m) => "លិខិតបញ្ជូន " + m[1]],
   [/^Transmittal (\S+) (sent|saved)$/, (m) => "លិខិតបញ្ជូន " + m[1] + (m[2] === "sent" ? " បានផ្ញើ" : " បានរក្សាទុក")], [/^(All|Internal|With client|Needs revision|Approved) (\d+)$/, (m, tr) => tr(m[1]) + " " + m[2]], [/^Rev (\d+) uploaded · with the client$/, (m) => "កំណែ " + m[1] + " បានបញ្ចូល · នៅម្ចាស់គម្រោង"], [/^Transmittal (.+) made$/, (m) => "បានបង្កើតលិខិតបញ្ជូន " + m[1]]);
@@ -1470,3 +1474,13 @@ window.GID_KM_PATTERNS.push([/^New scope added: (.+)\. Set the shares so they ad
 Object.assign(window.GID_KM, { "Reading photos…": "កំពុងអានរូបថត…", "Photos are still being read. Wait a moment.": "រូបថតកំពុងអាននៅឡើយ។ សូមរង់ចាំបន្តិច។",
   "Waiting for the photos to finish…": "កំពុងរង់ចាំរូបថតឱ្យរួចរាល់…" });
 window.GID_KM_PATTERNS.push([/^Add “(.+)” as a new item\?$/, (m) => "បន្ថែម “" + m[1] + "” ជាចំណុចថ្មីឬ?"]);
+// v91 UI animation: pull to refresh, loading shimmer, phone swipe on approvals, swipe confirm titles
+Object.assign(window.GID_KM, { "Could not load the newest data. Check the internet and try again.": "មិនអាចផ្ទុកទិន្នន័យថ្មីបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។",
+  "Loading": "កំពុងផ្ទុក", "Open ⋯": "បើកមើល ⋯" });
+window.GID_KM_PATTERNS.push([/^(Approve|Release stock|Mark paid|Record) (\S+)\?$/, (m) => ({ Approve: "អនុម័ត", "Release stock": "បញ្ចេញស្តុក", "Mark paid": "សម្គាល់ថាបានទូទាត់", Record: "កត់ត្រា" })[m[1]] + " " + m[2] + " ឬ?"]);
+// v91 fix round: swipe / Procurement checks, short chart labels (dashboard bar chart on a phone), leave titles
+Object.assign(window.GID_KM, { "This request changed. Open it to check.": "សំណើនេះបានផ្លាស់ប្តូរ។ សូមបើកវាដើម្បីពិនិត្យ។",
+  "1–30d": "1–30 ថ្ងៃ", "31–60d": "31–60 ថ្ងៃ", "61–90d": "61–90 ថ្ងៃ", "90+d": "90+ ថ្ងៃ" });
+window.GID_KM_PATTERNS.push(
+  [/^(.*?)\b(Annual|Sick|Personal|Unpaid|Maternity|Special) leave,? (\d+(?:\.\d+)?) days?$/i, (m) => (m[1] || "") + ({ annual: "ច្បាប់ឈប់សម្រាកប្រចាំឆ្នាំ", sick: "ច្បាប់ឈប់សម្រាកព្យាបាលជំងឺ", personal: "ច្បាប់ឈប់សម្រាកផ្ទាល់ខ្លួន", unpaid: "ច្បាប់ឈប់សម្រាកគ្មានប្រាក់ខែ", maternity: "ច្បាប់ឈប់សម្រាកលំហែមាតុភាព", special: "ច្បាប់ឈប់សម្រាកពិសេស" })[m[2].toLowerCase()] + " " + m[3] + " ថ្ងៃ"],
+  [/^(.*?)\b(Annual|Sick|Personal|Unpaid|Maternity|Special) leave$/i, (m) => (m[1] || "") + ({ annual: "ច្បាប់ឈប់សម្រាកប្រចាំឆ្នាំ", sick: "ច្បាប់ឈប់សម្រាកព្យាបាលជំងឺ", personal: "ច្បាប់ឈប់សម្រាកផ្ទាល់ខ្លួន", unpaid: "ច្បាប់ឈប់សម្រាកគ្មានប្រាក់ខែ", maternity: "ច្បាប់ឈប់សម្រាកលំហែមាតុភាព", special: "ច្បាប់ឈប់សម្រាកពិសេស" })[m[2].toLowerCase()]]);

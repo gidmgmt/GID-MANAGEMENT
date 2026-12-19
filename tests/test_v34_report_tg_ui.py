@@ -22,7 +22,10 @@ async def main():
         print(("PASS " if ok else "FAIL ") + name, flush=True)
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        ctx = await new_context(b, phone=True, geolocation=GEO, permissions=["geolocation"]); pg = await ctx.new_page(); errs = []
+        ctx = await new_context(b, phone=True, geolocation=GEO, permissions=["geolocation"]); errs = []
+        # v91: End of day reports open at 16:00, so this test runs at 17:00 Phnom Penh time
+        await ctx.add_init_script("window.GID_TEST_NOW = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Phnom_Penh' }) + 'T17:00:00+07:00';")
+        pg = await ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
         await login(pg, "s11", "daily"); await pg.evaluate(SETUP, GEO); await login(pg, "s11", "daily"); await pg.wait_for_timeout(600)
         await pg.locator(".main .btn.primary").first.click(); await pg.wait_for_timeout(900)

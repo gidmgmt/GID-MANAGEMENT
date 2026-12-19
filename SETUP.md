@@ -185,6 +185,17 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 91
+- Asked by Jack: easier screens and animation.
+  - My work says Good morning / Good afternoon / Good evening (Khmer name in Khmer).
+  - Site staff: a "Today's reports" card shows Morning / End of day / Overtime in colour (green sent, red due or late, grey not open yet) with one big button for the next report. The yellow warning is gone.
+  - Phone: long page explanations are behind a small ⓘ button.
+  - Animations everywhere: pages slide, buttons ripple, windows slide up on phone, lists and numbers appear smoothly, a green tick after Send / Approve, tabs slide, the bell swings on a new alert, photo upload rings, menu groups fold, smooth light/dark switch. Off when the phone is set to reduce motion.
+  - Phone: swipe a request right to approve (PM, QS, MD, line manager steps only; always asks first), left to open it. Pull down to refresh.
+- Decided by Jack: an End of day site report can be sent only from 16:00 (before that it is grey "from 16:00"). The database checks it too (update-v91.sql).
+- Fixes: "Check stock and order" cannot run twice on a double tap; saving an edited announcement no longer jumps back to the Dashboard; a request that changed while its window was open is refused ("Open it to check"); a few Khmer words corrected.
+- No need to press Reset demo.
+
 ## Version 90
 - Fix sweep (asked by Jack): places where Save ignored what was picked or typed.
   - New tasks → Pick from list: a ticked task becomes a row at once ("Add ticked tasks" is now "Done").
