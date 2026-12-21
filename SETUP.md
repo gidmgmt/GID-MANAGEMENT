@@ -185,6 +185,9 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 97
+- Asked by Jack: the S-curve actual line is a solid, smooth curve (no dots, no straight pieces). Weeks with no saved progress follow the plan's S shape, scaled to today's real %.
+
 ## Version 96
 - Bug (Jack): a project with no weekly progress saved yet showed only one dot on the S-curve. Now a dotted "estimate" line runs from 0% at the start to today's progress; real weekly saves draw the solid green line from then on.
 

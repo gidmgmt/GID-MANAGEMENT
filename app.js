@@ -8961,8 +8961,8 @@
     let firstAct = weeks.findIndex((w) => w.act != null);
     // a project from before v93 with no row and no weekly report: its saved progress is shown as one point this week
     if (firstAct < 0 && cur >= 0 && Number(p.progress) > 0 && tWe === openWe) { weeks[cur].act = r1(p.progress); weeks[cur].cache = true; firstAct = cur; 
-      // earlier weeks have no record: draw a straight estimated line from 0% at the start to today's progress (marked as estimate)
-      if (firstAct === cur && cur > 0) { for (let i = 0; i < cur; i++) { weeks[i].act = r1(Number(p.progress) * i / cur); weeks[i].est = true; } firstAct = 0; }
+      // earlier weeks have no record: the actual line follows the planned S shape, scaled to today's progress (marked as estimate in the week details)
+      if (firstAct === cur && cur > 0) { const pc = Number(weeks[cur].plan) || 0; for (let i = 0; i < cur; i++) { const sh = pc > 0 && weeks[i].plan != null ? Math.min(1, Number(weeks[i].plan) / pc) : i / cur; weeks[i].act = r1(Number(p.progress) * (i === 0 ? 0 : sh)); weeks[i].est = true; } firstAct = 0; }
     }
     // closed weeks without a row after the first point: hollow, the line breaks there (never drawn through)
     const lastIdx = cur >= 0 ? cur : weeks.length - 1;
@@ -9035,15 +9035,21 @@
     const holName = (nm) => !o.km ? nm : String(nm).split(", ").map((x) => { const h = (db.holidays || []).find((y) => y.name === x && y.name_km); return h ? h.name_km : trTxt(x); }).join(", ");
     const { pad, iw, ih, n, X, Y } = scurveGeo(S, W, H), W8 = S.weeks, step = n < 2 ? iw : iw / (n - 1);
     const every = Math.max(1, Math.ceil(n / (W < 480 ? 5 : 10)));
-    const path = (pts) => pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join("");
+    const path = (pts) => { // smooth curve through the points (monotone cubic: never bends above or below the points)
+      const n2 = pts.length; if (n2 < 3) return pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join("");
+      const d = [], m = []; for (let i = 0; i < n2 - 1; i++) d.push((pts[i + 1][1] - pts[i][1]) / ((pts[i + 1][0] - pts[i][0]) || 1));
+      m[0] = d[0]; m[n2 - 1] = d[n2 - 2]; for (let i = 1; i < n2 - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+      for (let i = 0; i < n2 - 1; i++) { if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; } const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b; if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; } }
+      let out = "M" + pts[0][0].toFixed(1) + " " + pts[0][1].toFixed(1);
+      for (let i = 0; i < n2 - 1; i++) { const dx = (pts[i + 1][0] - pts[i][0]) / 3; out += "C" + (pts[i][0] + dx).toFixed(1) + " " + (pts[i][1] + m[i] * dx).toFixed(1) + " " + (pts[i + 1][0] - dx).toFixed(1) + " " + (pts[i + 1][1] - m[i + 1] * dx).toFixed(1) + " " + pts[i + 1][0].toFixed(1) + " " + pts[i + 1][1].toFixed(1); }
+      return out; };
     // holiday weeks shaded (the week up to that Sunday), name once per run on wide charts
     const hol = W8.map((w, i) => { if (!w.hol) return ""; const x0 = Math.max(pad.l, X(i) - step), x1 = X(i), lab = W >= 480 && (!W8[i - 1] || W8[i - 1].hol !== w.hol);
       return `<rect x="${x0.toFixed(1)}" y="${pad.t}" width="${Math.max(2, x1 - x0).toFixed(1)}" height="${ih}" fill="${C.hol}"/>` + (lab ? `<text x="${x1.toFixed(1)}" y="${pad.t + ih - 5}" text-anchor="end" font-size="10" font-weight="700" fill="${C.holInk}">${esc(holName(w.hol))}</text>` : ""); }).join("");
     const pl = W8.map((w, i) => w.plan == null ? null : [X(i), Y(w.plan)]).filter(Boolean), old = o.old ? W8.map((w, i) => w.old == null ? null : [X(i), Y(w.old)]).filter(Boolean) : [];
     // actual: one path per run of weeks with a point (a missed week breaks the line)
     const runs = []; let run = [];
-    W8.forEach((w, i) => { if (w.act != null && !w.est) run.push([X(i), Y(w.act)]); else { if (run.length) runs.push(run); run = []; } }); if (run.length) runs.push(run);
-    const est = []; W8.forEach((w, i) => { if (w.est || (est.length && w.act != null && !est.done)) { est.push([X(i), Y(w.act)]); if (!w.est) est.done = true; } });
+    W8.forEach((w, i) => { if (w.act != null) run.push([X(i), Y(w.act)]); else { if (run.length) runs.push(run); run = []; } }); if (run.length) runs.push(run);
     const missY = (i) => { let a = null, b = null; for (let j = i - 1; j >= 0; j--) if (W8[j].act != null) { a = W8[j].act; break; } for (let j = i + 1; j < n; j++) if (W8[j].act != null) { b = W8[j].act; break; } return Y(a != null && b != null ? (a + b) / 2 : a != null ? a : b != null ? b : 0); };
     const dots = W8.map((w, i) => { const sel = i === o.sel;
       if (w.act != null && w.est) return "";
@@ -9055,7 +9061,6 @@
         + (old.length > 1 ? `<path d="${path(old)}" fill="none" stroke="${C.old}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>` : "")
         + (pl.length ? `<path d="${path(pl)}" fill="none" stroke="${C.plan}" stroke-width="2.5" stroke-dasharray="8 6"/>` : "")
         + runs.filter((r) => r.length > 1).map((r) => `<path d="${path(r)}" fill="none" stroke="${C.good}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join("")
-        + (est.length > 1 ? `<path d="${path(est)}" fill="none" stroke="${C.good}" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round" opacity=".7"/>` : "")
         + (S.cur >= 0 ? `<line x1="${X(S.cur)}" x2="${X(S.cur)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${C.bad}" stroke-dasharray="3 4"/><text x="${X(S.cur) + (X(S.cur) > W - 90 ? -6 : 6)}" y="${pad.t + 12}" text-anchor="${X(S.cur) > W - 90 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${C.bad}">${esc(todayLabel)}${S.cur + 1}</text>` : "")
         + dots;
   }
@@ -9069,7 +9074,7 @@
     if (w.plan != null) parts.push(sp("planned " + r1(w.plan) + "%"));
     if (w.act != null && w.by && !w.cache && !w.est) parts.push(sp((w.imported ? "from the weekly report by " : "saved by ") + staffName(w.by)));
     if (w.cache) parts.push(sp("from the project's progress (no weekly save yet)"));
-    if (w.est) parts.push(sp("estimate: straight line from the start, no progress saved that week"));
+    if (w.est) parts.push(sp("estimate: follows the plan shape, no progress saved that week"));
     if (w.hol) parts.push(sp(w.hol + " (not counted)"));
     if (open) parts.push(sp("still open until Sunday 23:59"));
     return `<b>${esc(head)}</b>${parts.length ? " · " + parts.join(" · ") : ""}`;
