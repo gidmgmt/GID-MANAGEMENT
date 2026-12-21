@@ -4293,6 +4293,7 @@
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc; delete v.scope;
       await save("projects", Object.assign(v, ll, { status: "Active", progress: 0, scopes: defaultShares(pick) }), "New project " + v.code);
+      setTimeout(() => { apTabs(true); }, 0); // v102: its tab in the payables sheet (quietly; the server says no if the tabs are not made yet)
     }, "Create project", { extraHtml: codePreviewHtml() + scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Progress (Weights).</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
   }
 
@@ -8852,8 +8853,8 @@
     const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status !== "Paid" && inP(i.project_id))
       .map((i) => ({ kind: "ar", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
     const sheet = (AP.rows || []).map((r) => { const p = r.project ? db.projects.find((x) => String(x.code || "").toLowerCase() === r.project.toLowerCase()) : null;
-      return { kind: "ap", src: "sheet", party: r.party, no: r.no, pid: p ? p.id : "", pname: p ? "" : r.project, date: r.date, due: r.due, amount: r.amount, paid: r.paid, line: r.line, note: r.note }; })
-      .filter((x) => x.pid ? inP(x.pid) : !scoped);
+      return { kind: "ap", src: "sheet", party: r.party, no: r.no, pid: p ? p.id : "", pname: p ? "" : r.project, date: r.date, due: r.due, amount: r.amount, paid: r.paid, line: r.line, tab: r.tab || "", note: r.note }; })
+      .filter((x) => x.pid ? inP(x.pid) : !scoped && !only); // v101 (bug, Jack): a row whose project code matches no project counts only under All projects
     const nos = new Set(sheet.map((x) => String(x.no || "").toLowerCase()).filter(Boolean));
     const app = db.invoices.filter((i) => i.direction === "Payable" && i.status !== "Paid" && inP(i.project_id) && !nos.has(String(i.inv_no || "").toLowerCase()))
       .map((i) => ({ kind: "ap", src: "app", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
@@ -8865,7 +8866,7 @@
     if (!AP.asked) setTimeout(() => apLoad(false), 0);
     // v63 (asked by Jack): one project at a time, picked like the S-curve; "All projects" adds everything you may see
     const plist = db.projects.filter((p) => pids.has(p.id) && p.status !== "Removed").sort((a, b) => (a.status === "Active" ? 0 : 1) - (b.status === "Active" ? 0 : 1) || String(a.code).localeCompare(String(b.code)));
-    const only = state.tab.arapP === "all" ? "" : plist.some((p) => p.id === state.tab.arapP) ? state.tab.arapP : (plist[0] || {}).id || "";
+    const only = plist.some((p) => p.id === state.tab.arapP) ? state.tab.arapP : ""; // v101 (asked by Jack): All projects by default
     const psel = `<select class="sc-p" aria-label="Project" data-change-tab="arapP">${plist.map((x) => `<option value="${esc(x.id)}" ${x.id === only ? "selected" : ""}>${esc(projLabel(x.id))}</option>`).join("")}<option value="all" ${!only ? "selected" : ""}>All projects</option></select>`;
     const D = arapData(u, pids, only), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
     const arT = sum(D.ar, (x) => x.bal), apT = sum(D.ap, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
@@ -8874,8 +8875,10 @@
     const spT = sum(D.apAll, (x) => Number(x.amount) || 0), pdT = sum(D.apAll, (x) => Math.min(Number(x.paid) || 0, Number(x.amount) || 0)), nB = D.apAll.length;
     const seg = (k, l) => `<button class="${v === k ? "on" : ""}" data-act="${act(() => { state.tab.arap = k; render(); })}">${esc(l)}</button>`;
     const fm = isFinanceMgr(u), sh = AP.sheet;
+    const tabsBtn = !fm || !sh || !sh.url ? "" : !sh.tabbed && sh.single ? `<button class="btn small primary" data-act="${act(() => apTabs(false))}">Make one tab per project</button>`
+      : sh.tabbed && apMissingTabs().length ? `<button class="btn small" data-act="${act(() => apTabs(false))}">Add missing project tabs (${apMissingTabs().length})</button>` : "";
     const tools = sh && sh.demo ? `<span class="muted small">Demo: sample sheet rows</span>`
-      : sh && sh.url ? `${fm ? `<a class="btn small" href="${esc(sh.url)}" target="_blank" rel="noopener">Open payables sheet</a>` : ""}<button class="btn small" data-act="${act(() => apLoad(true))}">${AP.busy ? "Reading…" : "Refresh"}</button>`
+      : sh && sh.url ? `${fm ? `<a class="btn small" href="${esc(sh.url)}" target="_blank" rel="noopener">Open payables sheet</a>` : ""}${tabsBtn}<button class="btn small" data-act="${act(() => apLoad(true))}">${AP.busy ? "Reading…" : "Refresh"}</button>`
       : AP.canMake ? `<button class="btn small primary" data-act="${act(apMakeSheet)}">Make the payables Google Sheet</button>` : "";
     const kp = (label, val, sub, cls) => `<div class="apk ${cls}"><small>${esc(label)}</small><b>${val < 0 ? "−" + money(-val) : money(val)}</b><span>${sub}</span></div>`;
     AFTER.push(() => {
@@ -8901,8 +8904,32 @@
   function apList(title, list) {
     const rows = list.slice().sort((a, b) => String(a.due || "").localeCompare(String(b.due || "")));
     openModal(title, `<div class="tscroll"><table class="list"><thead><tr><th>Paid to / client</th><th>Bill no.</th><th>Project</th><th>Due</th><th class="num">Amount</th><th class="num">Balance</th><th>From</th></tr></thead><tbody>
-      ${rows.map((x) => `<tr ${x.go ? `data-act="${act(() => { closeModal(); x.go(); })}"` : ""}><td><b>${esc(x.party || "")}</b></td><td>${esc(x.no || "")}</td><td>${esc(x.pid ? projLabel(x.pid) : x.pname || "")}</td><td>${x.due ? fmtDate(x.due) : "—"}</td><td class="num">${money(x.amount)}</td><td class="num"><b>${money(x.bal)}</b></td><td>${x.kind === "ar" ? "Client invoice" : x.src === "sheet" ? "Sheet row " + x.line : "App bill"}</td></tr>`).join("") || '<tr><td colspan="7">Nothing here.</td></tr>'}</tbody></table></div>
+      ${rows.map((x) => `<tr ${x.go ? `data-act="${act(() => { closeModal(); x.go(); })}"` : ""}><td><b>${esc(x.party || "")}</b></td><td>${esc(x.no || "")}</td><td>${esc(x.pid ? projLabel(x.pid) : x.pname || "")}</td><td>${x.due ? fmtDate(x.due) : "—"}</td><td class="num">${money(x.amount)}</td><td class="num"><b>${money(x.bal)}</b></td><td>${esc(x.kind === "ar" ? "Client invoice" : x.src === "sheet" ? "Sheet row " + x.line + (x.tab ? " · " + x.tab : "") : "App bill")}</td></tr>`).join("") || '<tr><td colspan="7">Nothing here.</td></tr>'}</tbody></table></div>
       <div class="form-actions"><button class="btn" data-act="${act(closeModal)}">Close</button></div>`, (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide"); });
+  }
+  // v102 (decided by Jack): the payables sheet has one tab per project (tab name = project code); a row belongs to its tab's project
+  // Used ONCE, only while the sheet still has the old single tab with a Project code column: rows typed with these wrong codes
+  // go to GID-ORCHID-001 (Jack, 21 Dec 2026). The server ignores it once the per-project tabs exist.
+  const PAY_MOVE_ONCE = { "GID-ORCHID-002": "GID-ORCHID-001", "GID-ORCHID-003": "GID-ORCHID-001", "GID-ORCHID-004": "GID-ORCHID-001", "GID-ORCHID-005": "GID-ORCHID-001" };
+  const apTabCodes = () => db.projects.filter((p) => p.status !== "Removed" && !p.removed_at && p.code).map((p) => ({ code: String(p.code).trim(), name: p.name || "" }));
+  const apMissingTabs = () => { const have = new Set(((AP.sheet && AP.sheet.tabs) || []).map((t) => String(t).toLowerCase())); return apTabCodes().filter((p) => !have.has(p.code.toLowerCase())); };
+  // silent = the quiet call after New project: mode "add" only adds empty tabs (never rebuilds, never the move map).
+  // The buttons (Finance / MD / System Admin) use mode "layout": backup copy + rebuild, after a confirm.
+  async function apTabs(silent) {
+    if (Store.mode !== "supabase") return;
+    if (silent) {
+      try { await filesCall("/payables/tabs", { headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "add", projects: apTabCodes() }) }); } catch (e) { /* quiet: Finance still sees "Add missing project tabs" */ }
+      if (AP.asked) apLoad(true);
+      return;
+    }
+    const first = !(AP.sheet && AP.sheet.tabbed);
+    if (!confirm(trTxt(first ? "Make one tab per project in the payables sheet? A backup copy is made first. Every row goes to the tab of its project; rows with an unknown project code go to the tab Unsorted." : "Add a tab for each project that has none yet? A backup copy is made first."))) return;
+    try {
+      toast(first ? "Making one tab per project…" : "Adding project tabs…");
+      const j = await filesCall("/payables/tabs", { headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "layout", projects: apTabCodes(), move: first ? PAY_MOVE_ONCE : {} }) });
+      toast(j.unchanged ? "Nothing to add: every project has its tab" : first ? "Done: " + j.tabs.length + " project tabs, " + j.rows + " rows kept" + (j.unsorted ? " (" + j.unsorted + " in Unsorted)" : "") : "Tabs added: " + (j.added || []).join(", "));
+      await apLoad(true);
+    } catch (e) { toast(e.message || String(e), true); }
   }
   async function apMakeSheet() {
     try { toast("Making the Google Sheet…"); const j = await filesCall("/payables/create"); toast(j.shared ? "Sheet made and shared with " + j.shared + " Finance staff" : "Sheet made"); await apLoad(true); if (j.url) window.open(j.url, "_blank", "noopener"); }

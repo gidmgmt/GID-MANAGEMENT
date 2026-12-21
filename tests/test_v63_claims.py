@@ -61,7 +61,7 @@ async def main():
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
         await pg.locator(".dz-tabs button", has_text="Money").click(); await pg.wait_for_timeout(600)  # v92: money is a tab in More details
         opts = await pg.evaluate("[...document.querySelectorAll('.arap select option')].map(o => o.value)")
-        check(len(opts) > 2 and opts[-1] == "all" and await pg.locator(".arap select").input_value() != "all", "project picker, a project chosen first, All projects last")
+        check(len(opts) > 2 and opts[-1] == "all" and await pg.locator(".arap select").input_value() == "all", "project picker: All projects by default (v101), All projects last")
         one = await pg.locator(".arap .apk.ar b").inner_text()
         await pg.select_option(".arap select", "all"); await pg.wait_for_timeout(800)
         allv = await pg.locator(".arap .apk.ar b").inner_text()

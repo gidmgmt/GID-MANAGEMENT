@@ -20,11 +20,15 @@
 //   POST /purge-trash (v87, signed in): deletes only the files listed in private.file_trash by gid_sa_delete (MD / System Admin)
 //   POST /sign        { ids: [OneDrive ids], refs: ["gd:…", "od:…"] } → { urls: { id or ref: short private link } } (30 minutes)
 //   GET  /file        ?id&p&e&s : the short private link (p = g for Google Drive); streams the file
+//   POST /payables/rows|create|share|tabs (v62, v102): the GID Payables Google Sheet, one tab per project code
 //   POST /report-telegram { id } (v34, v37: anyone signed in): a site report sent to the CALLER's own chat with the GID bot,
 //                     text in the client-group layout and the photos as an album, ready to forward to the client group
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { reportText, designText, photoCaption } from "./report_text.js";
+import * as XLSX from "npm:xlsx@0.18.5/xlsx.mjs"; // the ESM build (the package has no "exports" field)
+import * as fflate from "npm:fflate@0.8.2";
+import { readBook, buildBook, dashRows, tabsModeError, okTabName, AP_TAB_HEAD } from "./payables_xlsx.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SR_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -402,24 +406,9 @@ async function staffRow(id) { const { data } = await db.from("staff").select("id
 const listOf = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
 const isFinanceMgr = (s) => listOf(s.groups).includes("FIN") || ["MD", "SYSADMIN"].some((t) => listOf(s.tags).includes(t));
 const seesMoney = (s) => isFinanceMgr(s) || ["EXEC", "PM", "QS", "FIN", "ADMIN"].some((g) => listOf(s.groups).includes(g)) || listOf(s.tags).includes("BACKUPADMIN");
-function parseCsv(text) {
-  const rows = []; let row = [], cell = "", q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
-    if (c === '"') q = true; else if (c === ",") { row.push(cell); cell = ""; } else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; } else cell += c;
-  }
-  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
-  return rows;
-}
-const num = (v) => { const n = Number(String(v || "").replace(/[$,\s]/g, "").replace(/^\((.*)\)$/, "-$1")); return isFinite(n) ? n : 0; };
-function isoDay(v) {
-  const t = String(v || "").trim(); if (!t) return "";
-  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t); if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0");
-  m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/.exec(t); if (m) { const y = m[3].length === 2 ? "20" + m[3] : m[3]; return y + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0"); } // day/month/year (Cambodia)
-  const d = new Date(t); return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
-}
-let AP_CACHE = { at: 0, id: "", rows: [] as any[] };
+let AP_CACHE: any = { at: 0, id: "", rows: [] as any[] };
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const AP_LIB = { XLSX, fflate };
 async function apSheet() { try { return JSON.parse((await getSetting("payables_sheet")) || "{}"); } catch (_e) { return {}; } }
 async function payablesCreate(me) {
   const s = await staffRow(me.staff);
@@ -459,17 +448,112 @@ async function payablesRows(req, me) {
   const have = await apSheet(), mgr = isFinanceMgr(s);
   if (!have.id) return json({ ok: true, sheet: null, rows: [], canMake: mgr });
   const body = await req.json().catch(() => ({}));
-  if (!body.fresh && AP_CACHE.id === have.id && Date.now() - AP_CACHE.at < 60000) return json({ ok: true, sheet: { url: have.url }, rows: AP_CACHE.rows, readAt: new Date(AP_CACHE.at).toISOString(), canMake: mgr });
-  const r = await gfetch(G_API + "/files/" + encodeURIComponent(have.id) + "/export?mimeType=text%2Fcsv");
-  if (!r.ok) { const e = await r.json().catch(() => ({})); return fail("Could not read the payables sheet: " + ((e.error && e.error.message) || r.status), 502); }
-  const all = parseCsv(await r.text()), head = (all[0] || []).map((h) => String(h).toLowerCase());
-  const col = (re) => head.findIndex((h) => re.test(h));
-  const C = { party: col(/paid to|supplier|payee|name/), project: col(/project/), no: col(/bill|invoice|no\.?$/), date: col(/bill date|invoice date|^date/), due: col(/due/), amount: col(/amount|total/), paid: col(/^paid( \(|$)|paid \(usd|amount paid/), note: col(/note|remark/) };
-  const g = (row, k) => C[k] >= 0 ? String(row[C[k]] || "").trim() : "";
-  const rows = all.slice(1).map((row, i) => ({ line: i + 2, party: g(row, "party"), project: g(row, "project"), no: g(row, "no"), date: isoDay(g(row, "date")), due: isoDay(g(row, "due")), amount: num(g(row, "amount")), paid: num(g(row, "paid")), note: g(row, "note").slice(0, 200) }))
-    .filter((x) => x.party || x.amount).slice(0, 2000);
-  AP_CACHE = { at: Date.now(), id: have.id, rows };
-  return json({ ok: true, sheet: { url: have.url }, rows, readAt: new Date().toISOString(), canMake: mgr });
+  if (!(!body.fresh && AP_CACHE.id === have.id && Date.now() - AP_CACHE.at < 60000)) {
+    const rd = await apRead(have.id); if (rd.err) return fail(rd.err, 502);
+    AP_CACHE = { at: Date.now(), id: have.id, rows: dashRows(rd.read.rows), tabbed: rd.read.tabbed, single: rd.read.single, tabs: rd.read.tabs.map((t) => t.name) };
+  }
+  // v102 security review: a PM limited to his own projects gets only their rows and tab names (same rule as projectScope in app.js)
+  const own = await ownCodes(s);
+  const rows = own ? AP_CACHE.rows.filter((r) => own.has(String(r.project || "").toLowerCase())) : AP_CACHE.rows;
+  const tabs = own ? AP_CACHE.tabs.filter((t) => own.has(String(t).toLowerCase())) : AP_CACHE.tabs;
+  return json({ ok: true, sheet: { url: have.url, tabbed: AP_CACHE.tabbed, single: AP_CACHE.single, tabs }, rows, readAt: new Date(AP_CACHE.at).toISOString(), canMake: mgr });
+}
+// null = sees every project; else the lower-case codes of the projects the caller may see
+async function ownCodes(s) {
+  const g = listOf(s.groups), t = listOf(s.tags);
+  if (t.includes("MD") || t.includes("SYSADMIN") || g.some((x) => ["EXEC", "QS", "FIN", "ADMIN", "ENG"].includes(x))) return null;
+  const isPM = g.includes("PM") || t.includes("PD");
+  if (isPM) { const { data } = await db.from("app_settings").select("value").eq("key", "pm_scope").maybeSingle(); if (data && data.value && data.value.mode === "all") return null; }
+  const { data: mem } = await db.from("project_members").select("project_id, role").eq("staff_id", s.id);
+  const ids = new Set((mem || []).filter((m) => isPM || /project manager/i.test(m.role || "")).map((m) => m.project_id));
+  const { data: ps } = await db.from("projects").select("id, code, pm_id");
+  return new Set((ps || []).filter((p) => p.pm_id === s.id || ids.has(p.id)).map((p) => String(p.code || "").trim().toLowerCase()).filter(Boolean));
+}
+// v102 (decided by Jack): read EVERY tab. Drive exports the whole Google Sheet as xlsx (the CSV export gave only the first
+// tab), so the Google Sheets API is not needed. A row belongs to the project of its tab (tab name = project code).
+// live projects only (not Removed); a tab of a removed project is read like any other tab and keeps its name as the code
+async function projectCodes() { const { data } = await db.from("projects").select("code, status, removed_at").is("removed_at", null); return (data || []).filter((p) => p.status !== "Removed").map((p) => String(p.code || "").trim()).filter(Boolean); }
+async function apRead(id) {
+  const r = await gfetch(G_API + "/files/" + encodeURIComponent(id) + "/export?mimeType=" + encodeURIComponent(XLSX_MIME));
+  if (!r.ok) { const e = await r.json().catch(() => ({})); return { err: "Could not read the payables sheet: " + ((e.error && e.error.message) || r.status) }; }
+  const data = new Uint8Array(await r.arrayBuffer());
+  return { read: readBook(AP_LIB, data, await projectCodes()) };
+}
+const ppStamp = () => { const d = new Date(Date.now() + 7 * 36e5).toISOString(); return d.slice(0, 10) + " " + d.slice(11, 16); }; // Phnom Penh time
+// POST /payables/tabs { mode, projects: [{code, name}], move: {from: to} }
+//   mode "add"    (quiet call after New project, PM / QS, Finance): adds EMPTY tabs for missing project codes with the Google
+//                 Sheets API (addSheet + header row). Never rebuilds, never copies. If the API fails: {ok:false, reason}.
+//   mode "layout" (Finance / MD / System Admin, confirmed button only): backup copy, rebuild with one tab per project code,
+//                 row check, then replace the content of the same file. The move map is used only on the old one-tab layout.
+async function payablesTabs(req, me) {
+  const s = await staffRow(me.staff), mgr = isFinanceMgr(s);
+  const body = await req.json().catch(() => ({}));
+  const mode = String(body.mode || "");
+  const bad = tabsModeError(mode, { mgr, adder: mgr || ["PM", "QS"].some((g) => listOf(s.groups).includes(g)) });
+  if (bad) return fail(bad, 403);
+  const have = await apSheet(); if (!have.id) return fail("There is no payables sheet yet.", 404);
+  const known = await projectCodes(), knownSet = new Set(known.map((c) => c.toLowerCase()));
+  const codes = (Array.isArray(body.projects) ? body.projects : []).map((p) => String((p && p.code) || p || "").trim()).filter((c) => c && knownSet.has(c.toLowerCase())).slice(0, 300);
+  if (!codes.length) return fail("No project codes given.", 400);
+  return mode === "add" ? await apAddTabs(have, codes, knownSet, me) : await apLayout(have, codes, knownSet, body, me);
+}
+const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets/";
+async function apAddTabs(have, codes, knownSet, me) {
+  const quiet = (reason) => json({ ok: false, reason });
+  try {
+    const g = await gfetch(SHEETS + encodeURIComponent(have.id) + "?fields=sheets.properties(sheetId,title)");
+    if (!g.ok) { const e = await g.json().catch(() => ({})); return quiet("Google Sheets API: " + ((e.error && e.error.message) || g.status)); }
+    const props = ((await g.json()).sheets || []).map((x) => x.properties || {});
+    const titles = new Set(props.map((p) => String(p.title || "").trim().toLowerCase()));
+    if (![...titles].some((t) => knownSet.has(t))) return quiet("The sheet has no project tabs yet: Finance must make them first.");
+    const missing = codes.filter((c) => !titles.has(c.toLowerCase()) && okTabName(c));
+    if (!missing.length) return json({ ok: true, added: [], unchanged: true });
+    const ids = new Set(props.map((p) => p.sheetId)), widths = [240, 110, 105, 105, 120, 120, 300], requests: any[] = [];
+    for (const title of missing) {
+      let sheetId; do { sheetId = 1 + Math.floor(Math.random() * 2e9); } while (ids.has(sheetId)); ids.add(sheetId);
+      requests.push({ addSheet: { properties: { sheetId, title, gridProperties: { frozenRowCount: 1 } } } });
+      requests.push({ updateCells: { start: { sheetId, rowIndex: 0, columnIndex: 0 }, fields: "userEnteredValue,userEnteredFormat.textFormat.bold",
+        rows: [{ values: AP_TAB_HEAD.map((h) => ({ userEnteredValue: { stringValue: h }, userEnteredFormat: { textFormat: { bold: true } } })) }] } });
+      widths.forEach((px, i) => requests.push({ updateDimensionProperties: { range: { sheetId, dimension: "COLUMNS", startIndex: i, endIndex: i + 1 }, properties: { pixelSize: px }, fields: "pixelSize" } }));
+    }
+    const r = await gfetch(SHEETS + encodeURIComponent(have.id) + ":batchUpdate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requests }) });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); return quiet("Google Sheets API: " + ((e.error && e.error.message) || r.status)); }
+    AP_CACHE = { at: 0, id: "", rows: [] };
+    await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: "Payables sheet: project tabs added", tbl: "app_settings", record_id: "payables_sheet", summary: "Empty tabs added: " + missing.join(", ") });
+    return json({ ok: true, added: missing });
+  } catch (e) { return quiet(String((e && e.message) || e).slice(0, 200)); }
+}
+async function apLayout(have, codes, knownSet, body, me) {
+  let lk = "";
+  try { lk = await getSetting("payables_lock"); } catch (_e) { return fail("The payables lock is not set up yet (run supabase/update-v102.sql).", 409); }
+  if (lk && Date.now() - Date.parse(lk) < 120000) return fail("Someone is changing the payables sheet right now. Try again in 2 minutes.", 409);
+  try { await setSetting("payables_lock", new Date().toISOString()); } catch (_e) { return fail("The payables lock is not set up yet (run supabase/update-v102.sql).", 409); }
+  try {
+    const rd = await apRead(have.id); if (rd.err) return fail(rd.err, 502);
+    const read = rd.read, firstLayout = !read.tabbed;
+    const applyMove = firstLayout && read.single; // the move map is used only on the old one-tab layout
+    const move = {}; if (applyMove && body.move && typeof body.move === "object") for (const [a, b] of Object.entries(body.move)) if (typeof b === "string" && knownSet.has(b.toLowerCase())) move[String(a)] = b;
+    let built;
+    try { built = buildBook(AP_LIB, read, { codes, move, applyMove }); } catch (e) { return fail(String((e && e.message) || e), 409); }
+    if (built.count !== read.rows.length) return fail("Check failed: row count changed. Nothing was changed.", 409);
+    const tabOf = (x) => built.tabs.find((c) => c.toLowerCase() === String(x._target || "").toLowerCase()) || "Unsorted";
+    const shifts = read.rows.filter((x) => tabOf(x).toLowerCase() !== String(x.tab).toLowerCase()).length;
+    if (!firstLayout && !built.added.length && !shifts) return json({ ok: true, tabs: built.tabs, added: [], moved: 0, rows: built.count, unchanged: true });
+    // backup copy in the same folder
+    const meta = await (await gfetch(G_API + "/files/" + encodeURIComponent(have.id) + "?fields=parents")).json().catch(() => ({}));
+    const cp = await gfetch(G_API + "/files/" + encodeURIComponent(have.id) + "/copy?fields=id,webViewLink", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "GID Payables backup " + ppStamp(), parents: meta.parents || undefined }) });
+    const cj = await cp.json().catch(() => ({}));
+    if (!cp.ok || !cj.id) return fail("Could not make the backup copy, so nothing was changed: " + ((cj.error && cj.error.message) || cp.status), 502);
+    // replace the content of the same file: Drive converts the xlsx into the Google Sheet (id, link and sharing stay)
+    const up = await gfetch(G_UP + "/files/" + encodeURIComponent(have.id) + "?uploadType=media&fields=id", { method: "PATCH", headers: { "content-type": XLSX_MIME }, body: built.data });
+    if (!up.ok) { const e = await up.json().catch(() => ({})); return fail("Could not update the payables sheet (the backup is kept): " + ((e.error && e.error.message) || up.status), 502); }
+    AP_CACHE = { at: 0, id: "", rows: [] };
+    const backup_url = cj.webViewLink || "https://docs.google.com/spreadsheets/d/" + cj.id + "/edit";
+    await db.from("audit_log").insert({ at: new Date().toISOString(), actor_id: me.staff, action: firstLayout ? "Payables sheet: one tab per project" : "Payables sheet: project tabs added", tbl: "app_settings", record_id: "payables_sheet",
+      summary: (firstLayout ? built.tabs.length + " project tabs made, " : "Tabs added: " + (built.added.join(", ") || "none") + ", ") + built.count + " rows kept" + (built.moved ? ", " + built.moved + " rows moved by the code fix" : "") + (built.unsorted ? ", " + built.unsorted + " rows in Unsorted" : "") + ". Backup: " + cj.id });
+    return json({ ok: true, tabs: built.tabs, added: built.added, moved: built.moved, unsorted: built.unsorted, rows: built.count, backup_url });
+  } finally { await setSetting("payables_lock", "").catch(() => {}); }
 }
 
 // v87 (decided by Jack): photos of a permanently deleted site assessment. The database function gid_sa_delete (MD / System Admin
@@ -530,6 +614,7 @@ Deno.serve(async (req) => {
     if (route === "/payables/rows") return await payablesRows(req, me);
     if (route === "/payables/create") return await payablesCreate(me);
     if (route === "/payables/share") return await payablesShare(me);
+    if (route === "/payables/tabs") return await payablesTabs(req, me);
     if (route === "/purge-trash") return await purgeTrash();
     return fail("Not found.", 404);
   } catch (e) {

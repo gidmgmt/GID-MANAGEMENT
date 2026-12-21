@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 102
+- Decided by Jack: the GID Payables Google Sheet has ONE TAB PER PROJECT (tab name = project code). GID reads every tab; a bill counts for the project of its tab. Finance / MD / System Admin press "Make one tab per project" once on Dashboard → Money (a backup copy is made first; rows 22–25 coded GID-ORCHID-002..005 go to GID-ORCHID-001). New projects get an empty tab added when Google allows it, else Finance presses "Add missing project tabs".
+- Money opens on All projects; a sheet row with an unknown project code counts only under All projects. PMs receive only their own projects' payables.
+- Database: update-v102.sql (lock key). File helper gid-files redeployed (index.ts, report_text.js, payables_xlsx.js).
+
 ## Version 100
 - Bug (Jack): a site report now counts for the person, whatever project it was sent from (another project or a typed "Other project"). Meas Oukdom's End of day from GPP villa now shows ticked; reminders no longer list people who reported from another site. Database: update-v100.sql (reminder check).
 - Asked by Jack: Dashboard → Money has two new cards, Total spent (payables sheet column F) and Total paid (column G), for the project picked or all projects.
