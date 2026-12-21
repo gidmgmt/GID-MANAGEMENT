@@ -185,6 +185,14 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 94
+- Asked by Jack: progress made simple. One "Progress" button per project replaces Update progress, Progress this week and Plan & weights.
+  - Each trade: tap - or + (5% steps) or type the % done, then Save. The top shows Done and Should be.
+  - Weights (QS) at the bottom of the same window: tick trades, weights must add up to 100, "Use BOQ" fills them from the BOQ. A change keeps the old plan line. Existing weights are kept until the QS changes them.
+  - The planned line follows the project start and finish dates. Cost & planning (money) never changes progress.
+  - The weekly report now only shows progress (button "Update in Progress").
+- Phone fixes: project page buttons, Daily Reports cards, bigger "i" and Remind buttons, pages start below the iPhone notch, shorter dashboard header.
+
 ## Version 93
 - Asked and approved by Jack: S-curve done properly.
   - Plan & weights (project page, QS / MD / PM): each trade's weight is drafted from the BOQ and the project amount; the QS checks it, the PM sets planned start and finish per trade. Save plan = a new plan version; the old plan line stays on the chart. No approval step.
