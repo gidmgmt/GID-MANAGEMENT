@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
   ValueCallback<Uri[]> fileCb;
   Uri camUri;
   GeolocationPermissions.Callback geoCb; String geoOrigin;
+  PermissionRequest micReq;
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
@@ -58,6 +59,19 @@ public class MainActivity extends Activity {
         geoCb = cb; geoOrigin = origin;
         requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
       }
+      // voice messages in GID Chat: the page asks for the microphone; allow it only for the GID site, after Android's own question
+      @Override public void onPermissionRequest(final PermissionRequest r) {
+        runOnUiThread(() -> {
+          boolean ours = r.getOrigin() != null && HOST.equals(r.getOrigin().getHost());
+          boolean audio = java.util.Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+          if (!ours || !audio) { r.deny(); return; }
+          if (has(Manifest.permission.RECORD_AUDIO)) { r.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); return; }
+          if (micReq != null) micReq.deny();
+          micReq = r;
+          requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3);
+        });
+      }
+      @Override public void onPermissionRequestCanceled(PermissionRequest r) { if (micReq == r) micReq = null; }
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (fileCb != null) fileCb.onReceiveValue(null);
         fileCb = cb;
@@ -144,6 +158,11 @@ public class MainActivity extends Activity {
     if (req == 1 && geoCb != null) {
       boolean ok = g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED;
       geoCb.invoke(geoOrigin, ok, false); geoCb = null;
+    }
+    if (req == 3 && micReq != null) {
+      boolean ok = g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED;
+      if (ok) micReq.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE}); else micReq.deny();
+      micReq = null;
     }
   }
 
