@@ -92,9 +92,14 @@
       // v26: staff accounts use the shared (real) database; the demo passkey runs on sample data kept in this browser only
       const shared = CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.GID_AUTH && window.GID_AUTH.mode === "account";
       if (shared) {
-        this.connect();
         this.mode = "supabase";
-        await this.loadAllRemote();
+        await WQ.load();
+        // v95: with no internet the server library may be missing: open from the copy on this phone instead
+        const sid = AUTH().staff_id;
+        try { this.connect(); } catch (e) { if (await this.loadSnapshot(sid)) return; throw e; }
+        if (AUTH().offline) { if (await this.loadSnapshot(sid)) return; throw authErr("network"); }
+        try { await this.loadAllRemote(); }
+        catch (e) { if (isNetErr(e) && await this.loadSnapshot(sid)) return; throw e; }
       } else {
         this.mode = "local";
         const saved = this.readLocal();
@@ -122,17 +127,40 @@
       // v64 fix: a person added to a project team twice (a double tap) is counted once everywhere (oldest row kept)
       { const seen = new Set(); db.project_members = (db.project_members || []).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""))).filter((m) => { const k = m.project_id + "|" + m.staff_id; if (seen.has(k)) return false; seen.add(k); return true; }); }
       // reports saved on this phone without internet stay visible until they are sent
-      outbox().forEach((it) => { if (db[it.t] && !db[it.t].some((x) => x.id === it.row.id)) db[it.t].push(Object.assign({}, it.row, { photos: it.photos, _pending: true, created_at: it.at })); });
+      this.dataAt = nowIso(); this.offlineAt = 0;
+      this.afterLoad();
+      SNAP.later();
       setTimeout(() => flushOutbox(true), 2000);
+    },
+    // v95: what waits on this phone stays visible on top of the data read (site reports and other changes)
+    afterLoad() {
+      outbox().forEach((it) => { if (db[it.t] && !db[it.t].some((x) => x.id === it.row.id)) db[it.t].push(Object.assign({}, it.row, { photos: it.photos, _pending: true, _pendingNew: true, created_at: it.at })); });
+      WQ.apply();
+    },
+    // v95: no internet: open with the last data this person saw on this phone. false = nothing saved for this person
+    async loadSnapshot(sid) {
+      const s = sid && await SNAP.read(sid);
+      if (!s || s.staff_id !== sid || !s.data) return false;
+      if (Date.now() - new Date(s.at || 0).getTime() > 7 * 86400000) { const e = authErr("network"); e.offMsg = "Connect to the internet to continue."; throw e; } // security review: no week-old copy
+      for (const t of Object.keys(TABLES)) db[t] = Array.isArray(s.data[t]) ? s.data[t] : [];
+      this.missing = s.missing || []; this.dataAt = s.at; this.offlineAt = s.at || nowIso();
+      this.afterLoad();
+      return true;
     },
     clean(t, row) { const out = { id: row.id, created_at: row.created_at }; for (const c of Object.keys(TABLES[t])) if (c in row) out[c] = row[c] === "" && TABLES[t][c] !== "text" ? null : row[c]; return out; },
     async insert(t, row) {
       row.id = row.id || uid(); row.created_at = row.created_at || nowIso();
       const r = this.clean(t, row);
       if (this.mode === "supabase") {
-        const { data, error } = await this.client.from(t).insert(r).select();
-        if (error) throw new Error(error.message);
-        if (data && data[0]) Object.assign(r, data[0]); // values set by the database (for example the server send time)
+        // v95: no internet (or older changes still waiting) → kept on this phone and sent later, in order
+        let queued = WQ.first(t, r, "insert", r);
+        if (!queued) {
+          let res; try { res = await this.client.from(t).insert(r).select(); } catch (e) { res = { error: e }; }
+          if (res.error) { if (WQ.able(t, r) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); }
+          else if (res.data && res.data[0]) Object.assign(r, res.data[0]); // values set by the database (for example the server send time)
+        }
+        if (queued) { await WQ.add({ op: "insert", t, row: JSON.parse(JSON.stringify(r)), label: qLabel(t, r) }); Object.assign(r, { _pending: true, _pendingNew: true }); }
+        else SNAP.later();
       }
       db[t].push(r); if (this.mode === "local") this.writeLocal();
       return r;
@@ -142,21 +170,44 @@
       const list = rows.map((row) => { row.id = row.id || uid(); row.created_at = row.created_at || nowIso(); return this.clean(t, row); });
       if (!list.length) return [];
       if (this.mode === "supabase") {
-        const { data, error } = await this.client.from(t).insert(list).select();
-        if (error) throw new Error(error.message);
-        (data || []).forEach((d) => { const r = list.find((x) => x.id === d.id); if (r) Object.assign(r, d); });
+        let queued = WQ.first(t, list[0], "insert", list[0]);
+        if (!queued) {
+          let res; try { res = await this.client.from(t).insert(list).select(); } catch (e) { res = { error: e }; }
+          if (res.error) { if (WQ.able(t, list[0]) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); }
+          else (res.data || []).forEach((d) => { const r = list.find((x) => x.id === d.id); if (r) Object.assign(r, d); });
+        }
+        if (queued) { await WQ.add({ op: "insertMany", t, rows: JSON.parse(JSON.stringify(list)), label: qLabel(t, list[0]) }); list.forEach((r) => Object.assign(r, { _pending: true, _pendingNew: true })); }
+        else SNAP.later();
       }
       db[t].push(...list); if (this.mode === "local") this.writeLocal();
       return list;
     },
     async update(t, id, patch) {
       const cleanPatch = {}; for (const c of Object.keys(patch)) if (c in TABLES[t]) cleanPatch[c] = patch[c] === "" && TABLES[t][c] !== "text" ? null : patch[c];
-      if (this.mode === "supabase") { const { error } = await this.client.from(t).update(cleanPatch).eq("id", id); if (error) throw new Error(error.message); }
-      const r = db[t].find((x) => x.id === id); Object.assign(r, cleanPatch); if (this.mode === "local") this.writeLocal();
+      const r = db[t].find((x) => x.id === id);
+      if (this.mode === "supabase") {
+        let queued = WQ.first(t, r, "update", cleanPatch);
+        if (!queued) {
+          let res; try { res = await this.client.from(t).update(cleanPatch).eq("id", id); } catch (e) { res = { error: e }; }
+          if (res.error) { if (WQ.able(t, r) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); }
+        }
+        // v95: the step as it was when the person acted is kept with the change (an approval is not sent if someone else acted first)
+        if (queued) await WQ.add({ op: "update", t, id, patch: JSON.parse(JSON.stringify(cleanPatch)), guard: guardOf(t, r, cleanPatch), label: qLabel(t, r),
+          histBase: r && Array.isArray(r.history) && Array.isArray(cleanPatch.history) ? r.history.length : null });
+        else SNAP.later();
+        if (r) { Object.assign(r, cleanPatch); if (queued) r._pending = true; }
+        return r;
+      }
+      Object.assign(r, cleanPatch); if (this.mode === "local") this.writeLocal();
       return r;
     },
     async remove(t, id) {
-      if (this.mode === "supabase") { const { error } = await this.client.from(t).delete().eq("id", id); if (error) throw new Error(error.message); }
+      if (this.mode === "supabase") {
+        const r = byId(t, id); let queued = WQ.first(t, r, "remove", r);
+        if (!queued) { let res; try { res = await this.client.from(t).delete().eq("id", id); } catch (e) { res = { error: e }; }
+          if (res.error) { if (WQ.able(t, r) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); } }
+        if (queued) await WQ.add({ op: "remove", t, id, label: qLabel(t, r) }); else SNAP.later();
+      }
       db[t] = db[t].filter((x) => x.id !== id); if (this.mode === "local") this.writeLocal();
     },
     // Put the demo back to its starting data. keep.telegram keeps each person's Telegram link; keep.settings keeps permissions and alert choices.
@@ -364,6 +415,7 @@
     const u = me();
     const step = req.steps[req.step_index];
     if (!canDecideReq(u, req)) throw new Error(RULE_MSG.notYours);
+    if (["PROC", "STORE", "FIN"].includes(step.role) && offlineNow()) throw new Error(NEED_NET_STEP); // Jack (v95): money and stock steps need internet
     const history = (req.history || []).concat([{ at: nowIso(), by: u.id, action: approve ? "Approved" : "Rejected", note: note || "" }]);
     if (!approve) { await patch("requests", req.id, { status: "Rejected", history }, req.ref_no + " rejected"); return; }
     const notes = [];
@@ -525,6 +577,7 @@
   const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors" };
   const ROUTE_FOLDER = { docs: "Drawings", qaqc: "QA-QC", safety: "Safety", daily: "Daily reports", svr: "Site visits", vo: "Variations", subs: "Subcontractors", handover: "Handover", procurement: "Deliveries", projects: "Project files" };
   async function filesCall(path, opts) {
+    if (navigator.onLine === false) throw new Error(NEED_NET); // v95
     const r = await fetch(FILES_FN() + path, Object.assign({ method: "POST" }, opts, { headers: Object.assign({ "x-gid-session": sessionToken() }, (opts || {}).headers || {}) }));
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.ok === false) throw new Error(j.message || "File storage is not reachable. Try again.");
@@ -615,6 +668,8 @@
   async function storeFile(dataUrl, name) {
     if (String(dataUrl || "").startsWith("pick:")) return await uploadBig(PICKED.get(String(dataUrl)), name, uploadFolderFor(name));
     if (!dataUrl || Store.mode !== "supabase" || !String(dataUrl).startsWith("data:")) return dataUrl || "";
+    // v95: no internet: the photo stays on the phone inside the waiting change and is uploaded when it is sent
+    if (offlineNow() && WQ.able("files", {}) && !/^sa-/.test(String(name || ""))) return dataUrl; // (site assessments keep their own photo store, v86)
     const blob = await (await fetch(dataUrl)).blob();
     if (oneDriveOn()) {
       const nm = String(name || "file").replace(/[^\w.-]+/g, "_"), kind = nm.replace(/[-.].*$/, "").toLowerCase();
@@ -677,17 +732,17 @@
   const EOD_MSG = "End of day report can be sent from " + EOD_FROM + ". Choose Morning.";
   const eodTooEarly = (e) => /eod_too_early/i.test(String((e && (e.message || e.details || e.hint)) || e)); // v91: database refusal before 16:00
   const isNetErr = (e) => !navigator.onLine || /failed to fetch|networkerror|load failed|network request failed|fetch failed|timeout/i.test(String((e && e.message) || e));
-  const offlineNow = () => Store.mode === "supabase" && !navigator.onLine;
+  const offlineNow = () => Store.mode === "supabase" && (!navigator.onLine || !Store.client || !!Store.offlineAt); // v95: also when the app opened from the copy on the phone
   function queueOffline(t, row, photos, summary) {
     const id = row.id || uid(), item = { qid: uid(), t, row: Object.assign({}, row, { id }), photos: photos || [], summary, at: nowIso(), by: state.user };
     const l = outbox(); l.push(item); if (!setOutbox(l)) throw new Error("Could not save on this phone.");
     // show it in the app straight away, marked as waiting
-    (db[t] = db[t] || []).push(Object.assign({}, item.row, { photos: item.photos, _pending: true, created_at: item.at }));
+    (db[t] = db[t] || []).push(Object.assign({}, item.row, { photos: item.photos, _pending: true, _pendingNew: true, created_at: item.at }));
     return db[t][db[t].length - 1];
   }
   let flushing = false;
   async function flushOutbox(quiet) {
-    if (flushing || Store.mode !== "supabase" || !navigator.onLine || !state.user) return 0; // (v23) only once someone is signed in
+    if (flushing || Store.mode !== "supabase" || !navigator.onLine || !state.user || !Store.client || AUTH().offline || Store.offlineAt) return 0; // v95: only after the sign-in was checked again // (v23) only once someone is signed in
     const l = outbox(); if (!l.length) return 0;
     flushing = true; let sent = 0;
     try {
@@ -711,12 +766,279 @@
   }
   window.addEventListener("online", () => setTimeout(() => flushOutbox(), 1500));
   setInterval(() => { if (outbox().length) flushOutbox(true); }, 60000);
+  // v95: one chip for everything waiting on this phone (site reports + other changes); tap = the list
   function outboxBar() {
-    const l = outbox(); if (!l.length) return "";
+    const l = outbox().filter((x) => !x.by || x.by === state.user), w = WQ.shown(), bad = w.filter((x) => x.err), n = l.length + w.length - bad.length;
+    if (!n && !bad.length) return "";
     const eodW = l.some((x) => x.waitEod); // v91: an End of day report sent before 16:00 waits for 16:00
-    return `<div class="queue" role="status"><span class="sigdot"></span><span><b>${l.length} waiting to send</b><small>${eodW ? `<span>End of day report: waiting for ${EOD_FROM}</span> · ` : ""}${esc(l.map((x) => x.label || x.summary).slice(0, 2).join(" · "))}${navigator.onLine ? " · sending…" : " · no internet"}</small></span>${navigator.onLine ? `<button class="btn small" data-act="${act(() => flushOutbox())}">Send now</button>` : ""}</div>`;
+    const on = navigator.onLine !== false && !!Store.client;
+    const head = [n ? "Waiting to send · " + n : "", bad.length ? "Not sent · " + bad.length : ""].filter(Boolean).join(" · ");
+    return `<div class="queue" role="status"><button type="button" class="q-open" aria-label="Show what is waiting to send" data-act="${act(openQueue)}"><span class="sigdot${bad.length ? " bad" : ""}"></span><span><b>${esc(head)}</b><small>${eodW ? `<span>End of day report: waiting for ${EOD_FROM}</span> · ` : ""}${esc(l.map((x) => x.label || x.summary).concat(w.map((x) => x.label)).slice(0, 2).join(" · "))}${on ? (n ? " · sending…" : "") : " · no internet"}</small></span></button>${on && n ? `<button class="btn small" data-act="${act(() => { flushOutbox(); WQ.flush(); })}">Send now</button>` : ""}</div>`;
   }
   window.addEventListener("offline", () => { if (typeof render === "function") render(); });
+
+  // ================= v95 (decided by Jack): work with no internet =================
+  // 1. the last data each person saw is kept on the phone (IndexedDB, per staff member, staff accounts only, never the demo);
+  // 2. changes made with no internet wait in a queue on the phone (in order) and are sent by themselves when the signal is back;
+  // 3. an approval made offline is not sent when someone else acted on the record in the meantime (the person is told).
+  const NEED_NET = "Needs internet. Try again when the signal is back.";
+  const OFFDB = {
+    db: null,
+    open() {
+      if (this.db) return this.db;
+      this.db = new Promise((res) => { try { const r = indexedDB.open("gid-offline", 1);
+        r.onupgradeneeded = () => { const d = r.result; if (!d.objectStoreNames.contains("snap")) d.createObjectStore("snap"); if (!d.objectStoreNames.contains("wq")) d.createObjectStore("wq", { keyPath: "qid" }); };
+        r.onsuccess = () => res(r.result); r.onerror = () => res(null); r.onblocked = () => res(null); } catch (e) { res(null); } });
+      return this.db;
+    },
+    async tx(store, mode, fn) {
+      const d = await this.open(); if (!d) return null;
+      return new Promise((res) => { try { const t = d.transaction(store, mode), q = fn(t.objectStore(store)); let out = null;
+        if (q) q.onsuccess = () => { out = q.result; }; t.oncomplete = () => res(out === undefined ? true : out); t.onerror = t.onabort = () => res(null); } catch (e) { res(null); } });
+    },
+    get(store, key) { return this.tx(store, "readonly", (s) => s.get(key)); },
+    put(store, val, key) { return this.tx(store, "readwrite", (s) => (key === undefined ? s.put(val) : s.put(val, key))); },
+    del(store, key) { return this.tx(store, "readwrite", (s) => s.delete(key)); },
+    all(store) { return this.tx(store, "readonly", (s) => s.getAll()); },
+  };
+  // the person this phone's data belongs to (state.user is set only after the data is loaded)
+  const offWho = () => state.user || (accountMode() && AUTH().staff_id) || "";
+  const SNAP = {
+    ok: () => Store.mode === "supabase" && accountMode() && !!offWho(),
+    later() { if (!this.ok() || this.t) return; this.t = setTimeout(() => { this.t = 0; this.write(); }, 4000); }, // at most every 4 s, never pushed back by busy saving
+    async write() {
+      if (!this.ok() || !Store.dataAt) return;
+      const data = {}; for (const t of Object.keys(TABLES)) data[t] = (db[t] || []).filter((r) => !r._pendingNew); // waiting changes are added again from the queue
+      try { await OFFDB.put("snap", { staff_id: offWho(), at: Store.dataAt, data: JSON.parse(JSON.stringify(data)), missing: Store.missing || [] }, "snap:" + offWho()); } catch (e) { /* phone storage full: the app still works online */ }
+    },
+    read: (sid) => OFFDB.get("snap", "snap:" + sid),
+    drop: (sid) => OFFDB.del("snap", "snap:" + sid),
+  };
+  // a signed-in phone opens with no internet: the saved sign-in is matched by a fingerprint of its token (the token itself is never copied)
+  const WHO_KEY = "gid-off-who";
+  async function tokHash(tok) {
+    try { if (!tok || !(window.crypto && crypto.subtle)) return "";
+      const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("gid-off|" + tok)); return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, "0")).join(""); } catch (e) { return ""; }
+  }
+  async function rememberWho() {
+    const A = AUTH(); if (!accountMode() || !A.token || !state.user || A.offline) return;
+    const h = await tokHash(A.token); if (!h) return;
+    try { localStorage.setItem(WHO_KEY, JSON.stringify({ h, staff_id: state.user, name: A.name || "", account_id: A.account_id || "", login: A.login || "" })); } catch (e) { /* ignore */ }
+    // another person signed in on this phone: the data copies of anyone else are deleted
+    const keys = (await OFFDB.tx("snap", "readonly", (s) => s.getAllKeys())) || [];
+    for (const k of keys) if (k !== "snap:" + state.user) await OFFDB.del("snap", k);
+  }
+  async function offlineWho(tok) {
+    let w = null; try { w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); } catch (e) { /* ignore */ }
+    if (!w || !w.staff_id) return null;
+    const h = await tokHash(tok); return h && h === w.h ? w : null;
+  }
+  async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } if (sid) await SNAP.drop(sid); }
+
+  // fields that say which step a record is at: an offline change to one of them is sent only if the step is still the same
+  const STEP_FIELDS = ["status", "step_index", "stage", "proc_status", "client_status"];
+  const WQ_QUIET = ["audit_log", "notifications", "app_settings"]; // sent with the change they belong to, not listed on their own
+  const sameVal = (a, b) => { const n = (v) => (v === "" || v === undefined ? null : v); a = n(a); b = n(b); return (a === null || typeof a !== "object") && (b === null || typeof b !== "object") ? String(a) === String(b) : JSON.stringify(a) === JSON.stringify(b); };
+  function guardOf(t, cur, p) { if (!cur || cur._pendingNew) return null; const g = {}; STEP_FIELDS.forEach((f) => { if (f in p && f in TABLES[t]) g[f] = cur[f] === undefined ? null : cur[f]; }); return Object.keys(g).length ? g : null; }
+  const QL = { plan_versions: "Plan", requests: "Request", daily_reports: "Report", progress_snapshots: "Progress", projects: "Project", tasks: "Task", purchase_orders: "PO", variations: "Variation",
+    claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report" };
+  const recRef = (r) => (r && (r.ref_no || r.po_no || r.vo_no || r.claim_no || r.inv_no || r.doc_no || r.sa_no || r.code || r.title || r.name || (r.week_end ? String(r.week_end).slice(0, 10) : ""))) || "";
+  const qLabel = (t, r) => (QL[t] || t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) + (recRef(r) ? " " + recRef(r) : "");
+  let WQ_GRP = uid(), WQ_GRP_AT = 0, WQ_SEQ = 0;
+  // one tap or one form = one group: the alert and history lines of an approval are sent (or dropped) with it
+  ["click", "submit"].forEach((ev) => document.addEventListener(ev, () => { WQ_GRP = uid(); WQ_GRP_AT = Date.now(); }, true));
+  const WQ = {
+    list: [], loaded: false, busy: false,
+    async load() { if (this.loaded) return; this.loaded = true; const all = (await OFFDB.all("wq")) || []; this.list = all.concat(this.list).sort((a, b) => a.seq - b.seq); },
+    mine() { const w = offWho(); return this.list.filter((x) => x.by === w); },
+    live() { return this.mine().filter((x) => !x.err); },
+    shown() { return this.mine().filter((x) => !WQ_QUIET.includes(x.t)); },
+    able(t, row) { return Store.mode === "supabase" && accountMode() && !!state.user && t !== "device_sessions" && t !== "site_assessments" && !(t === "daily_reports" && row && row.kind === "Site"); },
+    // queue at once (no internet, no server library, or older changes still waiting: the order is kept)
+    first(t, row, op, x) { if (op && moneyStep(op, t, x) && Store.client && navigator.onLine !== false && !Store.offlineAt) return false; // money steps go straight to the server when online
+      return this.able(t, row) && (!Store.client || navigator.onLine === false || !!Store.offlineAt || this.live().length > 0); },
+    async add(it) {
+      if (moneyStep(it.op, it.t, it.op === "update" ? it.patch : it.row || (it.rows || [])[0])) throw new Error(NEED_NET_STEP);
+      if (Date.now() - WQ_GRP_AT > 15000) { WQ_GRP = uid(); WQ_GRP_AT = Date.now(); }
+      Object.assign(it, { qid: uid(), seq: Date.now() * 1000 + (++WQ_SEQ % 1000), by: state.user, at: nowIso(), grp: WQ_GRP });
+      if (!(await OFFDB.put("wq", it))) throw new Error("Could not save on this phone. Free some space, then try again.");
+      this.list.push(it); queueRefresh(); SNAP.later();
+      clearTimeout(this.soon); this.soon = setTimeout(() => this.flush(true), 1500); // the signal may be there: try soon
+      return it;
+    },
+    async drop(it) { this.list = this.list.filter((x) => x.qid !== it.qid); await OFFDB.del("wq", it.qid); },
+    async clear(sid) { for (const x of this.list.filter((y) => y.by === sid)) await this.drop(x); }, // sign-out / kick / disabled: that person's waiting changes are deleted
+    async mark(it, err) { it.err = String(err || "refused").slice(0, 300); await OFFDB.put("wq", it); },
+    // waiting changes stay on screen after the data is (re)loaded
+    apply() {
+      for (const it of this.mine()) {
+        const T = db[it.t]; if (!T) continue;
+        if (it.op === "insert" || it.op === "insertMany") (it.op === "insert" ? [it.row] : it.rows).forEach((r) => { if (!T.some((y) => y.id === r.id)) T.push(Object.assign({}, r, { _pending: true, _pendingNew: true })); });
+        else if (it.op === "update") { const x = T.find((y) => y.id === it.id); if (x) Object.assign(x, it.patch, { _pending: true }); }
+        else if (it.op === "remove") db[it.t] = T.filter((y) => y.id !== it.id);
+      }
+    },
+    rowId: (it) => it.id || (it.row && it.row.id) || "",
+    async send(it, fresh) {
+      const C = Store.client;
+      if (it.op === "insert") { const row = await upData(it.t, it.row); return Object.assign(await C.from(it.t).insert(row).select(), { sent: row }); }
+      if (it.op === "insertMany") return await C.from(it.t).insert(it.rows).select();
+      if (it.op === "remove") return await C.from(it.t).delete().eq("id", it.id);
+      const p = await upData(it.t, it.patch);
+      if (it.histBase != null && Array.isArray(p.history)) { // history lines: ours go after the newest copy's lines (another person may have added some)
+        let f = fresh; if (!f) { const r = await C.from(it.t).select("*").eq("id", it.id).limit(1); if (r.error) return r; f = (r.data || [])[0]; }
+        if (f && Array.isArray(f.history)) p.history = f.history.concat(p.history.slice(it.histBase));
+      }
+      return Object.assign(await C.from(it.t).update(p).eq("id", it.id), { sent: p });
+    },
+    done(it, res) {
+      const T = db[it.t] || [], ids = it.op === "insertMany" ? it.rows.map((r) => r.id) : [this.rowId(it)];
+      ids.forEach((id) => { const x = T.find((y) => y.id === id); if (!x) return;
+        if (res && res.sent) Object.assign(x, res.sent); const d = res && Array.isArray(res.data) && res.data.find((y) => y.id === id); if (d) Object.assign(x, d);
+        if (!this.live().some((q) => this.rowId(q) === id)) { delete x._pending; delete x._pendingNew; } });
+    },
+    // a duplicate on replay: was this row already saved by this phone (a send cut off before the answer came)?
+    async already(it) {
+      if (it.op === "insertMany") return true;
+      const r = await Store.client.from(it.t).select("*").eq("id", it.row.id).limit(1); const x = r.data && r.data[0];
+      return !!x && (!it.row.created_at || !x.created_at || Math.abs(new Date(x.created_at) - new Date(it.row.created_at)) < 2000);
+    },
+    async flush(quiet) {
+      if (this.busy || Store.mode !== "supabase" || navigator.onLine === false || !state.user || !Store.client || Store.offlineAt) return 0;
+      const todo = this.live(); if (!todo.length) return 0;
+      this.busy = true; let sent = 0, refused = 0; const told = [];
+      try {
+        const groups = []; todo.forEach((it) => { const g = groups[groups.length - 1]; if (g && g.k === it.grp) g.items.push(it); else groups.push({ k: it.grp, items: [it] }); });
+        outer: for (const g of groups) {
+          // approvals: read the record again; if the step changed (someone else acted), nothing of this action is sent
+          const fresh = new Map(); let clash = null, stop = "";
+          // security review: a change that waited more than 7 days is never sent by itself (the person checks it first)
+          if (g.items.some((x) => Date.now() - new Date(x.at).getTime() > 7 * 86400000)) stop = WQ_OLD;
+          for (const it of g.items) {
+            if (stop) break;
+            if (it.op !== "update" || !it.guard) continue;
+            let r; try { r = await Store.client.from(it.t).select("*").eq("id", it.id).limit(1); } catch (e) { r = { error: e }; }
+            if (r.error) { if (isNetErr(r.error)) break outer; stop = "Could not check the record again: " + (r.error.message || r.error); break; } // never sent without the step check
+            const f = (r.data || [])[0]; if (!f) { stop = "The record was not found on the server."; break; }
+            fresh.set(it.qid, f);
+            if (Object.keys(it.guard).some((k) => !sameVal(f[k], it.guard[k]))) { clash = { it, f }; break; }
+            if (!wqAllowed(it, f)) { stop = "You can no longer do this step (permission or role changed)."; break; }
+          }
+          if (clash) { for (const x of g.items) await this.drop(x); told.push(clash); continue; }
+          if (stop) { for (const x of g.items) await this.mark(x, stop); if (g.items.some((x) => !WQ_QUIET.includes(x.t))) refused++; continue; }
+          for (const it of g.items) {
+            let r; try { r = await this.send(it, fresh.get(it.qid)); } catch (e) { r = { error: e }; }
+            if (!r.error) { await this.drop(it); this.done(it, r); if (!WQ_QUIET.includes(it.t)) sent++; continue; }
+            if (isNetErr(r.error)) { // a server answer that only looks like a network problem (for example a time-out) must not block the queue for ever
+              it.tries = (it.tries || 0) + 1; if (navigator.onLine === false || it.tries < 8) { OFFDB.put("wq", it); break outer; } }
+            if ((it.op === "insert" || it.op === "insertMany") && isDupKey(r.error)) { let was = false; try { was = await this.already(it); } catch (e) { /* treat as refused */ } if (was) { await this.drop(it); this.done(it); continue; } }
+            if (WQ_QUIET.includes(it.t)) { await this.drop(it); continue; } // an alert or history line refused never blocks the work
+            await this.mark(it, r.error.message || r.error); refused++;
+          }
+        }
+      } finally { this.busy = false; }
+      for (const c of told) {
+        const who = whoActed(c.f) || "someone else", ref = recRef(c.f);
+        const body = "Already decided by " + who + " — your offline approval was not sent" + (ref ? " (" + ref + ")" : "") + ".";
+        const whoKm = (I18N.names && I18N.names[who]) || (who === "someone else" ? "អ្នកផ្សេង" : who);
+        toast(body, true);
+        await insertNotes([noteRow(state.user, state.user, c.it.t, c.it.id, { kind: "info", title: "Your offline approval was not sent", title_km: "ការអនុម័តក្រៅបណ្តាញរបស់អ្នកមិនត្រូវបានផ្ញើទេ",
+          body, body_km: "បានសម្រេចរួចហើយដោយ " + whoKm + " — ការអនុម័តក្រៅបណ្តាញរបស់អ្នកមិនត្រូវបានផ្ញើទេ" + (ref ? " (" + ref + ")" : "") + "។", ref }, nowIso())]);
+      }
+      if (sent || refused || told.length) {
+        try { await Store.loadAllRemote(); } catch (e) { /* the next check reloads */ }
+        if (!$("#modal")) render(); else queueRefresh();
+        if (!quiet || sent) { if (sent) toast(sent === 1 ? "1 saved change was sent." : sent + " saved changes were sent."); }
+        if (refused) toast(refused === 1 ? "1 change was not sent. Tap the list to see why." : refused + " changes were not sent. Tap the list to see why.", true);
+      } else queueRefresh();
+      return sent;
+    },
+  };
+  const WQ_OLD = "Waited more than 7 days. Check it, then delete it and do it again.";
+  const WQ_MOD = { variations: "vo", sub_payments: "subs", claims: "cost", documents: "docs", defects: "qaqc", inspections: "qaqc", tasks: "projects", purchase_orders: "procurement",
+    invoices: "finance", daily_reports: "daily", weekly_reports: "daily", site_visits: "svr", tests: "handover", handover_items: "handover", safety: "safety", transmittals: "docs" };
+  // security review: the step is checked again with the newest copy of the record and today's permissions before an offline change is sent
+  function wqAllowed(it, fresh) {
+    const u = byId("staff", state.user); if (!u || u.left_on) return false;
+    if (it.t === "requests") return canDecideReq(u, fresh) || fresh.requester_id === u.id;
+    const mod = WQ_MOD[it.t]; return !mod || can(u, mod, "own");
+  }
+  // Jack (v95): money and stock steps need internet (Procurement / Store / PO / stock moves / Mark paid): never kept for later
+  const NEED_NET_STEP = "Needs internet for this step";
+  function moneyStep(op, t, x) {
+    if (["purchase_orders", "stock_moves"].includes(t)) return true;
+    if (["invoices", "sub_payments"].includes(t)) return op !== "update" || (x && (x.status === "Paid" || "paid_at" in x));
+    return false;
+  }
+  window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.message === NEED_NET_STEP) { e.preventDefault(); toast(NEED_NET_STEP, true); } }); // a button whose step needs internet
+  const needNet = () => { if (!offlineNow()) return false; toast(NEED_NET_STEP, true); return true; };
+  // who acted on a record last (for "Already decided by …")
+  function whoActed(r) {
+    const h = Array.isArray(r.history) ? r.history[r.history.length - 1] : null;
+    const id = (h && (h.by || h.actor || h.actor_id)) || r.decided_by || r.approved_by || r.checked_by || r.md_approved_by || r.reviewed_by || r.updated_by || r.edited_by || "";
+    return staffName(id);
+  }
+  // photos or files typed in with no internet (data: links) are uploaded first, then the record is sent
+  async function upData(t, obj) {
+    const walk = async (v, nm) => {
+      if (typeof v === "string") return v.startsWith("data:") ? await storeFile(v, nm + (v.startsWith("data:image") ? ".jpg" : v.startsWith("data:application/pdf") ? ".pdf" : "")) : v;
+      if (Array.isArray(v)) { const o = []; for (let i = 0; i < v.length; i++) o.push(await walk(v[i], nm + "-" + (i + 1))); return o; }
+      if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = await walk(v[k], nm); return o; }
+      return v;
+    };
+    const out = {}; for (const k of Object.keys(obj || {})) out[k] = await walk(obj[k], t.replace(/s$/, "") + "-" + k); return out;
+  }
+  function queueRefresh() {
+    const app = $("#app .app"); if (!app) return;
+    const old = app.querySelector(":scope > .queue"), html = outboxBar();
+    if (old) { if (html) { old.insertAdjacentHTML("afterend", html); old.remove(); } else old.remove(); } else if (html) app.insertAdjacentHTML("beforeend", html);
+    const q = app.querySelector(":scope > .queue"); if (q) translateNow(q);
+  }
+  function openQueue() {
+    const l = outbox().filter((x) => !x.by || x.by === state.user), w = WQ.shown();
+    const row = (label, st, bad, del) => `<div class="q-row${bad ? " bad" : ""}"><div><b>${esc(label)}</b><small>${bad ? `<span>Not sent:</span> <span>${esc(st)}</span>` : esc(st)}</small></div>${del ? btn("Delete", del, "danger small") : ""}</div>`;
+    const html = (l.length + w.length ? l.map((x) => row(x.label || x.summary || "Site report", x.waitEod ? "End of day report: waiting for " + EOD_FROM : "Waiting to send", false)).join("")
+      + w.map((x) => row(x.label, x.err || "Waiting to send", !!x.err, x.err ? () => queueDelete(x) : null)).join("") : `<p class="muted">Nothing is waiting.</p>`)
+      + `<p class="muted small">${navigator.onLine === false ? "No internet. Everything here is kept on this phone and sends by itself when the signal is back." : "Sending by itself. A change the server refused stays here until you delete it."}</p>`
+      + `<div class="form-actions">${btn("Close", closeModal)}${navigator.onLine !== false && (l.length || WQ.live().length) ? btn("Send now", () => { closeModal(); flushOutbox(); WQ.flush(); }, "primary") : ""}</div>`;
+    openModal("Waiting to send", `<div class="q-list">${html}</div>`);
+  }
+  async function queueDelete(it) {
+    if (!confirm(trTxt("Delete this change from the phone? It will not be sent."))) return;
+    for (const x of WQ.list.filter((y) => y.grp === it.grp && y.err)) await WQ.drop(x); // with its alert and history lines
+    await WQ.drop(it);
+    if (it.op === "insert") db[it.t] = (db[it.t] || []).filter((r) => r.id !== it.row.id || !r._pending);
+    closeModal(); toast("Deleted from this phone.");
+    if (navigator.onLine !== false && Store.client && !Store.offlineAt) { try { await Store.loadAllRemote(); } catch (e) { /* ignore */ } }
+    render();
+  }
+  // the internet is back: check the sign-in, send what waits, then read the newest data
+  async function backOnline() {
+    if (Store.mode !== "supabase" || navigator.onLine === false || !state.user || backOnline.busy) return;
+    backOnline.busy = true;
+    try {
+      if (!Store.client) { if (!window.supabase) { try { await loadScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"); } catch (e) { return; } } try { Store.connect(); } catch (e) { return; } }
+      if (AUTH().offline) {
+        let r; try { r = await authRpc("gid_session", { p_token: AUTH().token }); } catch (e) { return; }
+        if (!r.ok || (r.staff_id && r.staff_id !== state.user)) { signOut(SIGNED_OUT_MSG); return; }
+        Object.assign(AUTH(), { name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true, offline: false });
+      }
+      if (Store.offlineAt) {
+        const keep = Store.offlineAt;
+        try { Store.offlineAt = 0; await Store.loadAllRemote(); } catch (e) { Store.offlineAt = keep; return; }
+        if (!$("#modal")) render(); else queueRefresh();
+      }
+      await WQ.flush(true); flushOutbox(true);
+    } finally { backOnline.busy = false; }
+  }
+  window.addEventListener("online", () => { if (typeof render === "function" && state.user && !$("#modal")) render(); setTimeout(backOnline, 1200); });
+  setInterval(() => { if (Store.offlineAt || !Store.client) backOnline(); else if (WQ.live().length) WQ.flush(true); }, 60000);
+  // the small line at the top while the app has no internet
+  function offBar() {
+    if (Store.mode !== "supabase" || !(navigator.onLine === false || Store.offlineAt)) return "";
+    const at = Store.dataAt;
+    return `<div class="offbar" role="status"><span class="sigdot"></span><span>${esc("Offline · showing data from " + (at ? (dateInPP(at) === today() ? timeOf(at) : fmtDate(at) + " " + timeOf(at)) : "earlier"))}</span></div>`;
+  }
 
   function readPdf(file) {
     const max = (Store.mode === "supabase" ? 20 : 1.5) * 1024 * 1024;
@@ -737,7 +1059,7 @@
   const PDF_LIBS = ["https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"];
   const loaded = {};
   function loadScript(src) {
-    return loaded[src] || (loaded[src] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error("Could not load the PDF tool. Check the internet connection.")); }; document.head.appendChild(s); }));
+    return loaded[src] || (loaded[src] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error(navigator.onLine === false ? NEED_NET : "Could not load the PDF tool. Check the internet connection.")); }; document.head.appendChild(s); }));
   }
   const RT = {
     en: { title: "Site Daily Photo Report", no: "No.", submitted: "SUBMITTED", project: "Project", date: "Date", client: "Client", session: "Session", location: "Location", weather: "Weather",
@@ -1359,9 +1681,9 @@
   const isDupKey = (e) => /23505|duplicate key|already exists/i.test(String((e && (e.code || "")) + " " + ((e && e.message) || e)));
   // read one row again from the database (another person may have saved it a moment ago)
   async function reloadRow(t, id) {
-    if (Store.mode !== "supabase" || !Store.client) return byId(t, id);
+    if (Store.mode !== "supabase" || !Store.client || offlineNow() || WQ.live().some((q) => WQ.rowId(q) === id)) return byId(t, id); // v95: no internet, or our own change still waits
     const { data, error } = await Store.client.from(t).select("*").eq("id", id).limit(1);
-    if (error) throw new Error(error.message);
+    if (error) { if (isNetErr(error)) return byId(t, id); throw new Error(error.message); }
     const row = data && data[0]; if (!row) return byId(t, id);
     const i = db[t].findIndex((x) => x.id === id); if (i >= 0) db[t][i] = row; else db[t].push(row);
     return row;
@@ -3500,6 +3822,7 @@
     return `<ol class="ptrack">${list.map((x, i) => `<li class="${i < idx || (i === idx && cur === "Delivered to site") ? "done" : i === idx ? "cur" : ""}">${esc(x)}</li>`).join("")}</ol>`;
   }
   function procWindow(r) {
+    if (needNet()) return; // Jack (v95)
     const items = r.items || [];
     const rows = items.map((x, i) => { const av = x.item_id ? availableFor(x.item_id, r.project_id) : { site: 0, main: 0, total: 0 }, q = Number(x.qty) || 0, def = x.item_id ? Math.min(q, av.total) : 0;
       return `<tr data-i="${i}" data-q="${q}" data-av="${av.total}"><td><b>${esc(x.name)}</b>${x.item_id ? "" : '<br><small class="muted">not a stock item</small>'}</td><td class="n">${esc(q)} ${esc(x.unit || "")}</td>
@@ -9892,6 +10215,7 @@
         : status === "terminated" ? "This device was signed out by the System Admin. Enter the passkey to sign in again." : "This device was signed out. Enter the passkey to sign in again.");
     } catch (e) { /* ignore */ }
     await endAccountSession(); // also end the account sign-in on this device
+    await forgetOffline(state.user); try { await WQ.clear(state.user); } catch (e) { /* ignore */ } // v95
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
   }
   async function devCheck() {
@@ -10641,11 +10965,17 @@
     dropSession();
   }
   async function signOut(msg) {
-    if (signOut.busy) return; signOut.busy = true;
+    if (signOut.busy) return;
+    // v95 security review: changes still waiting on this phone are deleted with the sign-in (asked first when the person signs out himself)
+    const waiting = WQ.shown().length + outbox().filter((x) => x.by === state.user).length;
+    if (!msg && waiting && !confirm(trTxt(waiting === 1 ? "1 change is not sent yet. Signing out deletes it." : waiting + " changes are not sent yet. Signing out deletes them."))) return;
+    signOut.busy = true;
+    try { await WQ.clear(state.user); setOutbox(outbox().filter((x) => x.by && x.by !== state.user)); } catch (e) { /* ignore */ }
     try { if (msg) sessionStorage.setItem("gid-kicked", msg); } catch (e) { /* ignore */ }
     try { await devUpdate(deviceId(), { status: "signed out", ended_at: nowIso(), ended_by: state.user }); } catch (e) { /* ignore */ }
     try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } // v49: the next sign-in on this phone starts with a new device id
     await endAccountSession();
+    await forgetOffline(state.user); // v95: the data copy kept for no-internet use goes with the sign-in
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
   }
   // Full-page message with a Retry button (used before the app opens)
@@ -10719,8 +11049,14 @@
       if (!A.verified) {
         let r;
         try { r = await authRpc("gid_session", { p_token: A.token }); }
-        catch (e) { await netScreen(e.message); continue; }
-        if (!r.ok) { if (window.GID_SHOW_GATE) { window.GID_SHOW_GATE(r.error === "no_session" ? SIGNED_OUT_MSG : r.error === "disabled" || r.error === "rejected" ? "This account cannot sign in. Ask HR." : SIGNED_OUT_MSG); continue; } dropSession(); location.reload(); return new Promise(() => {}); }
+        catch (e) {
+          // v95: no internet: a phone that was signed in opens with its last data; the sign-in is checked again when the signal is back
+          const w = e.code === "network" ? await offlineWho(A.token) : null;
+          if (w) { Object.assign(A, { staff_id: w.staff_id, name: w.name, account_id: w.account_id, login: w.login, offline: true }); return; }
+          await netScreen(e.message); continue;
+        }
+        if (!r.ok) { try { const w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); if (w && w.staff_id) { await WQ.load(); await WQ.clear(w.staff_id); } await forgetOffline(w && w.staff_id); } catch (x) { /* ignore */ } // v95: signed out / disabled: the phone copy goes
+          if (window.GID_SHOW_GATE) { window.GID_SHOW_GATE(r.error === "no_session" ? SIGNED_OUT_MSG : r.error === "disabled" || r.error === "rejected" ? "This account cannot sign in. Ask HR." : SIGNED_OUT_MSG); continue; } dropSession(); location.reload(); return new Promise(() => {}); }
         Object.assign(A, { staff_id: r.staff_id, name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true });
         if (r.expires_at) A.expires_at = r.expires_at;
       }
@@ -11043,7 +11379,7 @@
         <button class="me-card" data-act="${act(() => openPerson(u))}" aria-label="My profile">${avatarM(u, "av lg")}<span><b class="nmb"><span class="nm">${esc(u.name)}</span>${roleBadge(u)}</b><small>${esc(u.title)}</small></span></button>
         ${untilTxt() ? `<p class="rail-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}</aside>
       <div class="scrim" data-act="${act(() => document.body.classList.remove("nav-open"))}"></div>
-      <main class="main">
+      <main class="main">${offBar()}
         <header class="head"><button class="icon menu-btn" aria-label="Open menu" data-act="${act(() => document.body.classList.toggle("nav-open"))}">${svgI("menu")}</button>
           <img class="mlogo" src="img/logo-mark.png" alt="GID">
           <div class="htitle${subLong ? " has-info" : ""}"><div class="hrow"><h1>${title}</h1>${subLong ? `<button type="button" class="hinfo-b" aria-label="About this page" aria-expanded="false" aria-controls="hinfo-t" data-act="${act(toggleHeadInfo)}">i</button>` : ""}</div>${sub ? `<p${subLong ? ' id="hinfo-t" class="hinfo"' : ""}>${sub}</p>` : ""}</div>
@@ -11109,6 +11445,7 @@
           $("#outbtn").onclick = () => signOut(); translateNow(); return;
         }
         state.user = st.id;
+        rememberWho();
       } else {
         let saved = null; try { saved = localStorage.getItem(LS_KEY + "-user"); } catch (e) { /* ignore */ }
         state.user = byId("staff", saved) ? saved : "s01";
@@ -11121,7 +11458,7 @@
       setTimeout(() => flushOutbox(true), 1500); // reports saved on this phone without internet (or before signing in again) are sent now
     } catch (e) {
       await gateOpen();
-      if (e.code === "network" || /fetch|network|load failed|timeout/i.test(e.message || "")) { await netScreen(NET_MSG); location.reload(); return; }
+      if (e.code === "network" || /fetch|network|load failed|timeout/i.test(e.message || "")) { await netScreen(e.offMsg || NET_MSG); location.reload(); return; }
       $("#app").innerHTML = `<div class="setup card"><h1>Could not start</h1><p>${esc(e.message)}</p><p class="muted">Check config.js and SETUP.md step 3.</p></div>`;
     }
   }

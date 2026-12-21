@@ -185,6 +185,14 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 95
+- Asked by Jack: offline mode. GID opens with no internet (after it was opened online once on that phone) and shows the last data with a bar "Offline · showing data from …".
+  - Site reports, progress, requests, tasks and approvals made offline wait on the phone ("Waiting to send · N") and are sent by themselves when the internet is back.
+  - An offline approval is not sent if someone else decided the step first; the person gets a message.
+  - Orders, stock and payments (Procurement, Store, PO, Mark paid) need internet.
+  - Signing out deletes the phone's copy of the data and asks before deleting changes not yet sent. A copy older than 7 days does not open offline.
+  - Tell staff: keep a screen lock on the phone, and sign out on a shared phone.
+
 ## Version 94
 - Asked by Jack: progress made simple. One "Progress" button per project replaces Update progress, Progress this week and Plan & weights.
   - Each trade: tap - or + (5% steps) or type the % done, then Save. The top shows Done and Should be.

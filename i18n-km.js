@@ -1662,3 +1662,40 @@ window.GID_KM_PATTERNS.unshift(
   [/^Progress cannot go below last week's saved progress \((.+)\)\. Ask the PM, QS or MD to correct it\.$/, (m, tr) => "វឌ្ឍនភាពមិនអាចទាបជាងវឌ្ឍនភាពដែលរក្សាទុកសប្តាហ៍មុនបានទេ (" + m[1].replace(/([A-Za-z][\w &/-]*?) (\d)/g, (_, s, d) => (tr(s) || s) + " " + d) + ")។ សូមប្រាប់ PM, QS ឬ MD ឱ្យកែ។"]
 );
 window.GID_KM_PATTERNS.unshift([/^No BOQ section found for (.+): weight 0\. Change it if needed\.$/, (m, tr) => "រកមិនឃើញផ្នែក BOQ សម្រាប់ " + m[1].split(", ").map((x) => tr(x) || x).join(", ") + "៖ ទម្ងន់ 0។ សូមកែ បើចាំបាច់។"]);
+
+// ---------- v95: work with no internet ----------
+Object.assign(window.GID_KM, {
+  "Delete": "លុប", "Bill": "វិក្កយបត្រ", "Weekly report": "របាយការណ៍ប្រចាំសប្តាហ៍", "Subcontractor payment": "ការទូទាត់អ្នកម៉ៅការបន្ត",
+  "Show what is waiting to send": "បង្ហាញអ្វីដែលកំពុងរង់ចាំផ្ញើ", "Not sent:": "មិនបានផ្ញើ៖", "Nothing is waiting.": "គ្មានអ្វីកំពុងរង់ចាំទេ។",
+  "No internet. Everything here is kept on this phone and sends by itself when the signal is back.": "គ្មានអ៊ីនធឺណិត។ អ្វីៗទាំងអស់នៅទីនេះត្រូវបានរក្សាទុកក្នុងទូរស័ព្ទនេះ ហើយនឹងផ្ញើដោយខ្លួនឯងពេលមានសេវាវិញ។",
+  "Sending by itself. A change the server refused stays here until you delete it.": "កំពុងផ្ញើដោយខ្លួនឯង។ ការកែប្រែដែលម៉ាស៊ីនមេបដិសេធ នៅទីនេះរហូតដល់អ្នកលុបវា។",
+  "Delete this change from the phone? It will not be sent.": "លុបការកែប្រែនេះចេញពីទូរស័ព្ទ? វានឹងមិនត្រូវបានផ្ញើទេ។",
+  "Deleted from this phone.": "បានលុបចេញពីទូរស័ព្ទនេះ។",
+  "Needs internet. Try again when the signal is back.": "ត្រូវការអ៊ីនធឺណិត។ សូមព្យាយាមម្តងទៀតពេលមានសេវាវិញ។",
+  "Your offline approval was not sent": "ការអនុម័តក្រៅបណ្តាញរបស់អ្នកមិនត្រូវបានផ្ញើទេ",
+  "1 saved change was sent.": "បានផ្ញើការកែប្រែដែលរក្សាទុក ១។",
+  "1 change was not sent. Tap the list to see why.": "ការកែប្រែ ១ មិនត្រូវបានផ្ញើទេ។ ចុចបញ្ជីដើម្បីមើលមូលហេតុ។",
+  "Could not save on this phone. Free some space, then try again.": "មិនអាចរក្សាទុកក្នុងទូរស័ព្ទនេះបានទេ។ សូមបង្កើតទំហំទំនេរ រួចព្យាយាមម្តងទៀត។",
+  "Offline · showing data from earlier": "ក្រៅបណ្តាញ · បង្ហាញទិន្នន័យពីមុន"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Waiting to send · (\d+)(?: · Not sent · (\d+))?$/, (m) => "រង់ចាំផ្ញើ · " + m[1] + (m[2] ? " · មិនបានផ្ញើ · " + m[2] : "")],
+  [/^Not sent · (\d+)$/, (m) => "មិនបានផ្ញើ · " + m[1]],
+  [/^(\d+) saved changes were sent\.$/, (m) => "បានផ្ញើការកែប្រែដែលរក្សាទុក " + m[1] + "។"],
+  [/^(\d+) changes were not sent\. Tap the list to see why\.$/, (m) => "ការកែប្រែ " + m[1] + " មិនត្រូវបានផ្ញើទេ។ ចុចបញ្ជីដើម្បីមើលមូលហេតុ។"],
+  [/^Offline · showing data from (.+)$/, (m) => "ក្រៅបណ្តាញ · បង្ហាញទិន្នន័យពី " + m[1]],
+  [/^Already decided by (.+) — your offline approval was not sent(?: \((.+)\))?\.$/, (m) => "បានសម្រេចរួចហើយដោយ " + (m[1] === "someone else" ? "អ្នកផ្សេង" : m[1]) + " — ការអនុម័តក្រៅបណ្តាញរបស់អ្នកមិនត្រូវបានផ្ញើទេ" + (m[2] ? " (" + m[2] + ")" : "") + "។"]
+);
+window.GID_KM_PATTERNS.push([/^(Request|Report|Progress|Project|Task|PO|Variation|Claim|Bill|Document|Defect|Inspection|Stock|Site visit|Event|Weekly report|Subcontractor payment) ([A-Z0-9][\w-]*\d[\w-]*)$/, (m, tr) => (tr(m[1]) || m[1]) + " " + m[2]]);
+Object.assign(window.GID_KM, {
+  "Needs internet for this step": "ជំហាននេះត្រូវការអ៊ីនធឺណិត",
+  "1 change is not sent yet. Signing out deletes it.": "ការកែប្រែ ១ មិនទាន់បានផ្ញើទេ។ ការចាកចេញនឹងលុបវា។",
+  "Waited more than 7 days. Check it, then delete it and do it again.": "បានរង់ចាំលើសពី ៧ ថ្ងៃ។ សូមពិនិត្យ រួចលុបវា ហើយធ្វើម្តងទៀត។",
+  "The record was not found on the server.": "រកមិនឃើញកំណត់ត្រានៅលើម៉ាស៊ីនមេទេ។",
+  "You can no longer do this step (permission or role changed).": "អ្នកមិនអាចធ្វើជំហាននេះបានទៀតទេ (សិទ្ធិ ឬតួនាទីបានផ្លាស់ប្តូរ)។",
+  "Connect to the internet to continue.": "សូមភ្ជាប់អ៊ីនធឺណិតដើម្បីបន្ត។"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\d+) changes are not sent yet\. Signing out deletes them\.$/, (m) => "ការកែប្រែ " + m[1] + " មិនទាន់បានផ្ញើទេ។ ការចាកចេញនឹងលុបវា។"],
+  [/^Could not check the record again: (.+)$/, (m) => "មិនអាចពិនិត្យកំណត់ត្រាម្តងទៀតបានទេ៖ " + m[1]]
+);
