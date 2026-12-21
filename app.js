@@ -1372,7 +1372,7 @@
   // If anything goes wrong the old picture-PDF is made instead, so a report is never lost.
   const FONTKIT_LIB = "https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js";
   const REGEN_LIB = "https://cdn.jsdelivr.net/npm/regenerator-runtime@0.14.1/runtime.js";
-  const VEC_FILES = { k400: "fonts/noto-sans-khmer-400.woff", k700: "fonts/noto-sans-khmer-700.woff", j400: "fonts/plus-jakarta-sans-400.woff", j600: "fonts/plus-jakarta-sans-600.woff", j700: "fonts/plus-jakarta-sans-700.woff", j800: "fonts/plus-jakarta-sans-800.woff" };
+  const VEC_FILES = { k400: "fonts/krasar-400.ttf", k700: "fonts/krasar-400.ttf", j400: "fonts/plus-jakarta-sans-400.woff", j600: "fonts/plus-jakarta-sans-600.woff", j700: "fonts/plus-jakarta-sans-700.woff", j800: "fonts/plus-jakarta-sans-800.woff" };
   let VEC_BYTES = null;
   const KM_CH = /[ក-៿᧠-᧿​-‍◌]/;
   async function vecLibs() {

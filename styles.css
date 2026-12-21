@@ -1,7 +1,7 @@
-/* Khmer font bundled with the app (Noto Sans Khmer, SIL Open Font License, see fonts/OFL-Noto-Sans-Khmer.txt).
+/* Khmer font bundled with the app: Krasar Regular (Anagata Type, licensed by GID; fonts/krasar-400.*). Noto Sans Khmer files kept as spares.
    Kept on our own site so Khmer always displays correctly, also in the PDF reports. */
-@font-face { font-family: "GID Khmer"; font-weight: 100 500; font-display: swap; src: url("fonts/noto-sans-khmer-400.woff2") format("woff2"); unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC; }
-@font-face { font-family: "GID Khmer"; font-weight: 600 900; font-display: swap; src: url("fonts/noto-sans-khmer-700.woff2") format("woff2"); unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC; }
+/* Khmer = Krasar (Anagata Type, licensed by GID; only Regular, the browser makes the bold) */
+@font-face { font-family: "GID Khmer"; font-weight: 400; font-display: swap; src: url("fonts/krasar-400.woff2") format("woff2"), url("fonts/krasar-400.woff") format("woff"); unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC; }
 /* GID Management System - DEMO styles
    VOICE: confident operations software for a construction firm, clear and calm
    IDEA: a site control room: dark command rail, white work tiles, one accent for "act now"
@@ -1670,7 +1670,7 @@ html[data-theme="dark"] .t-other { --c: #b2c3b7; } html[data-theme="dark"] .m-do
 .sch-allday { margin: -4px 0 12px; min-height: 40px; }
 .field.off { opacity: .45; }
 .sch-home { margin-top: 16px; }
-.km-txt { font-family: "Noto Sans Khmer", "GID Khmer", var(--font); }
+.km-txt { font-family: "GID Khmer", var(--font); }
 /* attendee picker */
 .pp { display: block; }
 .pp-top { display: flex; align-items: center; gap: 10px; margin: 4px 0; }

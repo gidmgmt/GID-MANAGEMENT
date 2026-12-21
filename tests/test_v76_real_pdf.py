@@ -79,7 +79,7 @@ async def main():
         await pg.locator("#modal .btn", has_text="PDF ខ្មែរ").click(); await pg.wait_for_timeout(400)
         await get_pdf(pg, lambda: pg.click("#pw-int"), "/tmp/v76t-km.pdf")
         raw, fonts, n = pdf_info("/tmp/v76t-km.pdf"); t = pdf_text("/tmp/v76t-km.pdf")
-        check("NotoSansKhmer" in fonts, "Khmer PDF embeds Noto Sans Khmer")
+        check("Krasar" in fonts, "Khmer PDF embeds Krasar")
         check("ទំនាក់ទំនង" in t.replace("​", "") or "ទំនាក់" in t, "Khmer words with marks are written (ទំនាក់ទំនង)")
         # site daily report PDF
         await login(pg, "s01", "daily"); await pg.wait_for_timeout(500)

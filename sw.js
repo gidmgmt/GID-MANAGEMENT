@@ -8,7 +8,7 @@ const CACHE = "gid-shell-" + V, LIBS = "gid-libs-1";
 const q = "?v=" + V;
 const SHELL = ["./", "index.html", "app.js" + q, "data.js" + q, "i18n-km.js" + q, "i18n.js" + q, "map.js" + q, "help.js" + q, "splash-particles.js" + q,
   "config.js" + q, "styles.css" + q, "manifest.webmanifest", "img/logo-landscape.png", "img/logo-mark.png", "img/logo-square.png", "img/icon-64.png",
-  "img/icon-192.png", "img/apple-touch-icon.png", "fonts/noto-sans-khmer-400.woff2", "fonts/noto-sans-khmer-700.woff2"];
+  "img/icon-192.png", "img/apple-touch-icon.png", "fonts/krasar-400.woff2", "fonts/krasar-400.woff"];
 // libraries from public CDNs (Supabase client, PDF / Excel / map tools, web fonts): kept once used, refreshed in the background
 const LIB_HOSTS = /^(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)$/;
 
