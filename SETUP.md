@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 106
+
+- GID Chat voice messages are faster: a short voice message (up to about 80 seconds) is sent straight inside the message, with no file upload; the microphone stays ready for 30 seconds so the next voice message starts at once; sound is recorded smaller (still clear for speech).
+- Android app 1.1 (new APK): the microphone now works for voice messages. Uninstall the old app first, then install the new APK.
+- No database change. No Reset demo needed.
+
 ## Version 105
 
 - **GID Chat** (Chat in the bottom bar on the phone; alerts moved to the bell at the top): one group chat per project (made automatically for the project team), private 1-to-1 chats, your own groups. Text, @mentions, photos, files, voice messages, and "Send to chat" on requests, site reports, tasks and documents. No voice or video calls.

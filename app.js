@@ -3931,12 +3931,26 @@
       await chatSend(rid, { kind: "file", attachments: [{ ref, name: f.name, type: f.type || "application/octet-stream", size: f.size }] }); }
     catch (e) { toast("Could not send: " + chatErr(e), true); }
   }
+  // v106: the microphone stays open for 30 s after a voice message, so the next one starts at once
+  const CHAT_MIC = { stream: null, idle: 0 };
+  async function chatMic() {
+    clearTimeout(CHAT_MIC.idle);
+    if (CHAT_MIC.stream && CHAT_MIC.stream.getAudioTracks().some((t) => t.readyState === "live")) return CHAT_MIC.stream;
+    CHAT_MIC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    return CHAT_MIC.stream;
+  }
+  function chatMicIdle(now) {
+    clearTimeout(CHAT_MIC.idle);
+    const stop = () => { if (CHAT_MIC.stream) CHAT_MIC.stream.getTracks().forEach((t) => t.stop()); CHAT_MIC.stream = null; };
+    if (now) stop(); else CHAT_MIC.idle = setTimeout(stop, 30000);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !CHAT.rec) chatMicIdle(true); });
   // voice: hold the mic, release = send, slide left or ✕ = cancel, 2 minutes at most
   function chatVoiceWire(send, rid) {
     const bar = $("#chat-recbar"), comp = $("#chat-comp"), timeEl = $("#chat-rect");
     let x0 = 0;
     const finish = (keep) => { const R = CHAT.rec; if (!R) return; CHAT.rec = null; clearInterval(R.tick); clearTimeout(R.max); R.keep = keep; bar.hidden = true; comp.classList.remove("recording");
-      if (R.mr && R.mr.state !== "inactive") { try { R.mr.stop(); } catch (e) { /* ignore */ } } else if (R.stream) R.stream.getTracks().forEach((t) => t.stop()); };
+      if (R.mr && R.mr.state !== "inactive") { try { R.mr.stop(); } catch (e) { /* ignore */ } } else if (R.stream) chatMicIdle(); };
     const start = async (e) => {
       if ($("#chat-in").value.trim() || CHAT.rec) return;
       if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("Voice messages do not work on this browser.", true); return; }
@@ -3946,19 +3960,21 @@
       bar.hidden = false; comp.classList.add("recording"); timeEl.textContent = "0:00"; translateNow(bar);
       R.tick = setInterval(() => { timeEl.textContent = chatDur((Date.now() - R.at) / 1000); }, 250);
       R.max = setTimeout(() => finish(true), 120000);
-      try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      try { R.stream = await chatMic(); }
       catch (x) { if (CHAT.rec === R) finish(false); toast("Allow the microphone to send voice messages.", true); return; }
-      if (CHAT.rec !== R) { R.stream.getTracks().forEach((t) => t.stop()); return; } // let go before the microphone opened
+      if (CHAT.rec !== R) { chatMicIdle(); return; } // let go before the microphone opened
       const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (x) { return false; } }) || "";
-      try { R.mr = new MediaRecorder(R.stream, type ? { mimeType: type } : undefined); } catch (x) { finish(false); toast("Voice messages do not work on this browser.", true); return; }
+      try { R.mr = new MediaRecorder(R.stream, Object.assign({ audioBitsPerSecond: 24000 }, type ? { mimeType: type } : {})); } catch (x) { finish(false); toast("Voice messages do not work on this browser.", true); return; }
       R.mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) R.chunks.push(ev.data); };
       R.mr.onstop = async () => {
-        if (R.stream) R.stream.getTracks().forEach((t) => t.stop());
+        chatMicIdle();
         const dur = (Date.now() - R.at) / 1000;
         if (!R.keep) return;
         if (dur < 1) { toast("Hold the mic to record a voice message"); return; }
         const mt = (R.mr.mimeType || type || "audio/webm").split(";")[0], blob = new Blob(R.chunks, { type: mt });
-        try { UPLOAD_PROJECT = chatFolder(rid); const ref = await storeFile(await readData(blob), "chat-voice." + (/mp4|aac/.test(mt) ? "m4a" : "webm"));
+        // v106: a short voice message (up to ~250 KB, about 80 s) is sent inside the message itself: no file upload, sends at once
+        try { UPLOAD_PROJECT = chatFolder(rid); const data = await readData(blob);
+          const ref = blob.size <= 250000 && /^data:audio\//.test(data) ? data : await storeFile(data, "chat-voice." + (/mp4|aac/.test(mt) ? "m4a" : "webm"));
           await chatSend(rid, { kind: "voice", attachments: [{ ref, name: "voice", type: mt, size: blob.size, dur: Math.round(dur) }] }); }
         catch (x) { toast("Could not send: " + chatErr(x), true); }
       };
