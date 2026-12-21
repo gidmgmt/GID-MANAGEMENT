@@ -83,7 +83,9 @@ async def main():
         # ---- stickers ----
         await pg.locator("#chat-ep [data-ept='stk']").click(); await pg.wait_for_selector("#chat-ep .ep-s svg")
         check(await pg.locator("#chat-ep .ep-s").count() == 8, "sticker set shows 8 stickers")
-        check(await pg.locator("#chat-ep .ep-sets button").count() == 3, "3 sticker sets (Builder, Dee, Stamps)")
+        check(await pg.locator("#chat-ep .ep-sets button").count() == 4, "4 sticker sets (Team, Builder, Dee, Stamps)")
+        check(await pg.locator("#chat-ep .ep-s image").count() == 8, "Team set opens first with 8 photo stickers")
+        check(await pg.evaluate("Promise.all([1,2,3,4,5,6,7,8].map(n => fetch('img/stk/d'+n+'.webp').then(r => r.ok))).then(a => a.every(Boolean))"), "Team sticker pictures are served")
         await pg.screenshot(path=f"{SHOTS}/02-sticker-panel-phone.png")
         for s in ("b", "c"):
             await pg.locator(f"#chat-ep [data-eps='{s}']").click(); await pg.wait_for_timeout(100)

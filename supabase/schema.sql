@@ -4047,7 +4047,7 @@ begin
     if new.kind not in ('text', 'photo', 'file', 'voice', 'record', 'sticker') then raise exception 'chat_bad_kind'; end if;
     -- v107 sticker: body = one sticker key (set a/b/c, number 1-8, e.g. 'c3'), no files, no linked record
     if new.kind = 'sticker' then
-      if coalesce(new.body, '') !~ '^[abc][1-8]$' then raise exception 'chat_bad_sticker'; end if;
+      if coalesce(new.body, '') !~ '^[abcd][1-8]$' then raise exception 'chat_bad_sticker'; end if;
       if new.attachments is not null and jsonb_typeof(new.attachments) <> 'null' and new.attachments <> '[]'::jsonb then raise exception 'chat_bad_sticker'; end if;
       if new.record is not null and jsonb_typeof(new.record) <> 'null' then raise exception 'chat_bad_sticker'; end if;
     end if;
@@ -4248,7 +4248,7 @@ create policy "chat update" on public.chat_reactions for update to anon, authent
 -- 5) Guard behaviour without touching data (rolls back). Run as a whole in the SQL editor. The editor runs as the owner,
 --    so the guards let it through; this only checks the sticker key pattern and the emoji pattern used by the guards.
 --    Expect: c3 true, d1 false, a9 false, 'c3 ' false | 👍 true, 👨‍👩‍👧 true, '<b>' false, 'a b' false, 17 chars false.
--- select 'c3' ~ '^[abc][1-8]$', 'd1' ~ '^[abc][1-8]$', 'a9' ~ '^[abc][1-8]$', 'c3 ' ~ '^[abc][1-8]$',
+-- select 'c3' ~ '^[abcd][1-8]$', 'd1' ~ '^[abc][1-8]$', 'a9' ~ '^[abc][1-8]$', 'c3 ' ~ '^[abc][1-8]$',
 --        '👍' ~ '^[^<>[:space:]]{1,16}$', '👨‍👩‍👧' ~ '^[^<>[:space:]]{1,16}$', '<b>' ~ '^[^<>[:space:]]{1,16}$',
 --        'a b' ~ '^[^<>[:space:]]{1,16}$', repeat('x', 17) ~ '^[^<>[:space:]]{1,16}$';
 --
@@ -4258,3 +4258,24 @@ create policy "chat update" on public.chat_reactions for update to anon, authent
 --    changed (the update rule hides other people's rows).
 
 notify pgrst, 'reload schema';
+
+-- GID Management System · update v108 (asked by Jack, 22 Dec 2026): sticker set D "Team" (GID staff 3D avatars, d1..d8).
+-- Changes only the sticker key pattern in chat_messages_guard ([abc] -> [abcd]) and adds the d1..d8 labels to the Telegram
+-- copy in chat_message_notify. Everything else in both functions stays as in update-v107.sql. Safe to run twice.
+do $$
+declare def text;
+begin
+  def := pg_get_functiondef('public.chat_messages_guard()'::regprocedure);
+  if position('^[abc][1-8]$' in def) > 0 then execute replace(def, '^[abc][1-8]$', '^[abcd][1-8]$'); end if;
+  def := pg_get_functiondef('public.chat_message_notify()'::regprocedure);
+  if position('''d1''' in def) = 0 then
+    execute replace(def, $o$when 'c1' then 'Approved'$o$,
+      $n$when 'd1' then 'OK boss!' when 'd2' then 'Thank you!' when 'd3' then 'On my way!' when 'd4' then 'Done!'
+            when 'd5' then 'Good morning!' when 'd6' then 'Let me check' when 'd7' then 'Lunch time!' when 'd8' then 'Great job!'
+            when 'c1' then 'Approved'$n$);
+  end if;
+end $$;
+-- Check: expect true, true, 1
+-- select position('^[abcd][1-8]$' in pg_get_functiondef('public.chat_messages_guard()'::regprocedure)) > 0,
+--        position('''d8'' then ''Great job!''' in pg_get_functiondef('public.chat_message_notify()'::regprocedure)) > 0,
+--        (select count(*) from pg_trigger where tgname = 'chat_messages_guard');

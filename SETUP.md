@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 108
+
+- GID Chat: new sticker set "Team" (opens first in the Stickers tab): 8 stickers made from three GID staff 3D avatars: OK boss, Thank you, On my way, Done, Good morning, Let me check, Lunch time, Great job. Labels in Khmer in Khmer mode; Telegram copies say "Sticker: <name>".
+- Database: update-v108.sql (already run). No Reset demo needed.
+
 ## Version 107
 
 - GID Chat: emoji button next to the message box (the full emoji set, search, recent ones), reactions (hold a message: 👍 ✅ 🙏 😊 💪 ⚠️ or any emoji; tap a reaction to add or remove yours, hold it to see who reacted), and stickers: Builder (Bong Kong), Dee (the GID diamond) and Stamps (English + Khmer), 8 each. Sticker labels show in Khmer in Khmer mode. Telegram copies say "Sticker: <name>".

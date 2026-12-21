@@ -72,8 +72,12 @@
     ["c5", "URGENT", "បន្ទាន់", 0, -6], ["c6", "DONE", "រួចរាល់", 0, 4], ["c7", "ON HOLD", "ផ្អាកសិន", 0, -5], ["c8", "CALL ME", "តេមកខ្ញុំ", 0, 6]];
   const stampEn = { c1: "Approved", c2: "Checked", c3: "Received", c4: "Need fix", c5: "Urgent", c6: "Done", c7: "On hold", c8: "Call me" };
 
+  // set D "Team": GID staff 3D avatars (pictures in img/stk/, approved by Jack 22 Dec 2026); the label pill is drawn here (EN/KM)
+  const D = [["d1", "OK boss!", "បាទបង!"], ["d2", "Thank you!", "អរគុណ!"], ["d3", "On my way!", "កំពុងមក!"], ["d4", "Done!", "រួចហើយ!"],
+    ["d5", "Good morning!", "អរុណសួស្តី!"], ["d6", "Let me check", "ចាំពិនិត្យ"], ["d7", "Lunch time!", "ម៉ោងបាយ!"], ["d8", "Great job!", "ល្អណាស់!"]];
   const BY = {};
   A.concat(B).forEach((s) => { BY[s[0]] = { key: s[0], en: s[1], km: s[2], art: s[3], px: s[4], pw: s[5] }; });
+  D.forEach((s) => { const pw = Math.round(s[1].length * 5.6 + 16); BY[s[0]] = { key: s[0], en: s[1], km: s[2], img: "img/stk/" + s[0] + ".webp", px: Math.round(60 - pw / 2), pw }; });
   C.forEach((s) => { BY[s[0]] = { key: s[0], en: stampEn[s[0]], km: s[2], caps: s[1], amber: !!s[3], rot: s[4], stamp: true }; });
 
   // Khmer width guess: subscripts (coeng + consonant) and most vowel signs sit above/below and add no width
@@ -103,7 +107,7 @@
     document.body.appendChild(box);
   }
   window.GID_STICKERS = {
-    sets: [["a", "Builder"], ["b", "Dee"], ["c", "Stamps"]],
+    sets: [["d", "Team"], ["a", "Builder"], ["b", "Dee"], ["c", "Stamps"]],
     keys: Object.keys(BY),
     has: (k) => Object.prototype.hasOwnProperty.call(BY, k),
     inSet: (set) => Object.keys(BY).filter((k) => k[0] === set),
@@ -114,7 +118,7 @@
       const s = Object.prototype.hasOwnProperty.call(BY, k) ? BY[k] : null; if (!s) return null;
       ensureDefs();
       const lab = lang === "km" ? s.km : s.en;
-      return `<svg class="gidst${cls ? " " + cls : ""}" viewBox="0 0 120 120" role="img" aria-label="${xmlEsc(lab)}">${s.stamp ? stamp(s) : '<use href="#gidst-bg"/>' + s.art + pill(s, lang)}</svg>`;
+      return `<svg class="gidst${cls ? " " + cls : ""}" viewBox="0 0 120 120" role="img" aria-label="${xmlEsc(lab)}">${s.stamp ? stamp(s) : s.img ? `<image href="${xmlEsc(s.img)}" x="0" y="0" width="120" height="107" preserveAspectRatio="xMidYMid meet"/>` + pill(s, lang) : '<use href="#gidst-bg"/>' + s.art + pill(s, lang)}</svg>`;
     }
   };
 })();

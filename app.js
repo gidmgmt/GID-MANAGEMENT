@@ -4056,7 +4056,7 @@
   // an emoji from the list (or a reaction read back from the database): short, no letters, nothing that could make HTML
   const CHAT_EMO_OK = (e) => typeof e === "string" && e.length > 0 && e.length <= 32 && !/[\s<>"'`&\\A-Za-z]/.test(e) && !/\p{L}/u.test(e);
   const EMO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.3 14.2c.9 1.4 2.2 2.1 3.7 2.1s2.8-.7 3.7-2.1"/><circle cx="9" cy="9.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.8" r="1" fill="currentColor" stroke="none"/></svg>`;
-  const EMO = { tab: "emoji", set: "a", mode: "insert", target: "", flat: null, q: "" };
+  const EMO = { tab: "emoji", set: "d", mode: "insert", target: "", flat: null, q: "" };
   const chatRx = () => (Array.isArray(db.chat_reactions) ? db.chat_reactions : (db.chat_reactions = [])); // old demo data has no reactions yet
   // ---- stickers (stickers.js is read the first time Chat opens) ----
   function chatStkLoad() {

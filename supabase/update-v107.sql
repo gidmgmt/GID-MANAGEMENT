@@ -19,7 +19,7 @@ begin
     if new.kind not in ('text', 'photo', 'file', 'voice', 'record', 'sticker') then raise exception 'chat_bad_kind'; end if;
     -- v107 sticker: body = one sticker key (set a/b/c, number 1-8, e.g. 'c3'), no files, no linked record
     if new.kind = 'sticker' then
-      if coalesce(new.body, '') !~ '^[abc][1-8]$' then raise exception 'chat_bad_sticker'; end if;
+      if coalesce(new.body, '') !~ '^[abcd][1-8]$' then raise exception 'chat_bad_sticker'; end if;
       if new.attachments is not null and jsonb_typeof(new.attachments) <> 'null' and new.attachments <> '[]'::jsonb then raise exception 'chat_bad_sticker'; end if;
       if new.record is not null and jsonb_typeof(new.record) <> 'null' then raise exception 'chat_bad_sticker'; end if;
     end if;
@@ -220,7 +220,7 @@ create policy "chat update" on public.chat_reactions for update to anon, authent
 -- 5) Guard behaviour without touching data (rolls back). Run as a whole in the SQL editor. The editor runs as the owner,
 --    so the guards let it through; this only checks the sticker key pattern and the emoji pattern used by the guards.
 --    Expect: c3 true, d1 false, a9 false, 'c3 ' false | 👍 true, 👨‍👩‍👧 true, '<b>' false, 'a b' false, 17 chars false.
--- select 'c3' ~ '^[abc][1-8]$', 'd1' ~ '^[abc][1-8]$', 'a9' ~ '^[abc][1-8]$', 'c3 ' ~ '^[abc][1-8]$',
+-- select 'c3' ~ '^[abcd][1-8]$', 'd1' ~ '^[abc][1-8]$', 'a9' ~ '^[abc][1-8]$', 'c3 ' ~ '^[abc][1-8]$',
 --        '👍' ~ '^[^<>[:space:]]{1,16}$', '👨‍👩‍👧' ~ '^[^<>[:space:]]{1,16}$', '<b>' ~ '^[^<>[:space:]]{1,16}$',
 --        'a b' ~ '^[^<>[:space:]]{1,16}$', repeat('x', 17) ~ '^[^<>[:space:]]{1,16}$';
 --
