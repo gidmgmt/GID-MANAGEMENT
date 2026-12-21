@@ -1564,7 +1564,7 @@ Object.assign(window.GID_KM, {
   "Cabling": "ទាញខ្សែ", "Testing": "តេស្ត", "Started": "បានចាប់ផ្តើម", "About half done": "ធ្វើបានប្រហែលពាក់កណ្តាល", "Mostly done": "ជិតរួច",
   "Finished and checked": "រួចរាល់ និងពិនិត្យរួច",
   // S-curve panel
-  "Actual (ticked)": "ជាក់ស្តែង (បានធីក)", "Difference": "ភាពខុសគ្នា", "progress saved before weekly ticks": "វឌ្ឍនភាពរក្សាទុកមុនការធីកប្រចាំសប្តាហ៍", "Update progress": "ធ្វើបច្ចុប្បន្នភាពវឌ្ឍនភាព", "Progress for PM and QS": "វឌ្ឍនភាពសម្រាប់ PM និង QS", "Designers: tasks then daily report": "អ្នករចនា៖ ការងារ រួចរបាយការណ៍ប្រចាំថ្ងៃ", "from the project's progress (no weekly save yet)": "ពីវឌ្ឍនភាពគម្រោង (មិនទាន់រក្សាទុកប្រចាំសប្តាហ៍)", "estimate: follows the plan shape, no progress saved that week": "ការប៉ាន់ស្មាន៖ តាមរាងផែនការ មិនបានរក្សាទុកវឌ្ឍនភាពសប្តាហ៍នោះ",
+  "Actual (ticked)": "ជាក់ស្តែង (បានធីក)", "Difference": "ភាពខុសគ្នា", "progress saved before weekly ticks": "វឌ្ឍនភាពរក្សាទុកមុនការធីកប្រចាំសប្តាហ៍", "Update progress": "ធ្វើបច្ចុប្បន្នភាពវឌ្ឍនភាព", "Total spent": "ចំណាយសរុប", "Total paid": "បានបង់សរុប", "Progress for PM and QS": "វឌ្ឍនភាពសម្រាប់ PM និង QS", "Designers: tasks then daily report": "អ្នករចនា៖ ការងារ រួចរបាយការណ៍ប្រចាំថ្ងៃ", "from the project's progress (no weekly save yet)": "ពីវឌ្ឍនភាពគម្រោង (មិនទាន់រក្សាទុកប្រចាំសប្តាហ៍)", "estimate: follows the plan shape, no progress saved that week": "ការប៉ាន់ស្មាន៖ តាមរាងផែនការ មិនបានរក្សាទុកវឌ្ឍនភាពសប្តាហ៍នោះ",
   "from the trades' dates": "ពីកាលបរិច្ឆេទរបស់ជំនាញ", "standard S (no plan yet)": "S ស្តង់ដារ (មិនទាន់មានផែនការ)",
   "Actual (one point each Sunday)": "ជាក់ស្តែង (មួយចំណុចរៀងរាល់ថ្ងៃអាទិត្យ)", "Week with no progress saved": "សប្តាហ៍មិនបានរក្សាទុកវឌ្ឍនភាព",
   "Holiday, not counted": "ថ្ងៃបុណ្យ មិនគិត", "Hide old plan": "លាក់ផែនការចាស់", "Show old plan": "បង្ហាញផែនការចាស់", "not saved": "មិនបានរក្សាទុក",
@@ -1697,5 +1697,7 @@ Object.assign(window.GID_KM, {
 });
 window.GID_KM_PATTERNS.unshift(
   [/^(\d+) changes are not sent yet\. Signing out deletes them\.$/, (m) => "ការកែប្រែ " + m[1] + " មិនទាន់បានផ្ញើទេ។ ការចាកចេញនឹងលុបវា។"],
-  [/^Could not check the record again: (.+)$/, (m) => "មិនអាចពិនិត្យកំណត់ត្រាម្តងទៀតបានទេ៖ " + m[1]]
+  [/^Could not check the record again: (.+)$/, (m) => "មិនអាចពិនិត្យកំណត់ត្រាម្តងទៀតបានទេ៖ " + m[1]],
+  [/^(\d+) bills?( · all projects)?$/, (m) => "វិក្កយបត្រ " + m[1] + (m[2] ? " · គម្រោងទាំងអស់" : "")],
+  [/^([\d.]+)% of spent · (.+) not paid$/, (m) => m[1] + "% នៃការចំណាយ · " + m[2] + " មិនទាន់បង់"]
 );

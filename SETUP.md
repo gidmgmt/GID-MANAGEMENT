@@ -185,6 +185,10 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 100
+- Bug (Jack): a site report now counts for the person, whatever project it was sent from (another project or a typed "Other project"). Meas Oukdom's End of day from GPP villa now shows ticked; reminders no longer list people who reported from another site. Database: update-v100.sql (reminder check).
+- Asked by Jack: Dashboard → Money has two new cards, Total spent (payables sheet column F) and Total paid (column G), for the project picked or all projects.
+
 ## Version 99
 - Asked by Jack: Khmer text uses the Krasar font (Regular; bold is made by the phone) on all screens and in Khmer PDFs. PowerPoint files keep Noto Sans Khmer for clients' computers.
 

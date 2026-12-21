@@ -3606,7 +3606,7 @@
     const t = ppNow();
     let next = null, otNext = null;
     const rows = projs.map((p) => {
-      const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === u.id && d.project_id === p.id && d.report_date === today());
+      const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === u.id && d.report_date === today()); // v100: a report counts for the person, whatever project it was sent from
       const got = (ss) => rs.find((d) => (d.session || "End of day") === ss);
       const pills = SESSIONS.map((ss) => {
         const r = got(ss);
@@ -4684,7 +4684,7 @@
   function siteExpected(u) {
     const seen = new Set();
     return db.project_members.filter((m) => { const s = byId("staff", m.staff_id), k = m.project_id + "|" + m.staff_id; if (!s || !isSiteEng(s) || !inScope(u, m.project_id) || seen.has(k)) return false; seen.add(k); return true; })
-      .map((m) => { const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === m.staff_id && d.project_id === m.project_id && d.report_date === today());
+      .map((m) => { const rs = db.daily_reports.filter((d) => d.kind !== "Design" && d.author_id === m.staff_id && d.report_date === today()); // v100 (Jack): per person, any project (or typed "other project")
         return { m, rs, done: rs.find((d) => d.session === "End of day") || rs[0] }; });
   }
   function designExpected() {
@@ -8870,6 +8870,8 @@
     const D = arapData(u, pids, only), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
     const arT = sum(D.ar, (x) => x.bal), apT = sum(D.ap, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
     const apWeek = sum(D.ap.filter((x) => x.due && x.due <= wk), (x) => x.bal), net = arT - apT;
+    // v100 (asked by Jack): spending totals = payables sheet column F (Amount) and G (Paid) + app bills, for the project picked (or all)
+    const spT = sum(D.apAll, (x) => Number(x.amount) || 0), pdT = sum(D.apAll, (x) => Math.min(Number(x.paid) || 0, Number(x.amount) || 0)), nB = D.apAll.length;
     const seg = (k, l) => `<button class="${v === k ? "on" : ""}" data-act="${act(() => { state.tab.arap = k; render(); })}">${esc(l)}</button>`;
     const fm = isFinanceMgr(u), sh = AP.sheet;
     const tools = sh && sh.demo ? `<span class="muted small">Demo: sample sheet rows</span>`
@@ -8891,6 +8893,7 @@
     });
     return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="arap-h">${psel}<div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div></div>
       <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} due within 7 days</span>` : "nothing due this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
+      <div class="apks apks2">${kp("Total spent", spT, nB + (nB === 1 ? " bill" : " bills") + (only ? "" : " · all projects"), "sp")}${kp("Total paid", pdT, spT > 0 ? Math.round(pdT / spT * 1000) / 10 + "% of spent · " + money(Math.max(0, spT - pdT)) + " not paid" : "—", "pd")}</div>
       <div class="legend-row"><span><i style="background:var(--s2)"></i>${v === "age" ? "Clients owe us" : "Billed to clients"}</span><span><i style="background:#e0a100"></i>${v === "age" ? "We owe" : "Bills received"}</span><span class="aptools">${tools}</span></div>
       <div class="fig" id="arapfig"><svg role="img" aria-label="Receivable and payable"></svg><div class="tip"></div></div>
       ${AP.err ? `<p class="muted small">Payables sheet: ${esc(AP.err)}</p>` : AP.readAt && sh && !sh.demo ? `<p class="muted small">Payables sheet read ${esc(new Date(AP.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}${v === "age" ? " · tap a bar to see the bills" : ""}</p>` : v === "age" ? '<p class="muted small">Tap a bar to see the bills.</p>' : ""}</section>`;
