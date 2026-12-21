@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 107
+
+- GID Chat: emoji button next to the message box (the full emoji set, search, recent ones), reactions (hold a message: 👍 ✅ 🙏 😊 💪 ⚠️ or any emoji; tap a reaction to add or remove yours, hold it to see who reacted), and stickers: Builder (Bong Kong), Dee (the GID diamond) and Stamps (English + Khmer), 8 each. Sticker labels show in Khmer in Khmer mode. Telegram copies say "Sticker: <name>".
+- Stamps are only pictures: they do not approve anything in the system.
+- Database: update-v107.sql (already run). No Reset demo needed.
+
 ## Version 106
 
 - GID Chat voice messages are faster: a short voice message (up to about 80 seconds) is sent straight inside the message, with no file upload; the microphone stays ready for 30 seconds so the next voice message starts at once; sound is recorded smaller (still clear for speech).

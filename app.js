@@ -116,8 +116,9 @@
     },
     async loadAllRemote() {
       // All tables are read at the same time (one round trip instead of 22 in a row)
-      const names = Object.keys(TABLES).filter((t) => t !== "chat_messages"); // v103: chat messages are read per room (newest 50), never all at once
+      const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too)
       if (!db.chat_messages) db.chat_messages = [];
+      if (!db.chat_reactions) db.chat_reactions = [];
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
@@ -3518,7 +3519,7 @@
   // Messages: text with @mentions, photos, files, voice (hold the mic), record cards (🔗 request, report, task, document).
   // Shared database: rooms are only made by the server (gid_chat_sync / gid_chat_direct / gid_chat_group); messages are read
   // per room (newest 50, "Load older") plus a light list query; no live connection, so the app asks every few seconds.
-  const CHAT = { syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: false, marking: false, f: "all", q: "" };
+  const CHAT = { rxSince: {}, syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: false, marking: false, f: "all", q: "" };
   const tms = (s) => (s ? Date.parse(s) || 0 : 0);
   const chatOk = () => Array.isArray(db.chat_rooms) && Array.isArray(db.chat_members) && Array.isArray(db.chat_messages);
   // anyone with an account can chat (not the Cleaner with no access); leavers never
@@ -3532,7 +3533,8 @@
   const chatOther = (r, u) => { const oid = String(r.direct_key || "").split("|").find((x) => x && x !== u.id) || (chatMembers(r.id).find((m) => m.staff_id !== u.id) || {}).staff_id; return byId("staff", oid) || null; };
   const CHAT_ERR = { chat_member_denied: "You are not in this chat.", chat_use_rpc: "Please try again from the Chat page.", chat_bad_kind: "This kind of message cannot be sent.",
     not_signed_in: "Please sign in again.", chat_bad_person: "This person cannot chat.", chat_title_required: "Type a group name.",
-    chat_no_access: "You do not have access to Chat.", chat_group_too_big: "A group can have at most 100 people.", chat_bad_attachment: "This file cannot be sent.", chat_bad_record: "This record cannot be shared." };
+    chat_no_access: "You do not have access to Chat.", chat_group_too_big: "A group can have at most 100 people.", chat_bad_attachment: "This file cannot be sent.", chat_bad_record: "This record cannot be shared.",
+    chat_bad_emoji: "This emoji cannot be used.", chat_reaction_no_message: "This message is not available any more.", chat_bad_sticker: "This sticker cannot be sent." };
   const chatErr = (e) => { const s = String((e && e.message) || e || ""); const k = Object.keys(CHAT_ERR).find((x) => s.includes(x)); return k ? CHAT_ERR[k] : s; };
   function chatTitle(r, u) {
     if (r.kind === "project") { const p = byId("projects", r.project_id); return (p ? p.code : r.title || "Project") + " · team"; }
@@ -3566,6 +3568,7 @@
     if (!m) return "No messages yet";
     if (m.removed_at) return "Message deleted";
     const a = (m.attachments || [])[0] || {};
+    if (m.kind === "sticker") return chatStkLabel(m.body);
     return m.kind === "photo" ? "📷 Photo" : m.kind === "file" ? "📎 " + (a.name || "File") : m.kind === "voice" ? "🎤 Voice message" : m.kind === "record" ? "🔗 " + chatRecLabel(m.record || {}) : String(m.body || "");
   }
   const ppDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" });
@@ -3600,7 +3603,7 @@
   // (5 minutes overlap: phones' clocks differ), members (read marks) and rooms
   const chatQ = (iso) => '"' + iso + '"';
   const chatMax = (rows, base) => rows.reduce((a, m) => Math.max(a, tms(m.created_at), tms(m.edited_at), tms(m.removed_at)), base || 0);
-  async function chatPull(rid, all) {
+  async function chatPull(rid, all, rxFull) {
     if (Store.mode !== "supabase" || !Store.client || offlineNow() || !chatOk() || CHAT.busy) return false;
     CHAT.busy = true;
     try {
@@ -3619,6 +3622,7 @@
       if (!res[1].error) ch = chatMerge("chat_members", res[1].data || []) || ch;
       if (res[2] && !res[2].error) ch = chatMerge("chat_rooms", res[2].data || []) || ch;
       if (res[3] && !res[3].error) db.staff_presence = res[3].data || [];
+      if (rid) ch = (await chatRxPull(rid, rxFull)) || ch;
       return ch;
     } catch (e) { return false; } finally { CHAT.busy = false; }
   }
@@ -3628,9 +3632,25 @@
     if (first) q = q.lt("created_at", first.created_at);
     const { data, error } = await q; if (error) { toast(chatErr(error), true); return; }
     CHAT.more[rid] = (data || []).length >= 50; chatMerge("chat_messages", data || []);
+    if ((data || []).length) { try { const rx = await Store.client.from("chat_reactions").select("*").in("message_id", data.map((x) => x.id)).limit(3000); if (!rx.error) chatMerge("chat_reactions", rx.data || []); } catch (e) { /* shown next time */ } }
     const box = $("#chat-msgs"); if (box) { const h0 = box.scrollHeight; chatPaint(); box.scrollTop = box.scrollHeight - h0; }
   }
+  // v107 reactions of an open room: rows added or taken off since the last look; every ~20 s (and the first time) all the
+  // reactions of the messages loaded here, so a reaction put back on (removed_at back to empty) is seen too
+  async function chatRxPull(rid, full) {
+    if (Store.mode !== "supabase" || !Store.client) return false;
+    const base = CHAT.rxSince[rid], msgs = chatMsgs(rid); if (!msgs.length) return false;
+    try {
+      let q = Store.client.from("chat_reactions").select("*").eq("room_id", rid);
+      if (base && !full) { const t = chatQ(new Date(base - 300000).toISOString()); q = q.or(`created_at.gt.${t},removed_at.gt.${t}`); }
+      else q = q.gte("created_at", msgs[0].created_at);
+      const { data, error } = await q.limit(3000); if (error) return false;
+      CHAT.rxSince[rid] = (data || []).reduce((a, x) => Math.max(a, tms(x.created_at), tms(x.removed_at)), base || Date.now() - 60000);
+      return chatMerge("chat_reactions", data || []);
+    } catch (e) { return false; }
+  }
   function chatMerge(t, rows) {
+    if (!Array.isArray(db[t])) db[t] = [];
     let ch = false; const T = db[t];
     rows.forEach((r) => { const x = T.find((y) => y.id === r.id); if (!x) { T.push(r); ch = true; return; } if (x._pending) return;
       if (Object.keys(r).some((k) => JSON.stringify(x[k]) !== JSON.stringify(r[k]))) { Object.assign(x, r); ch = true; } });
@@ -3800,10 +3820,12 @@
         inner += h ? `<a class="cm-file" href="${esc(h)}" target="_blank" rel="noopener" download="${esc(a.name || "file")}">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>${esc(chatSize(a.size))}</small></span></a>`
           : `<div class="cm-file">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>File unavailable</small></span></div>`; });
       if (m.kind === "record" && m.record) inner += `<div class="cm-rec"><span class="cm-rl">🔗 <span class="notr">${esc(chatRecLabel(m.record))}</span></span><button type="button" class="cm-ro" data-rec="${esc(m.id)}">Open →</button></div>`;
-      if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id)}</div>`;
+      if (m.kind === "sticker") inner += chatStkHtml(m.body);
+      else if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id)}</div>`;
     }
+    const rx = m.removed_at || m._pending ? "" : chatRxHtml(m, u); // a deleted message shows no reactions
     const tick = mine ? (m._pending ? `<i class="cm-k wait" title="Waiting to send">${svgI("clock")}</i>` : readBy(m) ? '<i class="cm-k read" title="Seen">✓✓</i>' : '<i class="cm-k" title="Sent">✓</i>') : "";
-    return day + `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span></div>${mine && !m.removed_at && !m._pending ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
+    return day + `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}${m.kind === "sticker" && !m.removed_at ? " stk" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}${rx}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span></div>${mine && !m.removed_at && !m._pending ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
   }
   function chatMsgsHtml(u, r) {
     const list = chatMsgs(r.id), others = chatMembers(r.id).filter((x) => x.staff_id !== u.id);
@@ -3822,15 +3844,18 @@
     const rid = state.chatRoom, r = rid ? chatRoom(rid, u) : null;
     if (rid && !r) state.chatRoom = "";
     AFTER.push(() => chatWire(u));
+    if (!window.GID_STICKERS) chatStkLoad();
     setTimeout(async () => { await chatSync(); if (r && Store.mode === "supabase" && !CHAT.since[r.id]) await chatPull(r.id); chatPaint(); }, 50);
     const room = r ? `<section class="chat-room" id="chat-room" data-room="${esc(r.id)}">
         <div class="cr-top"><a class="cr-back" href="#chat" aria-label="Back to chats">${svgI("back")}</a>${chatAv(r, u)}<div class="cr-t"><b>${esc(chatTitle(r, u))}</b><small id="chat-sub">${esc(chatSub(r, u))}</small></div>
           <button type="button" class="icon cr-info" id="chat-info" aria-label="Chat info and members">${svgI("info")}</button></div>
         <div class="cr-msgs" id="chat-msgs">${chatMsgsHtml(u, r)}</div>
         <div class="cr-recbar" id="chat-recbar" hidden><i class="rec-dot"></i><b id="chat-rect">0:00</b><span class="rec-hint">‹ Slide left to cancel</span><button type="button" class="rec-x" id="chat-recx" aria-label="Cancel recording">✕</button></div>
+        <div class="ep" id="chat-ep" hidden></div>
         <div class="cr-comp" id="chat-comp"><div class="cc-menu" id="chat-menu" hidden><button type="button" data-pick="photo">${svgI("camera")}<span>Photo</span></button><button type="button" data-pick="file">${svgI("docs")}<span>File</span></button></div>
           <button type="button" class="cc-clip" id="chat-clip" aria-label="Attach a photo or file">${svgI("clip")}</button>
-          <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea></div>
+          <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="${esc(tr("Message"))}" aria-label="${esc(tr("Message"))}"></textarea></div>
+          <button type="button" class="cc-emo" id="chat-emo" aria-label="Emoji and stickers" aria-expanded="false" aria-controls="chat-ep">${EMO_ICON}</button>
           <button type="button" class="cc-send mic" id="chat-send" aria-label="Hold to record a voice message">${svgI("mic")}${svgI("send")}</button>
           <input type="file" id="chat-ph" accept="image/*" multiple hidden><input type="file" id="chat-file" hidden></div></section>`
       : `<section class="chat-room none"><div class="cm-empty">${svgI("chat")}<b>Choose a chat</b><small>Your project teams and people are on the left.</small></div></section>`;
@@ -3866,6 +3891,7 @@
       const lb = e.target.closest("[data-lb]"); if (lb) { const m = byId("chat_messages", lb.dataset.lb); if (m && !m.removed_at) { const ph = (m.attachments || []).filter((a) => a && (m.kind === "photo" || /^image\//.test(a.type || ""))), ok = ph.map((a) => a.ref).filter((x) => chatRefOk(x, "image")), i = Number(lb.dataset.i) || 0;
         if (ok.length) lightbox(ok, Math.max(0, ok.indexOf((ph[i] || {}).ref))); } return; }
       const rec = e.target.closest("[data-rec]"); if (rec) { const m = byId("chat_messages", rec.dataset.rec); if (m && m.record) chatOpenRec(m.record); return; }
+      const chip = e.target.closest("[data-rx]"); if (chip) { if (Date.now() - (CHAT.rxHeld || 0) > 700) { const m = byId("chat_messages", chip.dataset.rx); if (m) chatReact(m, chip.dataset.e); } return; }
       const more = e.target.closest("[data-more]"); if (more) { const m = byId("chat_messages", more.dataset.more); if (m) chatMsgMenu(m); return; }
       const pl = e.target.closest(".cm-play"); if (pl) { chatPlay(pl.closest(".cm-voice")); return; }
       if (e.target.closest("[data-older]")) { chatOlder(state.chatRoom); return; }
@@ -3874,10 +3900,23 @@
     const box = $("#chat-msgs"); if (!box) return;
     const rid = state.chatRoom; box._h = chatMsgsHtml(u, chatRoom(rid, u)); box.scrollTop = box.scrollHeight;
     chatMarkRead(rid);
-    // press and hold my own message = Edit / Delete
-    let lp = 0; box.addEventListener("pointerdown", (e) => { const c = e.target.closest(".cm.me .cb"); if (!c || e.target.closest("button, a, audio")) return; const id = c.parentElement.dataset.mid; clearTimeout(lp); lp = setTimeout(() => { const m = byId("chat_messages", id); if (m && !m.removed_at && !m._pending) chatMsgMenu(m); }, 550); });
+    // v107: press and hold (or right-click) a message = quick reactions (+ Edit / Delete on my own);
+    // press and hold a reaction = who reacted; a tap on a reaction turns my own on or off
+    let lp = 0; box.addEventListener("pointerdown", (e) => {
+      clearTimeout(lp);
+      const chip = e.target.closest("[data-rx]");
+      if (chip) { lp = setTimeout(() => { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip, true); }, 500); return; }
+      const c = e.target.closest(".cm .cb"); if (!c || e.target.closest("button, a, audio")) return;
+      const id = c.parentElement.dataset.mid;
+      lp = setTimeout(() => { const m = byId("chat_messages", id); if (m) chatMsgPop(m, c, true); }, 500);
+    });
     ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach((ev) => box.addEventListener(ev, () => clearTimeout(lp), { passive: true }));
-    box.addEventListener("contextmenu", (e) => { if (e.target.closest(".cm.me .cb")) e.preventDefault(); });
+    box.addEventListener("contextmenu", (e) => {
+      const chip = e.target.closest("[data-rx]");
+      if (chip) { e.preventDefault(); if (!$("#cm-pop")) { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip); } return; }
+      const c = e.target.closest(".cm .cb"); if (!c || e.target.closest("a[href], audio")) return;
+      e.preventDefault(); if (!$("#cm-pop")) { const m = byId("chat_messages", c.parentElement.dataset.mid); if (m) chatMsgPop(m, c); }
+    });
     const ta = $("#chat-in"), send = $("#chat-send"), at = $("#chat-at"), menu = $("#chat-menu");
     ta.value = CHAT.draft[rid] || "";
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; const has = !!ta.value.trim(); send.classList.toggle("mic", !has); send.setAttribute("aria-label", has ? "Send" : "Hold to record a voice message"); };
@@ -3901,6 +3940,7 @@
     };
     send.addEventListener("click", () => { if (ta.value.trim()) sendText(); else if (!CHAT.rec && !send._held) toast("Hold the mic to record a voice message"); send._held = false; });
     chatVoiceWire(send, rid);
+    CHAT.ui = { ta, grow, rid }; chatEpWire(rid);
     $("#chat-clip").addEventListener("click", () => { menu.hidden = !menu.hidden; if (!menu.hidden) translateNow(menu); });
     menu.addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (!b) return; menu.hidden = true; $(b.dataset.pick === "photo" ? "#chat-ph" : "#chat-file").click(); });
     $("#chat-ph").addEventListener("change", async (e) => { menu.hidden = true; const files = [...e.target.files]; e.target.value = ""; if (files.length) await chatPhotos(rid, files, ta, grow); });
@@ -4010,6 +4050,228 @@
     // the server also clears the text and files of a removed message; the app never shows them again (chatMsgHtml)
     try { await Store.update("chat_messages", cur.id, Store.mode === "local" ? { removed_at: nowIso(), body: "", attachments: [], record: null } : { removed_at: nowIso() }); closeAllModals(); chatPaint(); toast("Message deleted"); } catch (e) { toast(chatErr(e), true); }
   }
+  // ================= v107 (approved by Jack): emoji, reactions, stickers =================
+  const chatLang = () => (window.I18N && I18N.lang === "km" ? "km" : "en");
+  const CHAT_QUICK = ["👍", "✅", "🙏", "😊", "💪", "⚠️"];
+  // an emoji from the list (or a reaction read back from the database): short, no letters, nothing that could make HTML
+  const CHAT_EMO_OK = (e) => typeof e === "string" && e.length > 0 && e.length <= 32 && !/[\s<>"'`&\\A-Za-z]/.test(e) && !/\p{L}/u.test(e);
+  const EMO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.3 14.2c.9 1.4 2.2 2.1 3.7 2.1s2.8-.7 3.7-2.1"/><circle cx="9" cy="9.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9.8" r="1" fill="currentColor" stroke="none"/></svg>`;
+  const EMO = { tab: "emoji", set: "a", mode: "insert", target: "", flat: null, q: "" };
+  const chatRx = () => (Array.isArray(db.chat_reactions) ? db.chat_reactions : (db.chat_reactions = [])); // old demo data has no reactions yet
+  // ---- stickers (stickers.js is read the first time Chat opens) ----
+  function chatStkLoad() {
+    if (window.GID_STICKERS) return Promise.resolve();
+    if (!CHAT.stkP) CHAT.stkP = loadScript("stickers.js?v=" + (window.GID_VERSION || "0")).then(() => { chatPaint(); const ep = $("#chat-ep"); if (ep && !ep.hidden && EMO.tab === "stk") chatEpRender(); }).catch(() => { CHAT.stkP = null; });
+    return CHAT.stkP;
+  }
+  function chatStkHtml(k) {
+    const S = window.GID_STICKERS;
+    if (!S) { chatStkLoad(); return `<div class="cm-stk wait"></div>`; }
+    const svg = S.svg(String(k || ""), chatLang());
+    return svg ? `<div class="cm-stk">${svg}</div>` : `<div class="cm-stk-x">Sticker</div>`;
+  }
+  function chatStkLabel(k) {
+    const S = window.GID_STICKERS, km = chatLang() === "km", l = S && S.has(String(k || "")) ? S.label(String(k), chatLang()) : "";
+    return (km ? "ស្ទីគ័រ" : "Sticker") + (l ? (km ? "៖ " : ": ") + l : "");
+  }
+  async function chatSendSticker(rid, k) {
+    const S = window.GID_STICKERS; if (!S || !S.has(k)) return;
+    if (Date.now() - (CHAT.stkAt || 0) < 700) return; CHAT.stkAt = Date.now(); // one sticker per tap
+    try { await chatSend(rid, { kind: "sticker", body: k, attachments: [], record: null }); } catch (e) { toast(chatErr(e), true); }
+  }
+  // ---- reactions ----
+  function chatRxGroups(m, u) {
+    const by = new Map();
+    chatRx().forEach((x) => {
+      if (x.message_id !== m.id || x.removed_at || !CHAT_EMO_OK(x.emoji)) return;
+      let g = by.get(x.emoji); if (!g) by.set(x.emoji, (g = { e: x.emoji, who: [], mine: false, at: tms(x.created_at) }));
+      if (!g.who.includes(x.staff_id)) g.who.push(x.staff_id);
+      if (x.staff_id === u.id) g.mine = true;
+      g.at = Math.min(g.at, tms(x.created_at));
+    });
+    return [...by.values()].sort((a, b) => a.at - b.at);
+  }
+  function chatRxHtml(m, u) {
+    const g = chatRxGroups(m, u); if (!g.length) return "";
+    return `<div class="cm-rx">${g.map((x) => `<button type="button" class="rx${x.mine ? " me" : ""}" data-rx="${esc(m.id)}" data-e="${esc(x.e)}" aria-pressed="${x.mine}"><span class="rx-e">${esc(x.e)}</span><b>${x.who.length}</b></button>`).join("")}</div>`;
+  }
+  // tap = my reaction on or off. One row per person + message + emoji: taken off = removed_at set, put back = removed_at empty
+  async function chatReact(m, e) {
+    const u = me(); if (!m || !CHAT_EMO_OK(e)) return;
+    const cur = byId("chat_messages", m.id);
+    if (!cur || cur.removed_at || cur._pending || cur.kind === "system" || !canChat(u) || !chatMem(cur.room_id, u.id)) { toast("This message is not available any more.", true); return; }
+    if (CHAT.rxBusy) return; CHAT.rxBusy = true;
+    const own = () => chatRx().find((x) => x.message_id === cur.id && x.staff_id === u.id && x.emoji === e);
+    try {
+      const o = own();
+      if (o) await Store.update("chat_reactions", o.id, { removed_at: o.removed_at ? null : nowIso() });
+      else {
+        try {
+          const r = await Store.insert("chat_reactions", Store.mode === "local" ? { message_id: cur.id, room_id: cur.room_id, staff_id: u.id, emoji: e, removed_at: null } : { message_id: cur.id, emoji: e });
+          if (!r.staff_id) r.staff_id = u.id; if (!r.room_id) r.room_id = cur.room_id; if (r.removed_at === undefined) r.removed_at = null;
+        } catch (x) {
+          if (Store.mode !== "supabase" || !/23505|duplicate/i.test(String((x && x.message) || x))) throw x;
+          // already saved from another phone: read it and put it back on
+          const { data } = await Store.client.from("chat_reactions").select("*").eq("message_id", cur.id).eq("staff_id", u.id).eq("emoji", e).limit(1);
+          chatMerge("chat_reactions", data || []); const o2 = own(); if (o2 && o2.removed_at) await Store.update("chat_reactions", o2.id, { removed_at: null });
+        }
+      }
+      emoRecentAdd(e);
+    } catch (x) { toast(chatErr(x), true); } finally { CHAT.rxBusy = false; }
+    chatPaint();
+  }
+  // ---- the small window over a message (reactions, Edit / Delete) or over a reaction (who reacted) ----
+  function chatPopClose() { ["#cm-pop", "#cm-pop-bg"].forEach((k) => { const x = $(k); if (x) x.remove(); }); }
+  function chatPopShow(html, anchor, onPick, cls, held) {
+    chatPopClose(); const room = $("#chat-room"); if (!room || !anchor) return;
+    const bg = document.createElement("div"); bg.className = "cm-pop-bg"; bg.id = "cm-pop-bg";
+    const p = document.createElement("div"); p.className = "cm-pop" + (cls ? " " + cls : ""); p.id = "cm-pop"; p.innerHTML = html;
+    room.appendChild(bg); room.appendChild(p); translateNow(p);
+    const rr = room.getBoundingClientRect(), ar = anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+    let top = ar.top - rr.top - ph - 8; if (top < 60) top = ar.bottom - rr.top + 8;
+    top = Math.max(8, Math.min(top, rr.height - ph - 8));
+    const right = !!anchor.closest(".cm.me");
+    let left = right ? ar.right - rr.left - pw : ar.left - rr.left; left = Math.max(8, Math.min(left, rr.width - pw - 8));
+    p.style.top = top + "px"; p.style.left = left + "px";
+    // after a press and hold the finger is still down: its release must not close the window at once
+    let skip = !!held; if (skip) document.addEventListener("pointerup", () => setTimeout(() => { skip = false; }, 80), { once: true, capture: true });
+    bg.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); if (!skip) chatPopClose(); });
+    bg.addEventListener("contextmenu", (e) => { e.preventDefault(); chatPopClose(); });
+    p.addEventListener("click", (e) => { e.stopPropagation(); const b = e.target.closest("button"); if (b && onPick) onPick(b); });
+    const f = p.querySelector("button"); if (f && !held) { try { f.focus({ preventScroll: true }); } catch (x) { /* ignore */ } }
+  }
+  function chatMsgPop(m, anchor, held) {
+    const u = me(); if (!m || m.removed_at || m._pending || m.kind === "system" || !chatMem(m.room_id, u.id)) return;
+    const own = m.sender_id === u.id;
+    const on = new Set(chatRx().filter((x) => x.message_id === m.id && x.staff_id === u.id && !x.removed_at).map((x) => x.emoji));
+    const html = `<div class="rx-bar">${CHAT_QUICK.map((e) => `<button type="button" class="rx-q${on.has(e) ? " on" : ""}" data-rq="${esc(e)}" aria-label="React">${esc(e)}</button>`).join("")}<button type="button" class="rx-q rx-plus" data-rq="+" aria-label="More emoji">+</button></div>`
+      + (own ? `<div class="cm-pop-acts">${m.kind === "text" ? `<button type="button" data-pa="edit">Edit</button>` : ""}<button type="button" class="danger" data-pa="del">Delete</button></div>` : "");
+    chatPopShow(html, anchor, (b) => {
+      chatPopClose();
+      if (b.dataset.rq === "+") { chatEpOpen("react", m.id); return; }
+      if (b.dataset.rq) { chatReact(m, b.dataset.rq); return; }
+      const cur = byId("chat_messages", m.id); if (!cur || cur.sender_id !== me().id || cur.removed_at) return;
+      if (b.dataset.pa === "edit" && cur.kind === "text") chatEdit(cur);
+      if (b.dataset.pa === "del") chatDeleteAsk(cur);
+    }, "", held);
+  }
+  function chatRxWho(mid, e, anchor, held) {
+    const u = me(), m = byId("chat_messages", mid); if (!m || m.removed_at) return;
+    const g = chatRxGroups(m, u).find((x) => x.e === e); if (!g) return;
+    const html = `<div class="rx-who"><div class="rx-who-h"><span class="rx-e">${esc(e)}</span><b>${g.who.length}</b></div>${g.who.map((id) => { const s = byId("staff", id) || { name: "?" };
+      return `<div class="rx-who-r">${avatar(s, "av")}<span>${id === u.id ? "You" : esc(s.name)}</span></div>`; }).join("")}</div>`;
+    chatPopShow(html, anchor, null, "who", held);
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || document.getElementById("modal")) return;
+    if ($("#cm-pop")) { e.stopImmediatePropagation(); chatPopClose(); return; }
+    const ep = $("#chat-ep"); if (ep && !ep.hidden) { e.stopImmediatePropagation(); chatEpClose(); }
+  }, true);
+  // ---- emoji panel (emoji-data.js is read the first time the panel opens) ----
+  const emoKey = () => "gid-emo-recent-" + (state.user || "");
+  function emoRecent() { try { const a = JSON.parse(localStorage.getItem(emoKey()) || "[]"); return Array.isArray(a) ? a.filter(CHAT_EMO_OK).slice(0, 24) : []; } catch (e) { return []; } }
+  function emoRecentAdd(e) { if (!CHAT_EMO_OK(e)) return; try { localStorage.setItem(emoKey(), JSON.stringify([e].concat(emoRecent().filter((x) => x !== e)).slice(0, 24))); } catch (x) { /* storage full: not kept */ } }
+  function emoLoad() {
+    if (window.GID_EMOJI) return Promise.resolve(window.GID_EMOJI);
+    return loadScript("emoji-data.js?v=" + (window.GID_VERSION || "0")).then(() => window.GID_EMOJI);
+  }
+  const emoBtn = (c) => `<button type="button" class="ep-e" data-emo="${esc(c)}">${esc(c)}</button>`;
+  function emoFind(q) {
+    const E = window.GID_EMOJI; if (!E) return [];
+    if (!EMO.flat) EMO.flat = [].concat(...E.groups.map((g) => g[3]));
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return EMO.flat.filter(([, n]) => words.every((w) => n.includes(w))).slice(0, 240).map(([c]) => c);
+  }
+  function emoBodyHtml() {
+    const E = window.GID_EMOJI;
+    if (!E) return `<div class="ep-load">${CHAT.emoErr ? "Could not load the emoji. Check the internet connection." : "Loading…"}</div>`;
+    const rec = emoRecent();
+    const cats = (rec.length ? `<button type="button" class="ep-cat" data-cat="recent" aria-label="Recently used">🕘</button>` : "") + E.groups.map((g) => `<button type="button" class="ep-cat" data-cat="${esc(g[0])}" aria-label="${esc(g[1])}">${esc(g[2])}</button>`).join("");
+    const secs = (rec.length ? `<section class="ep-sec" data-sec="recent"><h5>Recently used</h5><div class="ep-grid notr">${rec.map(emoBtn).join("")}</div></section>` : "")
+      + E.groups.map((g) => `<section class="ep-sec" data-sec="${esc(g[0])}"><h5>${esc(g[1])}</h5><div class="ep-grid notr">${g[3].map((x) => emoBtn(x[0])).join("")}</div></section>`).join("");
+    return `<div class="ep-searchrow"><label class="cl-search ep-q">${svgI("search")}<input id="ep-q" type="search" placeholder="Search emoji" aria-label="Search emoji" autocomplete="off" enterkeyhint="search"></label></div>
+      <div class="ep-cats" id="ep-cats">${cats}</div><div class="ep-scroll" id="ep-scroll">${secs}</div>`;
+  }
+  function stkBodyHtml() {
+    const S = window.GID_STICKERS;
+    if (!S) { chatStkLoad(); return `<div class="ep-load">Loading…</div>`; }
+    const lang = chatLang();
+    return `<div class="ep-sets" role="tablist">${S.sets.map(([k, l]) => `<button type="button" role="tab" data-eps="${k}" class="${EMO.set === k ? "on" : ""}" aria-selected="${EMO.set === k}">${esc(l)}</button>`).join("")}</div>
+      <div class="ep-scroll"><div class="ep-stks notr">${S.inSet(EMO.set).map((k) => `<button type="button" class="ep-s" data-stk="${k}" aria-label="${esc(S.label(k, lang))}">${S.svg(k, lang)}</button>`).join("")}</div></div>`;
+  }
+  function chatEpRender() {
+    const ep = $("#chat-ep"); if (!ep) return;
+    const react = EMO.mode === "react", emo = react || EMO.tab === "emoji";
+    ep.classList.toggle("react", react);
+    ep.innerHTML = `<div class="ep-head">${react ? `<b class="ep-title">Choose a reaction</b>` : `<div class="ep-tabs" role="tablist"><button type="button" role="tab" data-ept="emoji" class="${emo ? "on" : ""}" aria-selected="${emo}">Emoji</button><button type="button" role="tab" data-ept="stk" class="${emo ? "" : "on"}" aria-selected="${!emo}">Stickers</button></div>`}
+      <button type="button" class="ep-x" data-epx="1" aria-label="Close">✕</button></div><div class="ep-body" id="ep-body">${emo ? emoBodyHtml() : stkBodyHtml()}</div>`;
+    translateNow(ep);
+    const sc = $("#ep-scroll", ep), cats = $("#ep-cats", ep);
+    if (sc && cats) {
+      const spy = () => { const secs = [...sc.querySelectorAll(".ep-sec[data-sec]")]; let cur = secs[0];
+        secs.forEach((x) => { if (x.offsetTop - sc.offsetTop <= sc.scrollTop + 12) cur = x; });
+        const k = cur && cur.dataset.sec; cats.querySelectorAll(".ep-cat").forEach((b) => b.classList.toggle("on", b.dataset.cat === k)); };
+      let raf = 0; sc.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; spy(); }); }, { passive: true }); spy();
+    }
+  }
+  function chatEpOpen(mode, target) {
+    const ep = $("#chat-ep"), box = $("#chat-msgs"); if (!ep) return;
+    const near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    EMO.mode = mode === "react" ? "react" : "insert"; EMO.target = target || "";
+    ep.hidden = false; const b = $("#chat-emo"); if (b) { b.classList.add("on"); b.setAttribute("aria-expanded", "true"); }
+    const ta = $("#chat-in"); if (ta && isPhoneView() && document.activeElement === ta) ta.blur(); // the panel takes the keyboard's place
+    chatEpRender();
+    if (!window.GID_EMOJI) emoLoad().then(() => { CHAT.emoErr = false; const e2 = $("#chat-ep"); if (e2 && !e2.hidden && (EMO.mode === "react" || EMO.tab === "emoji")) chatEpRender(); })
+      .catch(() => { CHAT.emoErr = true; const e2 = $("#chat-ep"); if (e2 && !e2.hidden) chatEpRender(); });
+    if (box) requestAnimationFrame(() => {
+      if (EMO.mode === "react") { const el = box.querySelector(`.cm[data-mid="${CSS.escape(EMO.target)}"]`); if (el) el.scrollIntoView({ block: "nearest" }); }
+      else if (near) box.scrollTop = box.scrollHeight;
+    });
+  }
+  function chatEpClose() {
+    const ep = $("#chat-ep"); if (!ep) return;
+    ep.hidden = true; ep.innerHTML = ""; EMO.mode = "insert"; EMO.target = "";
+    const b = $("#chat-emo"); if (b) { b.classList.remove("on"); b.setAttribute("aria-expanded", "false"); }
+  }
+  function emoInsert(c) {
+    const U = CHAT.ui, ta = U && U.ta; if (!ta || !document.body.contains(ta)) return;
+    if (ta.value.length + c.length > 4000) return;
+    const a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, z = ta.selectionEnd == null ? a : ta.selectionEnd;
+    ta.value = ta.value.slice(0, a) + c + ta.value.slice(z); const k = a + c.length;
+    try { ta.setSelectionRange(k, k); } catch (e) { /* ignore */ }
+    CHAT.draft[U.rid] = ta.value; U.grow();
+    if (!isPhoneView()) { try { ta.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+  }
+  function chatEpWire(rid) {
+    const ep = $("#chat-ep"), eb = $("#chat-emo"), ta = $("#chat-in"); if (!ep || !eb) return;
+    eb.addEventListener("click", () => {
+      if (!ep.hidden && EMO.mode === "insert") { chatEpClose(); if (isPhoneView()) { try { ta.focus(); } catch (e) { /* ignore */ } } }
+      else chatEpOpen("insert");
+    });
+    // a tap on the box to type brings the phone keyboard back instead of the panel
+    ta.addEventListener("focus", () => { if (!ep.hidden && isPhoneView()) chatEpClose(); });
+    ep.addEventListener("mousedown", (e) => { if (!e.target.closest("input")) e.preventDefault(); }); // the cursor stays in the message box
+    ep.addEventListener("click", (e) => {
+      const t = e.target.closest("[data-ept]"); if (t) { EMO.tab = t.dataset.ept; chatEpRender(); return; }
+      if (e.target.closest("[data-epx]")) { chatEpClose(); return; }
+      const st = e.target.closest("[data-eps]"); if (st) { EMO.set = st.dataset.eps; chatEpRender(); return; }
+      const cat = e.target.closest("[data-cat]"); if (cat) { const sc = $("#ep-scroll", ep), sec = sc && sc.querySelector(`[data-sec="${CSS.escape(cat.dataset.cat)}"]`);
+        const q = $("#ep-q", ep); if (q && q.value) { q.value = ""; chatEpRender(); return void requestAnimationFrame(() => { const s2 = $("#ep-scroll"), x = s2 && s2.querySelector(`[data-sec="${CSS.escape(cat.dataset.cat)}"]`); if (x) s2.scrollTop = x.offsetTop - s2.offsetTop; }); }
+        if (sec) sc.scrollTop = sec.offsetTop - sc.offsetTop; return; }
+      const em = e.target.closest("[data-emo]"); if (em) { const c = em.dataset.emo; if (!CHAT_EMO_OK(c)) return;
+        if (EMO.mode === "react") { const m = byId("chat_messages", EMO.target); chatEpClose(); if (m) chatReact(m, c); return; }
+        emoRecentAdd(c); emoInsert(c); return; }
+      const sk = e.target.closest("[data-stk]"); if (sk) { chatSendSticker(rid, sk.dataset.stk); return; }
+    });
+    ep.addEventListener("input", (e) => {
+      if (e.target.id !== "ep-q") return;
+      const sc = $("#ep-scroll", ep); if (!sc) return; const q = e.target.value.trim();
+      if (!q) { chatEpRender(); const q2 = $("#ep-q", ep); if (q2) q2.focus(); return; }
+      const hits = emoFind(q);
+      sc.innerHTML = hits.length ? `<section class="ep-sec"><div class="ep-grid notr">${hits.map(emoBtn).join("")}</div></section>` : `<div class="ep-load">No emoji found</div>`;
+      translateNow(sc); sc.scrollTop = 0;
+    });
+  }
   // a record card opens the record with the usual window (only if the person may open that part of the app)
   const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs" };
   function chatOpenRec(rec) {
@@ -4114,7 +4376,7 @@
     if (vis) chatPresence();
     if (Store.mode === "supabase") {
       let ch = false;
-      if (vis && room) ch = await chatPull(room);
+      if (vis && room) ch = await chatPull(room, false, chatN % 5 === 0);
       if (vis && inChat && chatN % 5 === 0) ch = (await chatPull("", true)) || ch;
       else if (!inChat && chatN % 15 === 1) ch = await chatPull("", true);
       if (ch || (inChat && chatN % 5 === 0)) chatPaint(); else if (ch === false && !inChat && chatN % 15 === 1) updateBell();

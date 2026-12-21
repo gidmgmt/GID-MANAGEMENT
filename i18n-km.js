@@ -1732,7 +1732,14 @@ Object.assign(window.GID_KM, {
   "For example: MEP coordination": "ឧទាហរណ៍៖ ការសម្របសម្រួល MEP", "1 person chosen": "បានជ្រើសរើស ១ នាក់", "Create group": "បង្កើតក្រុម", "Choose at least one person.": "សូមជ្រើសរើសយ៉ាងហោចណាស់ម្នាក់។",
   "Chat info": "ព័ត៌មានការជជែក", "Mute this chat": "បិទសំឡេងការជជែកនេះ", "No red number for this chat": "គ្មានលេខក្រហមសម្រាប់ការជជែកនេះ", "Admin": "អ្នកគ្រប់គ្រង",
   "Add people": "បន្ថែមបុគ្គលិក", "Only the group admin can do this.": "មានតែអ្នកគ្រប់គ្រងក្រុមទេដែលអាចធ្វើបាន។", "Send to chat": "ផ្ញើទៅការជជែក", "Note (optional)": "កំណត់ចំណាំ (មិនចាំបាច់)",
-  "No chats yet": "មិនទាន់មានការជជែក", "Chat message": "សារជជែក"
+  "No chats yet": "មិនទាន់មានការជជែក", "Chat message": "សារជជែក",
+  // v107 emoji, reactions, stickers
+  "Emoji and stickers": "អ៊ីម៉ូជី និងស្ទីគ័រ", "Emoji": "អ៊ីម៉ូជី", "Stickers": "ស្ទីគ័រ", "Sticker": "ស្ទីគ័រ", "Builder": "ជាងសំណង់", "Dee": "ឌី", "Stamps": "ត្រា",
+  "Choose a reaction": "ជ្រើសរើសប្រតិកម្ម", "Recently used": "ប្រើថ្មីៗ", "Search emoji": "ស្វែងរកអ៊ីម៉ូជី", "No emoji found": "រកមិនឃើញអ៊ីម៉ូជី",
+  "Could not load the emoji. Check the internet connection.": "មិនអាចផ្ទុកអ៊ីម៉ូជីបានទេ។ សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិត។",
+  "Smileys & People": "ទឹកមុខ និងមនុស្ស", "Animals & Nature": "សត្វ និងធម្មជាតិ", "Food & Drink": "អាហារ និងភេសជ្ជៈ", "Travel & Places": "ការធ្វើដំណើរ និងទីកន្លែង",
+  "Activities": "សកម្មភាព", "Objects": "វត្ថុ", "Symbols": "និមិត្តសញ្ញា", "Flags": "ទង់ជាតិ", "React": "ប្រតិកម្ម", "More emoji": "អ៊ីម៉ូជីច្រើនទៀត",
+  "This emoji cannot be used.": "មិនអាចប្រើអ៊ីម៉ូជីនេះបានទេ។", "This message is not available any more.": "សារនេះលែងមានទៀតហើយ។", "This sticker cannot be sent.": "ស្ទីគ័រនេះមិនអាចផ្ញើបានទេ។"
 });
 window.GID_KM_PATTERNS.unshift(
   [/^(.+) · team$/, (m) => m[1] + " · ក្រុម"],

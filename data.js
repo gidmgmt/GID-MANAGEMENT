@@ -106,9 +106,12 @@
     // private to the two people) and groups. Leavers (left_at) lose access. Messages are never deleted (removed_at). See supabase/update-v103.sql.
     chat_rooms: { kind: "text", project_id: "text", title: "text", direct_key: "text", created_by: "text", removed_at: "timestamptz" },
     chat_members: { room_id: "text", staff_id: "text", role: "text", joined_at: "timestamptz default now()", left_at: "timestamptz", last_read_at: "timestamptz", muted: "boolean default false" },
-    // kind text|photo|file|voice|record|system; attachments [{ref,name,type,size,dur}]; record {tbl,id,label}; mentions [staff ids]
+    // kind text|photo|file|voice|record|sticker|system (v107 sticker: body = set a/b/c + 1-8, e.g. "c3", no attachments/record); attachments [{ref,name,type,size,dur}]; record {tbl,id,label}; mentions [staff ids]
     chat_messages: { room_id: "text", sender_id: "text", kind: "text", body: "text", attachments: "jsonb default '[]'::jsonb", record: "jsonb", mentions: "jsonb default '[]'::jsonb",
       edited_at: "timestamptz", removed_at: "timestamptz" },
+    // v107 emoji reactions: one row per message + person + emoji (unique). Toggle off = removed_at set; toggle back on = removed_at null
+    // (update the old row, never insert a second one). room_id is filled by the database from the message. See supabase/update-v107.sql.
+    chat_reactions: { room_id: "text", message_id: "text", staff_id: "text", emoji: "text", removed_at: "timestamptz" },
     // online dots: one row per person, id = staff_id; seen_at set by the database
     staff_presence: { staff_id: "text", seen_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
@@ -715,7 +718,7 @@
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
       events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
-      chat_rooms: [], chat_members: [], chat_messages: [], staff_presence: [] };
+      chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [] };
     // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
     {
       const at = (mins) => new Date(Date.now() - mins * 60000).toISOString();
@@ -740,6 +743,9 @@
       mem("cr-d-s01-s03", "s03", "member", 100);
       msg("cr-d-s01-s03", "s01", 90, "Can you send me the progress photos of Riverside before the client meeting?");
       msg("cr-d-s01-s03", "s03", 60, "Yes, I will send them this afternoon.");
+      // v107 demo reactions
+      all.chat_reactions.push({ id: "crx1", room_id: "cr-p1", message_id: "cmsg1", staff_id: "s11", emoji: "👍", removed_at: null, created_at: at(170) });
+      all.chat_reactions.push({ id: "crx2", room_id: "cr-p2", message_id: "cmsg5", staff_id: "s04", emoji: "🙏", removed_at: null, created_at: at(15) });
     }
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;

@@ -93,7 +93,10 @@ async def main():
         check(await pg.locator(f".cm[data-mid='{mid03}'] .cm-more").count() == 0, "s10 has no options on s03's message")
         box = await pg.locator(f".cm[data-mid='{mid03}'] .cb").bounding_box()
         await pg.mouse.move(box["x"] + 20, box["y"] + 20); await pg.mouse.down(); await pg.wait_for_timeout(800); await pg.mouse.up()
-        check(await pg.locator("#modal").count() == 0, "long press on someone else's message does nothing")
+        check(await pg.locator("#modal").count() == 0, "long press on someone else's message opens no window")
+        # v107: it shows the reaction bar only (no Edit / Delete on someone else's message); Escape closes it
+        check(await pg.locator("#cm-pop .rx-bar").count() == 1 and await pg.locator("#cm-pop [data-pa]").count() == 0, "long press on someone else's message: reactions only")
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(150)
         # photo reply
         await pg.click("#chat-clip"); await pg.wait_for_timeout(150)
         await pg.set_input_files("#chat-ph", files=[{"name": "site.png", "mimeType": "image/png", "buffer": img_bytes()}])
