@@ -1,5 +1,5 @@
 """v41: help videos. The sign-in screen has a Help video link that plays only chapters 2 and 3; inside the app,
-everyone has Help videos (chapters 1-17) with their own team shown first; every video and poster file exists."""
+everyone has Help videos (chapters 1-21) with their own team shown first; every video and poster file exists."""
 import asyncio, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from playwright.async_api import async_playwright
@@ -39,13 +39,13 @@ async def main():
             await login(pg, who, "help"); await pg.wait_for_timeout(300)
             check(await pg.locator(".rail a[href='#help']").count() == 1, f"{who}: Help videos in the menu")
             nos = await pg.evaluate("() => [...document.querySelectorAll('.hv-card small')].map(s => +s.textContent.match(/\\d+/)[0])")
-            R = {"site": range(6, 11), "design": range(11, 14), "pm": range(14, 18), "all": range(0, 0)}
-            if team: check(set(nos) == set(range(1, 6)) | set(R[team]), f"{who}: Everyone + own team chapters ({nos})")
+            R = {"site": [*range(6, 11), 18], "design": [*range(11, 14), 21], "pm": [*range(14, 18), 19], "all": []}
+            if team: check(set(nos) == set(range(1, 6)) | {20} | set(R[team]), f"{who}: Everyone + own team chapters ({nos})")
         await pg.click(".hv-filter button:has-text('All chapters')"); await pg.wait_for_timeout(300)
         n = await pg.locator(".hv-card").count()
-        check(n == 17, f"All chapters shows 17 videos ({n})")
+        check(n == 21, f"All chapters shows 21 videos ({n})")
         await pg.locator(".hv-card").nth(16).click(); await pg.wait_for_selector("#hv-box")
-        check(await pg.locator("#hv-box .hv-item").count() == 17, "in-app player lists all 17")
+        check(await pg.locator("#hv-box .hv-item").count() == 21, "in-app player lists all 21")
         await pg.click("#hv-box .hv-x")
         # Khmer
         await pg.evaluate("() => { window.I18N && I18N.set ? I18N.set('km') : 0 }")

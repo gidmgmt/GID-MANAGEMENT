@@ -20,7 +20,11 @@
     [14, "Approvals for PMs", "pm", "Approvals-for-PMs"],
     [15, "Review site and design reports", "pm", "Review-reports"],
     [16, "Give tasks and follow progress", "pm", "Give-tasks"],
-    [17, "Your project page", "pm", "Your-project-page"]
+    [17, "Your project page", "pm", "Your-project-page"],
+    [18, "Update progress", "site", "Update-progress-site"],
+    [19, "Progress for PM and QS", "pm", "Progress-PM-QS"],
+    [20, "Schedule", "all", "Schedule"],
+    [21, "Designers: tasks then daily report", "design", "Designer-tasks-daily"]
   ];
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
   var V = function () { return window.GID_VERSION || "1"; };

@@ -2406,6 +2406,7 @@
   const STEP_DONE_KM = { PM: "PM អនុម័ត", QS: "QS ពិនិត្យ", MD: "នាយកអនុម័ត", PROC: "លទ្ធកម្ម", STORE: "ឃ្លាំង", FIN: "ហិរញ្ញវត្ថុ", HEAD: "ប្រធានផ្នែក", LINE: "ប្រធានផ្ទាល់", HR: "ធនធានមនុស្ស" };
   const ids_ = (t) => withTag(t).map((s) => s.id), grp_ = (g) => inGroup(g).map((s) => s.id);
   const cut = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  const cutLines = (s, n) => { s = String(s || "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n"); return s.length > n ? s.slice(0, n - 1) + "…" : s; }; // keeps line breaks (leave card)
   const changed = (b, r, k) => !!b && JSON.stringify(b[k] == null ? null : b[k]) !== JSON.stringify(r[k] == null ? null : r[k]);
 
   // describe(e) → function (to) → message for that reader, or null for "no alert"
@@ -2421,6 +2422,14 @@
         const ref = r.ref_no, typ = r.type, tk = ({ Purchase: "ទិញ", Payment: "ទូទាត់" })[typ] || KMW(typ), amount = r.amount ? money(r.amount) : "";
         const due = r.needed_by ? (typ === "Leave" ? "from " + dLong(r.needed_by) + (r.leave_days ? ", " + r.leave_days + " days" : "") : "needed by " + dLong(r.needed_by)) : "";
         const base = { ref, amount, due, body: cut(r.title, 160), body_km: "" };
+        if (typ === "Leave") { // v98 (asked by Jack): the full leave card in the alert and on Telegram
+          const s0 = byId("staff", r.requester_id) || {}, n = Number(r.leave_days) || 0, to0 = r.needed_by && n > 0 ? isoAdd(r.needed_by, Math.ceil(n) - 1) : "";
+          const nextSt = r.status === "Pending" ? (r.steps || []).slice((r.step_index || 0) + 1).map((x) => STEP_DONE[x.role] || x.label || "").filter(Boolean).join(", ") : "";
+          base.body = ["🌴 LEAVE REQUEST · " + ref, "Name: " + staffName(r.requester_id) + (s0.title ? " (" + s0.title + ")" : ""), pid ? "Project: " + projFull(pid) : "",
+            r.needed_by ? "From: " + dLong(r.needed_by) : "", to0 ? "To: " + dLong(to0) + " (" + n + (n === 1 ? " day)" : " days)") : n ? "Days: " + n : "",
+            "Reason: " + cut(r.title, 200), r.status === "Pending" ? "Status: waiting for " + waitingOn(r) : "Status: " + r.status, nextSt ? "Then: " + nextSt : ""].filter(Boolean).join("\n");
+          base.body_km = ["ឈ្មោះ: " + staffName(r.requester_id), r.needed_by ? "ចាប់ពី: " + dLong(r.needed_by) : "", to0 ? "ដល់: " + dLong(to0) + " (" + n + " ថ្ងៃ)" : "", "មូលហេតុ: " + cut(r.title, 200)].filter(Boolean).join("\n");
+        }
         const mine = (to) => to === r.requester_id;
         if (r.status === "Pending") {
           const st = r.steps[r.step_index] || {}, appr = approversFor(r);
@@ -2710,9 +2719,9 @@
   }
   // One alert row (columns of the notifications table) for one reader
   function noteRow(to, actorId, tbl, recordId, m, at) {
-    return { to_id: to, actor_id: actorId, title: cut(m.title, 250), body: cut(m.body, 300), tbl, record_id: recordId, read: false, at,
+    return { to_id: to, actor_id: actorId, title: cut(m.title, 250), body: cutLines(m.body, 600), tbl, record_id: recordId, read: false, at,
       kind: m.kind || "info", module: NOTE_MODULE[tbl] || "", ref: m.ref || "", project: m.project || "", amount: m.amount || "", due: m.due || "",
-      title_km: cut(m.title_km || "", 250), body_km: cut(m.body_km || "", 300), silent: !!m.silent };
+      title_km: cut(m.title_km || "", 250), body_km: cutLines(m.body_km || "", 600), silent: !!m.silent };
   }
   let noteQueue = [], noteTimer = null;
   function queueNotify(action, tbl, record_id, summary, before) {
