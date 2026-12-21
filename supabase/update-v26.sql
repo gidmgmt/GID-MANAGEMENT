@@ -3,6 +3,8 @@
 -- header x-gid-session on every request; each table's policy checks it. The demo passkey no longer uses this database
 -- (it runs on sample data in the browser). Safe to run twice. Run it only AFTER the v26 app is live (older app versions
 -- do not send the header and would see empty tables).
+-- v103 note: the policy loop below skips the GID Chat tables (chat_rooms, chat_members, chat_messages, staff_presence);
+-- their rules live only in update-v103.sql.
 
 -- Who is signed in on this request (the staff id), or null
 create or replace function public.gid_req_staff() returns text
@@ -23,10 +25,14 @@ revoke all on function public.gid_req_staff() from public;
 grant execute on function public.gid_req_staff() to anon, authenticated;
 
 -- Every app table: signed-in staff only (replaces "demo open access")
+-- NOTE (v103): the GID Chat tables (chat_rooms, chat_members, chat_messages, staff_presence) are skipped here. They have
+-- their own member-only rules in update-v103.sql; the broad "signed-in staff" rule would let every staff member read
+-- every private chat. Running this file again must never add it back to them.
 do $$
 declare t text;
 begin
-  for t in select tablename from pg_tables where schemaname = 'public' loop
+  for t in select tablename from pg_tables where schemaname = 'public'
+             and tablename not in ('chat_rooms', 'chat_members', 'chat_messages', 'staff_presence') loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "demo open access" on public.%I', t);
     execute format('drop policy if exists "signed-in staff" on public.%I', t);

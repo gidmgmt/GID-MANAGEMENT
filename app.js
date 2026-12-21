@@ -116,11 +116,12 @@
     },
     async loadAllRemote() {
       // All tables are read at the same time (one round trip instead of 22 in a row)
-      const names = Object.keys(TABLES);
+      const names = Object.keys(TABLES).filter((t) => t !== "chat_messages"); // v103: chat messages are read per room (newest 50), never all at once
+      if (!db.chat_messages) db.chat_messages = [];
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -574,7 +575,7 @@
   // v30: Google Drive (mode "gdrive", records keep "gd:<id>") works the same way; OneDrive stays for later
   const oneDriveOn = () => Store.mode === "supabase" && !!sessionToken() && ["onedrive", "gdrive"].includes((settingVal("files_store") || {}).mode);
   let UPLOAD_PROJECT = "";   // the project of the form being saved, so files land in that project's folder
-  const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors" };
+  const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors", chat: "Chat" };
   const ROUTE_FOLDER = { docs: "Drawings", qaqc: "QA-QC", safety: "Safety", daily: "Daily reports", svr: "Site visits", vo: "Variations", subs: "Subcontractors", handover: "Handover", procurement: "Deliveries", projects: "Project files" };
   async function filesCall(path, opts) {
     if (navigator.onLine === false) throw new Error(NEED_NET); // v95
@@ -837,11 +838,11 @@
 
   // fields that say which step a record is at: an offline change to one of them is sent only if the step is still the same
   const STEP_FIELDS = ["status", "step_index", "stage", "proc_status", "client_status"];
-  const WQ_QUIET = ["audit_log", "notifications", "app_settings"]; // sent with the change they belong to, not listed on their own
+  const WQ_QUIET = ["audit_log", "notifications", "app_settings", "chat_members"]; // v103: chat read marks too // sent with the change they belong to, not listed on their own
   const sameVal = (a, b) => { const n = (v) => (v === "" || v === undefined ? null : v); a = n(a); b = n(b); return (a === null || typeof a !== "object") && (b === null || typeof b !== "object") ? String(a) === String(b) : JSON.stringify(a) === JSON.stringify(b); };
   function guardOf(t, cur, p) { if (!cur || cur._pendingNew) return null; const g = {}; STEP_FIELDS.forEach((f) => { if (f in p && f in TABLES[t]) g[f] = cur[f] === undefined ? null : cur[f]; }); return Object.keys(g).length ? g : null; }
   const QL = { plan_versions: "Plan", requests: "Request", daily_reports: "Report", progress_snapshots: "Progress", projects: "Project", tasks: "Task", purchase_orders: "PO", variations: "Variation",
-    claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report" };
+    claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report", chat_messages: "Chat message" };
   const recRef = (r) => (r && (r.ref_no || r.po_no || r.vo_no || r.claim_no || r.inv_no || r.doc_no || r.sa_no || r.code || r.title || r.name || (r.week_end ? String(r.week_end).slice(0, 10) : ""))) || "";
   const qLabel = (t, r) => (QL[t] || t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) + (recRef(r) ? " " + recRef(r) : "");
   let WQ_GRP = uid(), WQ_GRP_AT = 0, WQ_SEQ = 0;
@@ -2753,10 +2754,10 @@
     if (Store.mode === "local" && db.notifications.length > 600) { db.notifications = db.notifications.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 500); Store.writeLocal(); }
     updateBell();
   }
-  const myNotes = (u) => db.notifications.filter((x) => x.to_id === u.id).sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const unreadCount = (u) => db.notifications.filter((x) => x.to_id === u.id && !x.read).length;
+  const myNotes = (u) => db.notifications.filter((x) => x.to_id === u.id && x.kind !== "chat").sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const unreadCount = (u) => db.notifications.filter((x) => x.to_id === u.id && !x.read && x.kind !== "chat").length; // v103: chat alerts are for Telegram only
   // Unread counts per menu item (module), shown as red badges on the menu, the phone tab bar, the browser tab and the installed app icon
-  function unreadByModule(u) { const m = {}; db.notifications.forEach((x) => { if (x.to_id === u.id && !x.read) { const r = NOTE_MODULE[x.tbl] || "admin"; m[r] = (m[r] || 0) + 1; } }); return m; }
+  function unreadByModule(u) { const m = {}; db.notifications.forEach((x) => { if (x.to_id === u.id && !x.read && x.kind !== "chat") { const r = NOTE_MODULE[x.tbl] || "admin"; m[r] = (m[r] || 0) + 1; } }); const c = chatUnread(u); if (c) m.chat = c; return m; }
   const badgeTxt = (n) => n > 99 ? "99+" : String(n);
   let favBase = null, lastBadge = -1;
   function setTabBadge(n) {
@@ -2937,14 +2938,14 @@
   }
   window.addEventListener("storage", (e) => {
     if (e.key !== LS_KEY || !e.newValue || Store.mode !== "local") return;
-    try { const before = new Set(db.notifications.map((n) => n.id)); Object.assign(db, JSON.parse(e.newValue)); const fresh = db.notifications.filter((n) => n.to_id === state.user && !before.has(n.id)); if (!$("#modal")) renderWhenFree(); else updateBell(); announceNew(fresh); } catch (x) { /* ignore */ }
+    try { const before = new Set(db.notifications.map((n) => n.id)); Object.assign(db, JSON.parse(e.newValue)); const fresh = db.notifications.filter((n) => n.to_id === state.user && !before.has(n.id) && n.kind !== "chat"); if (!$("#modal")) renderWhenFree(); else updateBell(); announceNew(fresh); } catch (x) { /* ignore */ }
   });
   setInterval(async () => {
     if (Store.mode !== "supabase" || !state.user) return;
     try {
-      const { data } = await Store.client.from("notifications").select("id").eq("to_id", state.user).gt("at", lastNoteCheck).limit(50);
+      const { data } = await Store.client.from("notifications").select("id").eq("to_id", state.user).or("kind.is.null,kind.neq.chat").gt("at", lastNoteCheck).limit(50);
       lastNoteCheck = nowIso();
-      if (data && data.length) { const known = new Set(db.notifications.map((n) => n.id)); await Store.loadAllRemote(); const fresh = db.notifications.filter((n) => n.to_id === state.user && !known.has(n.id)); if (!$("#modal") && !$("#drawer")) renderWhenFree(); else updateBell(); announceNew(fresh); }
+      if (data && data.length) { const known = new Set(db.notifications.map((n) => n.id)); await Store.loadAllRemote(); const fresh = db.notifications.filter((n) => n.to_id === state.user && !known.has(n.id) && n.kind !== "chat"); if (!$("#modal") && !$("#drawer")) renderWhenFree(); else updateBell(); announceNew(fresh); }
     } catch (e) { /* try again next time */ }
   }, 20000);
 
@@ -3501,7 +3502,7 @@
   // Menu in groups. Each person sees only the items (and groups) their role allows.
   const NAV = [
     ["dashboard", "Dashboard", "dashboard", ""],
-    ["home", "My work", null, "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
+    ["home", "My work", null, "My work"], ["chat", "Chat", "chat", "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
     ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
     ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
     ["cost", "Cost & Claims", "cost", "Money & materials"], ["subs", "Subcontractors", "subs", "Money & materials"], ["procurement", "Procurement", "procurement", "Money & materials"],
@@ -3509,7 +3510,603 @@
     ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
     ["help", "Help videos", null, "Help"]
   ];
-  const navVisible = (u, mod) => mod === null || (mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : can(u, mod, "view") || level(u, mod) === "own");
+  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : can(u, mod, "view") || level(u, mod) === "own");
+
+  // ================= v103 GID Chat (decided by Jack, mock-up approved) =================
+  // One team room per project, 1-to-1 chats and group chats. Only rooms where the person is an active member are shown
+  // (the database checks again: members only). 1-to-1 chats are private: nobody else (also not the MD) can read them.
+  // Messages: text with @mentions, photos, files, voice (hold the mic), record cards (🔗 request, report, task, document).
+  // Shared database: rooms are only made by the server (gid_chat_sync / gid_chat_direct / gid_chat_group); messages are read
+  // per room (newest 50, "Load older") plus a light list query; no live connection, so the app asks every few seconds.
+  const CHAT = { syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: false, marking: false, f: "all", q: "" };
+  const tms = (s) => (s ? Date.parse(s) || 0 : 0);
+  const chatOk = () => Array.isArray(db.chat_rooms) && Array.isArray(db.chat_members) && Array.isArray(db.chat_messages);
+  // anyone with an account can chat (not the Cleaner with no access); leavers never
+  const canChat = (u) => !!u && !u.left_on && (isSysAdmin(u) || groupsOf(u).length > 0);
+  const chatMem = (rid, sid) => (db.chat_members || []).find((m) => m.room_id === rid && m.staff_id === sid && !m.left_at);
+  const chatMembers = (rid) => (db.chat_members || []).filter((m) => m.room_id === rid && !m.left_at);
+  const chatRooms = (u) => (chatOk() && canChat(u) ? db.chat_rooms.filter((r) => !r.removed_at && chatMem(r.id, u.id)) : []);
+  const chatRoom = (rid, u) => chatRooms(u).find((r) => r.id === rid) || null;
+  const chatMsgs = (rid) => db.chat_messages.filter((m) => m.room_id === rid).sort((a, b) => tms(a.created_at) - tms(b.created_at));
+  const chatOnline = (sid) => { const p = (db.staff_presence || []).find((x) => x.staff_id === sid); return !!p && Date.now() - tms(p.seen_at) < 120000; };
+  const chatOther = (r, u) => { const oid = String(r.direct_key || "").split("|").find((x) => x && x !== u.id) || (chatMembers(r.id).find((m) => m.staff_id !== u.id) || {}).staff_id; return byId("staff", oid) || null; };
+  const CHAT_ERR = { chat_member_denied: "You are not in this chat.", chat_use_rpc: "Please try again from the Chat page.", chat_bad_kind: "This kind of message cannot be sent.",
+    not_signed_in: "Please sign in again.", chat_bad_person: "This person cannot chat.", chat_title_required: "Type a group name.",
+    chat_no_access: "You do not have access to Chat.", chat_group_too_big: "A group can have at most 100 people.", chat_bad_attachment: "This file cannot be sent.", chat_bad_record: "This record cannot be shared." };
+  const chatErr = (e) => { const s = String((e && e.message) || e || ""); const k = Object.keys(CHAT_ERR).find((x) => s.includes(x)); return k ? CHAT_ERR[k] : s; };
+  function chatTitle(r, u) {
+    if (r.kind === "project") { const p = byId("projects", r.project_id); return (p ? p.code : r.title || "Project") + " · team"; }
+    if (r.kind === "direct") { const o = chatOther(r, u); return o ? o.name : r.title || "Chat"; }
+    return r.title || "Group";
+  }
+  function chatIndex(u) {
+    const rooms = chatRooms(u), ids = new Set(rooms.map((r) => r.id)), last = new Map(), unread = new Map();
+    const lr = new Map(rooms.map((r) => [r.id, tms((chatMem(r.id, u.id) || {}).last_read_at)]));
+    for (const m of db.chat_messages) {
+      if (!ids.has(m.room_id)) continue;
+      const l = last.get(m.room_id); if (!l || tms(m.created_at) >= tms(l.created_at)) last.set(m.room_id, m);
+      if (m.sender_id !== u.id && m.kind !== "system" && !m.removed_at && tms(m.created_at) > lr.get(m.room_id)) unread.set(m.room_id, (unread.get(m.room_id) || 0) + 1);
+    }
+    return { rooms, last, unread };
+  }
+  // the total on the Chat tab (muted chats are not counted)
+  function chatUnread(u) { if (!u || !chatOk() || !canChat(u)) return 0; const ix = chatIndex(u); let n = 0; ix.rooms.forEach((r) => { if (!(chatMem(r.id, u.id) || {}).muted) n += ix.unread.get(r.id) || 0; }); return n; }
+  const CHAT_COLORS = ["#2e8540", "#2a63b8", "#b0522d", "#7b4bb7", "#a8761a", "#c0362c", "#1d7f86", "#5a6f12"];
+  const chatColor = (sid) => { let h = 0; String(sid || "").split("").forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return CHAT_COLORS[h % CHAT_COLORS.length]; };
+  function chatAv(r, u, big) {
+    const cls = "cav" + (big ? " lg" : "");
+    if (r.kind === "direct") { const o = chatOther(r, u); return `<span class="cav-w">${avatar(o || { name: "?" }, cls)}${o && chatOnline(o.id) ? '<i class="on-dot" title="Online"></i>' : ""}</span>`; }
+    const p = r.kind === "project" && byId("projects", r.project_id);
+    const cm = p && /^GID-([A-Z0-9]+)-\d+$/i.exec(String(p.code)), txt = cm ? cm[1].slice(0, 3) : p ? initialsOf({ name: p.name }) : initialsOf({ name: r.title || "G" });
+    return `<span class="cav-w"><span class="${cls} k-${esc(r.kind)}">${esc(txt.toUpperCase())}</span></span>`;
+  }
+  const chatSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB");
+  const chatDur = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  function chatPreview(m) {
+    if (!m) return "No messages yet";
+    if (m.removed_at) return "Message deleted";
+    const a = (m.attachments || [])[0] || {};
+    return m.kind === "photo" ? "📷 Photo" : m.kind === "file" ? "📎 " + (a.name || "File") : m.kind === "voice" ? "🎤 Voice message" : m.kind === "record" ? "🔗 " + chatRecLabel(m.record || {}) : String(m.body || "");
+  }
+  const ppDay = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" });
+  function chatWhen(iso) {
+    if (!iso) return ""; const d = dateInPP(iso);
+    if (d === today()) return timeOf(iso);
+    return d === ppDay(Date.now() - 86400000) ? "Yesterday" : fmtDate(d);
+  }
+  const chatDay = (iso) => { const d = dateInPP(iso); return d === today() ? "Today" : d === ppDay(Date.now() - 86400000) ? "Yesterday" : fmtDate(d); };
+
+  // ---------- data: room set-up, sending, reading ----------
+  // project rooms + their members (the server does the same in gid_chat_sync for the person who asks)
+  async function chatSync(force) {
+    const u = me(); if (!canChat(u) || !chatOk()) return;
+    if (!force && Date.now() - CHAT.syncAt < 60000) return; CHAT.syncAt = Date.now();
+    if (Store.mode === "supabase") {
+      if (offlineNow()) return;
+      try { const { error } = await Store.client.rpc("gid_chat_sync"); if (error) console.warn("chat sync", error.message); } catch (e) { /* next time */ }
+      await chatPull("", true); return;
+    }
+    let changed = false; const at = nowIso();
+    for (const p of db.projects.filter((x) => !x.archived_on && x.status !== "Removed")) {
+      let r = db.chat_rooms.find((x) => x.kind === "project" && x.project_id === p.id);
+      if (!r) { r = Store.clean("chat_rooms", { id: "cr-" + p.id, created_at: at, kind: "project", project_id: p.id, title: p.code + " " + p.name, direct_key: "", created_by: "", removed_at: null }); db.chat_rooms.push(r); changed = true; }
+      const team = new Set([p.pm_id].concat(projectPMs(p.id), db.project_members.filter((m) => m.project_id === p.id).map((m) => m.staff_id)).filter(Boolean));
+      team.forEach((sid) => { const s = byId("staff", sid); if (!s || !canChat(s) || db.chat_members.some((m) => m.room_id === r.id && m.staff_id === sid)) return;
+        db.chat_members.push(Store.clean("chat_members", { id: "cm-" + r.id + "-" + sid, created_at: at, room_id: r.id, staff_id: sid, role: sid === p.pm_id ? "admin" : "member", joined_at: at, left_at: null, last_read_at: null, muted: false })); changed = true; });
+    }
+    if (changed) Store.writeLocal();
+  }
+  // remote: first look = newest 50 of a room (or the last 30 days for the list), then only new and changed messages
+  // (5 minutes overlap: phones' clocks differ), members (read marks) and rooms
+  const chatQ = (iso) => '"' + iso + '"';
+  const chatMax = (rows, base) => rows.reduce((a, m) => Math.max(a, tms(m.created_at), tms(m.edited_at), tms(m.removed_at)), base || 0);
+  async function chatPull(rid, all) {
+    if (Store.mode !== "supabase" || !Store.client || offlineNow() || !chatOk() || CHAT.busy) return false;
+    CHAT.busy = true;
+    try {
+      const C = Store.client, key = rid || "*", base = CHAT.since[key];
+      let q = C.from("chat_messages").select("*");
+      if (base) q = q.or(`created_at.gt.${chatQ(new Date(base - 300000).toISOString())},edited_at.gt.${chatQ(new Date(base - 300000).toISOString())},removed_at.gt.${chatQ(new Date(base - 300000).toISOString())}`).order("created_at").limit(500);
+      else { q = q.order("created_at", { ascending: false }).limit(rid ? 50 : 300); if (!rid) q = q.gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()); }
+      if (rid) q = q.eq("room_id", rid);
+      const jobs = [q, rid ? C.from("chat_members").select("*").eq("room_id", rid) : C.from("chat_members").select("*").limit(5000)];
+      if (all || !rid) jobs.push(C.from("chat_rooms").select("*").limit(5000), C.from("staff_presence").select("*").limit(1000));
+      const res = await Promise.all(jobs);
+      let ch = false;
+      if (!res[0].error) { const rows = res[0].data || []; ch = chatMerge("chat_messages", rows) || ch;
+        if (!base && rid) CHAT.more[rid] = rows.length >= 50;
+        CHAT.since[key] = chatMax(rows, base || Date.now() - 30 * 86400000); }
+      if (!res[1].error) ch = chatMerge("chat_members", res[1].data || []) || ch;
+      if (res[2] && !res[2].error) ch = chatMerge("chat_rooms", res[2].data || []) || ch;
+      if (res[3] && !res[3].error) db.staff_presence = res[3].data || [];
+      return ch;
+    } catch (e) { return false; } finally { CHAT.busy = false; }
+  }
+  async function chatOlder(rid) {
+    if (Store.mode !== "supabase" || offlineNow()) return;
+    const first = chatMsgs(rid)[0]; let q = Store.client.from("chat_messages").select("*").eq("room_id", rid).order("created_at", { ascending: false }).limit(50);
+    if (first) q = q.lt("created_at", first.created_at);
+    const { data, error } = await q; if (error) { toast(chatErr(error), true); return; }
+    CHAT.more[rid] = (data || []).length >= 50; chatMerge("chat_messages", data || []);
+    const box = $("#chat-msgs"); if (box) { const h0 = box.scrollHeight; chatPaint(); box.scrollTop = box.scrollHeight - h0; }
+  }
+  function chatMerge(t, rows) {
+    let ch = false; const T = db[t];
+    rows.forEach((r) => { const x = T.find((y) => y.id === r.id); if (!x) { T.push(r); ch = true; return; } if (x._pending) return;
+      if (Object.keys(r).some((k) => JSON.stringify(x[k]) !== JSON.stringify(r[k]))) { Object.assign(x, r); ch = true; } });
+    return ch;
+  }
+  const chatRpcId = (data) => (data && typeof data === "object" ? data.id || data.room_id : data);
+  async function chatDirect(oid) {
+    const u = me(), key = [u.id, oid].sort().join("|");
+    const r = db.chat_rooms.find((x) => x.kind === "direct" && x.direct_key === key && !x.removed_at);
+    if (r && chatMem(r.id, u.id)) return r.id;
+    if (Store.mode === "supabase") {
+      if (offlineNow()) throw new Error(NEED_NET);
+      const { data, error } = await Store.client.rpc("gid_chat_direct", { p_other: oid }); if (error) throw new Error(chatErr(error));
+      await chatPull("", true); return chatRpcId(data);
+    }
+    const at = nowIso(), id = r ? r.id : "cr-d-" + uid().slice(0, 8);
+    if (!r) db.chat_rooms.push(Store.clean("chat_rooms", { id, created_at: at, kind: "direct", project_id: "", title: "", direct_key: key, created_by: u.id, removed_at: null }));
+    [u.id, oid].forEach((sid) => { if (!chatMem(id, sid)) db.chat_members.push(Store.clean("chat_members", { id: "cm-" + uid().slice(0, 10), created_at: at, room_id: id, staff_id: sid, role: "member", joined_at: at, left_at: null, last_read_at: null, muted: false })); });
+    Store.writeLocal(); return id;
+  }
+  async function chatGroup(title, ids) {
+    const u = me(); ids = [...new Set(ids)].filter((x) => x !== u.id && canChat(byId("staff", x)));
+    if (Store.mode !== "local") { // shared database: only the server makes groups (never a direct insert into chat_rooms)
+      if (offlineNow() || !Store.client) throw new Error(NEED_NET);
+      const { data, error } = await Store.client.rpc("gid_chat_group", { p_title: title, p_members: ids }); if (error) throw new Error(chatErr(error));
+      await chatPull("", true); return chatRpcId(data);
+    }
+    const at = nowIso(), id = "cr-g-" + uid().slice(0, 8);
+    db.chat_rooms.push(Store.clean("chat_rooms", { id, created_at: at, kind: "group", project_id: "", title, direct_key: "", created_by: u.id, removed_at: null }));
+    [u.id].concat(ids).forEach((sid) => db.chat_members.push(Store.clean("chat_members", { id: "cm-" + uid().slice(0, 10), created_at: at, room_id: id, staff_id: sid, role: sid === u.id ? "admin" : "member", joined_at: at, left_at: null, last_read_at: at, muted: false })));
+    db.chat_messages.push(Store.clean("chat_messages", { id: uid(), created_at: at, room_id: id, sender_id: u.id, kind: "system", body: u.name + " created the group", attachments: [], record: null, mentions: [] }));
+    Store.writeLocal(); return id;
+  }
+  // a centred line ("… added …"): the browser demo only (the server writes its own lines and refuses them from the app)
+  async function chatSystem(rid, body) { if (Store.mode === "local") await Store.insert("chat_messages", { room_id: rid, sender_id: state.user, kind: "system", body, attachments: [], record: null, mentions: [] }); }
+  async function chatSend(rid, row) {
+    const u = me(); if (!canChat(u) || !chatMem(rid, u.id)) { toast("You are not in this chat.", true); return null; }
+    row = Object.assign({}, row, { mentions: chatMentionIds(rid, row && row.mentions) });
+    let r; try { r = await Store.insert("chat_messages", Object.assign({ room_id: rid, sender_id: u.id, kind: "text", body: "", attachments: [], record: null, mentions: [], edited_at: null, removed_at: null }, row)); }
+    catch (e) { throw new Error(chatErr(e)); }
+    const m = chatMem(rid, u.id); if (m) { try { await Store.update("chat_members", m.id, { last_read_at: new Date(Math.max(Date.now(), tms(r.created_at))).toISOString() }); } catch (e) { /* the read mark follows next time */ } }
+    chatPaint(true); return r;
+  }
+  async function chatMarkRead(rid) {
+    const u = me(), m = chatMem(rid, u.id); if (!m || document.visibilityState === "hidden" || CHAT.marking) return;
+    // this room's chat alerts (they exist for Telegram only) are marked read too, so new ones are not held back
+    const notes = db.notifications.filter((x) => x.to_id === u.id && !x.read && x.tbl === "chat_messages" && x.record_id === rid);
+    const last = chatMsgs(rid).filter((x) => x.sender_id !== u.id).pop();
+    const need = last && tms(m.last_read_at) < tms(last.created_at);
+    const first = Store.mode === "supabase" && !CHAT.since["n:" + rid];
+    if (!need && !notes.length && !first) return;
+    CHAT.marking = true;
+    try {
+      if (need) await Store.update("chat_members", m.id, { last_read_at: new Date(Math.max(Date.now(), tms(last.created_at))).toISOString() });
+      if (Store.mode === "supabase" && (need || first) && !offlineNow()) { CHAT.since["n:" + rid] = Date.now(); await Store.client.from("notifications").update({ read: true }).eq("to_id", u.id).eq("tbl", "chat_messages").eq("record_id", rid).eq("read", false); }
+      notes.forEach((x) => { x.read = true; }); if (Store.mode === "local" && notes.length) Store.writeLocal();
+    } catch (e) { /* tried again on the next look */ } finally { CHAT.marking = false; }
+    updateBell(); const rows = $("#chat-rows"); if (rows) { rows.innerHTML = chatRowsHtml(u); rows._h = ""; translateNow(rows); }
+  }
+  // presence: "online" = seen in the last 2 minutes
+  async function chatPresence() {
+    const u = me(); if (!u || !canChat(u) || document.visibilityState === "hidden" || Date.now() - CHAT.presAt < 55000) return; CHAT.presAt = Date.now();
+    if (!Array.isArray(db.staff_presence)) db.staff_presence = [];
+    const row = { id: u.id, staff_id: u.id, seen_at: nowIso() }, cur = db.staff_presence.find((x) => x.staff_id === u.id);
+    if (cur) Object.assign(cur, row); else db.staff_presence.push(Object.assign({ created_at: row.seen_at }, row));
+    if (Store.mode === "supabase") { if (!offlineNow()) { try { await Store.client.from("staff_presence").upsert({ id: u.id, staff_id: u.id }); } catch (e) { /* next minute */ } } }
+    else Store.writeLocal();
+  }
+
+  // ---------- screen ----------
+  function chatRowsHtml(u) {
+    const ix = chatIndex(u), q = CHAT.q.trim().toLowerCase(), f = CHAT.f;
+    let rooms = ix.rooms.filter((r) => f === "all" || (f === "projects" && r.kind === "project") || (f === "people" && r.kind !== "project") || (f === "unread" && ix.unread.get(r.id)));
+    if (q) rooms = rooms.filter((r) => (chatTitle(r, u) + " " + (r.title || "")).toLowerCase().includes(q));
+    rooms.sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
+    if (!rooms.length) return `<div class="empty">${f === "unread" ? "No unread messages" : q ? "No matches" : "No chats yet. Tap New to start one."}</div>`;
+    return rooms.map((r) => { const l = ix.last.get(r.id), n = ix.unread.get(r.id) || 0, mu = (chatMem(r.id, u.id) || {}).muted;
+      const who = l && !l.removed_at && l.kind !== "system" && r.kind !== "direct" ? (l.sender_id === u.id ? "You" : (staffName(l.sender_id) || "").split(" ")[0]) : "";
+      return `<a class="cl-row${r.id === state.chatRoom ? " on" : ""}${n ? " un" : ""}" href="#chat/${encodeURIComponent(r.id)}" data-room="${esc(r.id)}">${chatAv(r, u)}
+        <span class="cl-mid"><b class="cl-nm">${esc(chatTitle(r, u))}</b><small class="cl-p">${who ? `<i class="cl-who">${esc(who)}:</i> ` : ""}<span${l ? ' class="notr"' : ""}>${esc(chatPreview(l).slice(0, 90))}</span></small></span>
+        <span class="cl-end"><small>${esc(chatWhen(l ? l.created_at : ""))}</small>${mu ? `<i class="cl-mu" title="Muted">🔕</i>` : ""}${n ? `<span class="cl-n">${badgeTxt(n)}</span>` : ""}</span></a>`; }).join("");
+  }
+  function chatPills(u) {
+    const ix = chatIndex(u); let un = 0; ix.unread.forEach((v) => { if (v) un++; });
+    return [["all", "All"], ["projects", "Projects"], ["people", "People"], ["unread", "Unread" + (un ? " " + un : "")]].map(([k, l]) => `<button type="button" class="cl-pill${CHAT.f === k ? " on" : ""}" data-cf="${k}">${esc(l)}</button>`).join("");
+  }
+  // v103 security: only our own file links are shown (Google Drive / OneDrive refs, our storage, pictures/voice kept on the phone);
+  // anything else (javascript:, other sites, data:text/html …) is shown as plain text "File unavailable"
+  const CHAT_REF_RX = /^(gd:|od:|data:(image|audio)\/|https:\/\/bsqbdfpgsrsostronjyv\.supabase\.co\/storage\/)/;
+  function chatRefOk(ref, kind) {
+    if (typeof ref !== "string" || !CHAT_REF_RX.test(ref) || /[\s"'<>`]/.test(ref.slice(0, 64))) return false;
+    if (kind === "image" && /^data:/.test(ref)) return /^data:image\//.test(ref);
+    if (kind === "audio" && /^data:/.test(ref)) return /^data:audio\//.test(ref);
+    return true;
+  }
+  const chatBlobs = {};
+  // a file link: data: files become a download-only blob (application/octet-stream, so it can never open as a page);
+  // data:application/… is also accepted for files (the browser demo and files waiting offline keep them on the phone)
+  function chatFileHref(ref) {
+    if (typeof ref !== "string") return "";
+    if (/^data:/.test(ref)) {
+      if (!/^data:(image|audio|application)\/[\w.+-]+(;[\w=.+-]+)*,/.test(ref)) return "";
+      if (chatBlobs[ref]) return chatBlobs[ref];
+      try { const i = ref.indexOf(","), head = ref.slice(5, i), b = ref.slice(i + 1);
+        const bin = /;base64$/.test(head) ? atob(b) : decodeURIComponent(b), arr = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k) & 255;
+        return (chatBlobs[ref] = URL.createObjectURL(new Blob([arr], { type: "application/octet-stream" }))); } catch (e) { return ""; }
+    }
+    return chatRefOk(ref) ? ref : "";
+  }
+  // label of a record card: from the real record when this person may open it, else the label stored with the message
+  function chatRecLabel(rec) {
+    const u = me(), r = rec && CHAT_REC[rec.tbl] && byId(rec.tbl, rec.id);
+    if (r && u && chatRecOk(u, rec.tbl, r)) {
+      if (rec.tbl === "requests") return r.ref_no + " · " + r.title;
+      if (rec.tbl === "tasks") return "Task · " + r.title;
+      if (rec.tbl === "documents") return r.doc_no + " rev " + r.revision + " · " + r.title;
+      if (rec.tbl === "daily_reports") return (r.kind === "Design" ? "Design report · " + staffName(r.author_id) : "Site report · " + repLabel(r) + " · " + (r.session || "End of day")) + " · " + fmtDate(r.report_date);
+    }
+    return String((rec && rec.label) || "");
+  }
+  // the same record rules as the list screens (Requests, Daily reports, Projects → tasks, Documents)
+  function chatRecOk(u, tbl, r) {
+    const mod = CHAT_REC[tbl]; if (!u || !r || !mod || !navVisible(u, mod)) return false;
+    if (tbl === "requests") {
+      if (r.requester_id === u.id) return true;
+      const lv = level(u, "requests"), hrView = hasTag(u, "HR") || groupsOf(u).includes("EXEC");
+      if ((LEVEL[lv] >= LEVEL.approve || hrView) && (inScope(u, r.project_id) || lv === "admin" || (hrView && ["Leave", "Overtime"].includes(r.type)))) return true;
+      return r.status === "Pending" && approversFor(r).includes(u.id);
+    }
+    if (tbl === "daily_reports") {
+      if (r.author_id === u.id) return true;
+      if (r.kind === "Design") return seesDesignReports(u) && ((hasTag(u, "HEAD") && isDesigner(u)) || !isDesigner(u));
+      return inScope(u, r.project_id);
+    }
+    if (tbl === "tasks") return r.assignee_id === u.id || r.created_by === u.id || inScope(u, r.project_id);
+    if (tbl === "documents") {
+      if (!inScope(u, r.project_id)) return false;
+      if (!siteOnly(u)) return true;
+      if (r.status !== "Issued") return false; // the site sees only the newest issued revision of each drawing
+      const k = String(r.doc_no).toUpperCase();
+      return !db.documents.some((x) => x.project_id === r.project_id && x.status === "Issued" && String(x.doc_no).toUpperCase() === k && Number(x.revision) > Number(r.revision));
+    }
+    return false;
+  }
+  // mentions: only people in the room now, at most 50
+  const chatMentionIds = (rid, ids) => { const inRoom = new Set(chatMembers(rid).map((x) => x.staff_id)); return [...new Set(Array.isArray(ids) ? ids : [])].filter((x) => typeof x === "string" && inRoom.has(x)).slice(0, 50); };
+  function chatTextHtml(m, rid) {
+    let h = esc(m.body || "");
+    const names = chatMembers(rid).map((x) => (byId("staff", x.staff_id) || {}).name).filter(Boolean).sort((a, b) => b.length - a.length);
+    names.forEach((n) => { const e = esc("@" + n); h = h.split(e).join(`<b class="cm-at">${e}</b>`); });
+    return h.replace(/\n/g, "<br>");
+  }
+  function chatMsgHtml(m, u, prev, r, readBy) {
+    const day = !prev || dateInPP(prev.created_at) !== dateInPP(m.created_at) ? `<div class="cm-day"><span>${esc(chatDay(m.created_at))}</span></div>` : "";
+    if (m.kind === "system" && !m.removed_at) return day + `<div class="cm-sys"><span class="notr">${esc(m.body)}</span></div>`;
+    const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || { name: "?" };
+    const first = !prev || prev.sender_id !== m.sender_id || prev.kind === "system" || !!day;
+    const att = Array.isArray(m.attachments) ? m.attachments.filter((a) => a && typeof a === "object") : [];
+    const na = `<span class="cm-na" style="display:block;padding:6px 8px;font-size:12px;opacity:.75">File unavailable</span>`; // a link we do not trust is shown as plain text, never as a link or picture
+    let inner = "";
+    if (m.removed_at) inner = `<i class="cm-del">Message deleted</i>`; // removed: never show what is left of the text or the files
+    else {
+      const photos = att.filter((a) => m.kind === "photo" || /^image\//.test(a.type || ""));
+      if (photos.length) inner += `<div class="cm-ph n${Math.min(photos.length, 4)}">${photos.map((a, i) => chatRefOk(a.ref, "image") ? `<button type="button" class="cm-img" data-lb="${esc(m.id)}" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="${esc(a.ref)}" alt="Photo ${i + 1}" loading="lazy"></button>` : na).join("")}</div>`;
+      if (m.kind === "voice") { const a = att[0] || {}; inner += chatRefOk(a.ref, "audio") ? `<div class="cm-voice" data-voice="${esc(m.id)}"><button type="button" class="cm-play" aria-label="Play voice message">${svgI("play")}</button><span class="cm-wave">${Array.from({ length: 22 }, (_, i) => `<i style="height:${30 + ((i * 37 + String(m.id).length * 11) % 60)}%"></i>`).join("")}</span><small>${chatDur(a.dur)}</small><audio preload="none" src="${esc(a.ref)}"></audio></div>` : na; }
+      if (m.kind === "file") att.forEach((a) => { const h = chatFileHref(a.ref);
+        inner += h ? `<a class="cm-file" href="${esc(h)}" target="_blank" rel="noopener" download="${esc(a.name || "file")}">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>${esc(chatSize(a.size))}</small></span></a>`
+          : `<div class="cm-file">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>File unavailable</small></span></div>`; });
+      if (m.kind === "record" && m.record) inner += `<div class="cm-rec"><span class="cm-rl">🔗 <span class="notr">${esc(chatRecLabel(m.record))}</span></span><button type="button" class="cm-ro" data-rec="${esc(m.id)}">Open →</button></div>`;
+      if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id)}</div>`;
+    }
+    const tick = mine ? (m._pending ? `<i class="cm-k wait" title="Waiting to send">${svgI("clock")}</i>` : readBy(m) ? '<i class="cm-k read" title="Seen">✓✓</i>' : '<i class="cm-k" title="Sent">✓</i>') : "";
+    return day + `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span></div>${mine && !m.removed_at && !m._pending ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
+  }
+  function chatMsgsHtml(u, r) {
+    const list = chatMsgs(r.id), others = chatMembers(r.id).filter((x) => x.staff_id !== u.id);
+    const readBy = (m) => others.some((x) => tms(x.last_read_at) >= tms(m.created_at));
+    const older = Store.mode === "supabase" && CHAT.more[r.id] ? `<div class="cm-older"><button type="button" class="btn small" data-older="1">Load older messages</button></div>` : "";
+    if (!list.length) return `<div class="cm-empty">${chatAv(r, u, true)}<b>${esc(chatTitle(r, u))}</b><small>No messages yet. Say hello 👋</small></div>`;
+    return older + list.map((m, i) => chatMsgHtml(m, u, list[i - 1], r, readBy)).join("");
+  }
+  function chatSub(r, u) {
+    if (r.kind === "direct") { const o = chatOther(r, u); return o ? (chatOnline(o.id) ? "Online" : o.title || "") : ""; }
+    const n = chatMembers(r.id).length, p = r.kind === "project" && byId("projects", r.project_id);
+    return n + " members" + (p && p.pm_id ? " · PM " + staffName(p.pm_id) : "");
+  }
+  SCREENS.chat = (u) => {
+    if (!chatOk()) return `<h1>Chat</h1><div class="empty">Chat is not set up yet. Ask the System Admin to run the newest database update.</div>`;
+    const rid = state.chatRoom, r = rid ? chatRoom(rid, u) : null;
+    if (rid && !r) state.chatRoom = "";
+    AFTER.push(() => chatWire(u));
+    setTimeout(async () => { await chatSync(); if (r && Store.mode === "supabase" && !CHAT.since[r.id]) await chatPull(r.id); chatPaint(); }, 50);
+    const room = r ? `<section class="chat-room" id="chat-room" data-room="${esc(r.id)}">
+        <div class="cr-top"><a class="cr-back" href="#chat" aria-label="Back to chats">${svgI("back")}</a>${chatAv(r, u)}<div class="cr-t"><b>${esc(chatTitle(r, u))}</b><small id="chat-sub">${esc(chatSub(r, u))}</small></div>
+          <button type="button" class="icon cr-info" id="chat-info" aria-label="Chat info and members">${svgI("info")}</button></div>
+        <div class="cr-msgs" id="chat-msgs">${chatMsgsHtml(u, r)}</div>
+        <div class="cr-recbar" id="chat-recbar" hidden><i class="rec-dot"></i><b id="chat-rect">0:00</b><span class="rec-hint">‹ Slide left to cancel</span><button type="button" class="rec-x" id="chat-recx" aria-label="Cancel recording">✕</button></div>
+        <div class="cr-comp" id="chat-comp"><div class="cc-menu" id="chat-menu" hidden><button type="button" data-pick="photo">${svgI("camera")}<span>Photo</span></button><button type="button" data-pick="file">${svgI("docs")}<span>File</span></button></div>
+          <button type="button" class="cc-clip" id="chat-clip" aria-label="Attach a photo or file">${svgI("clip")}</button>
+          <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea></div>
+          <button type="button" class="cc-send mic" id="chat-send" aria-label="Hold to record a voice message">${svgI("mic")}${svgI("send")}</button>
+          <input type="file" id="chat-ph" accept="image/*" multiple hidden><input type="file" id="chat-file" hidden></div></section>`
+      : `<section class="chat-room none"><div class="cm-empty">${svgI("chat")}<b>Choose a chat</b><small>Your project teams and people are on the left.</small></div></section>`;
+    return `<h1>Chat</h1>
+      <div class="chat-wrap${r ? " has-room" : ""}" id="chat-wrap">
+        <section class="chat-list"><div class="cl-top"><label class="cl-search">${svgI("search")}<input id="chat-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(CHAT.q)}"></label>
+          <button type="button" class="btn primary cl-new" id="chat-new" aria-label="New chat">${svgI("plus")}<span>New</span></button></div>
+          <div class="cl-pills" id="chat-pills">${chatPills(u)}</div><div class="cl-rows" id="chat-rows">${chatRowsHtml(u)}</div></section>
+        ${room}</div>`;
+  };
+  // update only what changed (the text being typed and the scroll place stay)
+  function chatPaint(toEnd) {
+    const u = me(), w = $("#chat-wrap"); if (!w || !u) { updateBell(); return; }
+    const rows = $("#chat-rows"), pills = $("#chat-pills");
+    if (rows) { const h = chatRowsHtml(u); if (rows._h !== h) { rows.innerHTML = h; rows._h = h; translateNow(rows); } }
+    if (pills) { const h = chatPills(u); if (pills._h !== h) { pills.innerHTML = h; pills._h = h; translateNow(pills); } }
+    const box = $("#chat-msgs"), r = state.chatRoom && chatRoom(state.chatRoom, u);
+    if (box && r) {
+      const h = chatMsgsHtml(u, r);
+      if (box._h !== h) { const near = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 160; box.innerHTML = h; box._h = h; translateNow(box); if (near) box.scrollTop = box.scrollHeight; }
+      const sub = $("#chat-sub"); if (sub) sub.textContent = chatSub(r, u);
+      chatMarkRead(r.id);
+    }
+    updateBell();
+  }
+  function chatWire(u) {
+    const w = $("#chat-wrap"); if (!w) return;
+    const q = $("#chat-q");
+    if (q) q.addEventListener("input", () => { CHAT.q = q.value; const rows = $("#chat-rows"); rows.innerHTML = chatRowsHtml(u); rows._h = ""; translateNow(rows); });
+    $("#chat-new").addEventListener("click", () => chatNew());
+    w.addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-cf]"); if (pill) { CHAT.f = pill.dataset.cf; chatPaint(); return; }
+      const lb = e.target.closest("[data-lb]"); if (lb) { const m = byId("chat_messages", lb.dataset.lb); if (m && !m.removed_at) { const ph = (m.attachments || []).filter((a) => a && (m.kind === "photo" || /^image\//.test(a.type || ""))), ok = ph.map((a) => a.ref).filter((x) => chatRefOk(x, "image")), i = Number(lb.dataset.i) || 0;
+        if (ok.length) lightbox(ok, Math.max(0, ok.indexOf((ph[i] || {}).ref))); } return; }
+      const rec = e.target.closest("[data-rec]"); if (rec) { const m = byId("chat_messages", rec.dataset.rec); if (m && m.record) chatOpenRec(m.record); return; }
+      const more = e.target.closest("[data-more]"); if (more) { const m = byId("chat_messages", more.dataset.more); if (m) chatMsgMenu(m); return; }
+      const pl = e.target.closest(".cm-play"); if (pl) { chatPlay(pl.closest(".cm-voice")); return; }
+      if (e.target.closest("[data-older]")) { chatOlder(state.chatRoom); return; }
+      const mn = $("#chat-menu"); if (mn && !mn.hidden && !e.target.closest("#chat-menu, #chat-clip")) mn.hidden = true;
+    });
+    const box = $("#chat-msgs"); if (!box) return;
+    const rid = state.chatRoom; box._h = chatMsgsHtml(u, chatRoom(rid, u)); box.scrollTop = box.scrollHeight;
+    chatMarkRead(rid);
+    // press and hold my own message = Edit / Delete
+    let lp = 0; box.addEventListener("pointerdown", (e) => { const c = e.target.closest(".cm.me .cb"); if (!c || e.target.closest("button, a, audio")) return; const id = c.parentElement.dataset.mid; clearTimeout(lp); lp = setTimeout(() => { const m = byId("chat_messages", id); if (m && !m.removed_at && !m._pending) chatMsgMenu(m); }, 550); });
+    ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach((ev) => box.addEventListener(ev, () => clearTimeout(lp), { passive: true }));
+    box.addEventListener("contextmenu", (e) => { if (e.target.closest(".cm.me .cb")) e.preventDefault(); });
+    const ta = $("#chat-in"), send = $("#chat-send"), at = $("#chat-at"), menu = $("#chat-menu");
+    ta.value = CHAT.draft[rid] || "";
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; const has = !!ta.value.trim(); send.classList.toggle("mic", !has); send.setAttribute("aria-label", has ? "Send" : "Hold to record a voice message"); };
+    grow();
+    if (CHAT.typedAt && Date.now() - CHAT.typedAt < 4000) { try { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ } }
+    // @mention: the members of this room
+    const mentionAt = () => { const before = ta.value.slice(0, ta.selectionStart || 0), mm = /(^|\s)@([^\s@]{0,20})$/.exec(before); if (!mm) { at.hidden = true; return; }
+      const k = mm[2].toLowerCase(), list = chatMembers(rid).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== u.id && !s.left_on && (!k || s.name.toLowerCase().split(" ").some((p) => p.startsWith(k)))).slice(0, 6);
+      if (!list.length) { at.hidden = true; return; }
+      at.innerHTML = list.map((s) => `<button type="button" data-at="${esc(s.id)}">${avatar(s, "av")}<span>${esc(s.name)}</span></button>`).join(""); at.hidden = false; at._from = before.length - mm[2].length - 1; };
+    at.addEventListener("mousedown", (e) => e.preventDefault());
+    at.addEventListener("click", (e) => { const b = e.target.closest("[data-at]"); if (!b) return; const s = byId("staff", b.dataset.at); const pos = ta.selectionStart || 0;
+      ta.value = ta.value.slice(0, at._from) + "@" + s.name + " " + ta.value.slice(pos); at.hidden = true; CHAT.draft[rid] = ta.value; grow(); ta.focus(); const c = at._from + s.name.length + 2; ta.setSelectionRange(c, c); });
+    ta.addEventListener("input", () => { CHAT.draft[rid] = ta.value; CHAT.typedAt = Date.now(); grow(); mentionAt(); });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhoneView()) { e.preventDefault(); sendText(); } if (e.key === "Escape") at.hidden = true; });
+    const sendText = async () => {
+      const body = ta.value.trim(); if (!body) return;
+      const mentions = chatMembers(rid).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== u.id && body.includes("@" + s.name)).map((s) => s.id);
+      ta.value = ""; CHAT.draft[rid] = ""; grow(); at.hidden = true; CHAT.typedAt = Date.now();
+      try { await chatSend(rid, { kind: "text", body, mentions }); } catch (e) { ta.value = body; CHAT.draft[rid] = body; grow(); toast(e.message || String(e), true); }
+    };
+    send.addEventListener("click", () => { if (ta.value.trim()) sendText(); else if (!CHAT.rec && !send._held) toast("Hold the mic to record a voice message"); send._held = false; });
+    chatVoiceWire(send, rid);
+    $("#chat-clip").addEventListener("click", () => { menu.hidden = !menu.hidden; if (!menu.hidden) translateNow(menu); });
+    menu.addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (!b) return; menu.hidden = true; $(b.dataset.pick === "photo" ? "#chat-ph" : "#chat-file").click(); });
+    $("#chat-ph").addEventListener("change", async (e) => { menu.hidden = true; const files = [...e.target.files]; e.target.value = ""; if (files.length) await chatPhotos(rid, files, ta, grow); });
+    $("#chat-file").addEventListener("change", async (e) => { menu.hidden = true; const f = e.target.files[0]; e.target.value = ""; if (f) await chatFile(rid, f); });
+    $("#chat-info").addEventListener("click", () => chatInfo(rid));
+  }
+  function chatPlay(v) {
+    if (!v) return; const a = v.querySelector("audio"); if (!a) return;
+    document.querySelectorAll(".cm-voice audio").forEach((x) => { if (x !== a && !x.paused) x.pause(); });
+    if (a.paused) { a.play().catch(() => toast("This voice message cannot play on this device.", true)); v.classList.add("playing"); a.onended = a.onpause = () => v.classList.remove("playing"); } else a.pause();
+  }
+  const chatFolder = (rid) => { const r = byId("chat_rooms", rid); return r && r.project_id ? r.project_id : ""; };
+  async function chatPhotos(rid, files, ta, grow) {
+    const list = []; for (const f of files.slice(0, 10)) { try { list.push(await compressImage(f)); } catch (e) { toast("Could not read a photo", true); } }
+    if (!list.length) return;
+    const body = ta.value.trim(); ta.value = ""; CHAT.draft[rid] = ""; grow();
+    toast(list.length === 1 ? "Sending photo…" : "Sending " + list.length + " photos…");
+    try { UPLOAD_PROJECT = chatFolder(rid); const refs = await storeFiles(list, "chat");
+      await chatSend(rid, { kind: "photo", body, attachments: refs.map((ref, i) => ({ ref, name: "photo-" + (i + 1) + ".jpg", type: "image/jpeg", size: Math.round(list[i].length * 0.75) })) }); }
+    catch (e) { toast("Could not send: " + chatErr(e), true); }
+  }
+  const readData = (blob) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => no(new Error("Could not read the file")); fr.readAsDataURL(blob); });
+  async function chatFile(rid, f) {
+    const max = Store.mode === "supabase" ? 25 : 3;
+    if (f.size > max * 1048576) { toast("This file is too big for chat (limit " + max + " MB).", true); return; }
+    toast("Sending " + f.name + "…");
+    try { UPLOAD_PROJECT = chatFolder(rid); const ref = await storeFile(await readData(f), "chat-" + f.name);
+      await chatSend(rid, { kind: "file", attachments: [{ ref, name: f.name, type: f.type || "application/octet-stream", size: f.size }] }); }
+    catch (e) { toast("Could not send: " + chatErr(e), true); }
+  }
+  // voice: hold the mic, release = send, slide left or ✕ = cancel, 2 minutes at most
+  function chatVoiceWire(send, rid) {
+    const bar = $("#chat-recbar"), comp = $("#chat-comp"), timeEl = $("#chat-rect");
+    let x0 = 0;
+    const finish = (keep) => { const R = CHAT.rec; if (!R) return; CHAT.rec = null; clearInterval(R.tick); clearTimeout(R.max); R.keep = keep; bar.hidden = true; comp.classList.remove("recording");
+      if (R.mr && R.mr.state !== "inactive") { try { R.mr.stop(); } catch (e) { /* ignore */ } } else if (R.stream) R.stream.getTracks().forEach((t) => t.stop()); };
+    const start = async (e) => {
+      if ($("#chat-in").value.trim() || CHAT.rec) return;
+      if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("Voice messages do not work on this browser.", true); return; }
+      e.preventDefault(); send._held = true; x0 = e.clientX;
+      try { send.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+      const R = CHAT.rec = { at: Date.now(), chunks: [], keep: false };
+      bar.hidden = false; comp.classList.add("recording"); timeEl.textContent = "0:00"; translateNow(bar);
+      R.tick = setInterval(() => { timeEl.textContent = chatDur((Date.now() - R.at) / 1000); }, 250);
+      R.max = setTimeout(() => finish(true), 120000);
+      try { R.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch (x) { if (CHAT.rec === R) finish(false); toast("Allow the microphone to send voice messages.", true); return; }
+      if (CHAT.rec !== R) { R.stream.getTracks().forEach((t) => t.stop()); return; } // let go before the microphone opened
+      const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (x) { return false; } }) || "";
+      try { R.mr = new MediaRecorder(R.stream, type ? { mimeType: type } : undefined); } catch (x) { finish(false); toast("Voice messages do not work on this browser.", true); return; }
+      R.mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) R.chunks.push(ev.data); };
+      R.mr.onstop = async () => {
+        if (R.stream) R.stream.getTracks().forEach((t) => t.stop());
+        const dur = (Date.now() - R.at) / 1000;
+        if (!R.keep) return;
+        if (dur < 1) { toast("Hold the mic to record a voice message"); return; }
+        const mt = (R.mr.mimeType || type || "audio/webm").split(";")[0], blob = new Blob(R.chunks, { type: mt });
+        try { UPLOAD_PROJECT = chatFolder(rid); const ref = await storeFile(await readData(blob), "chat-voice." + (/mp4|aac/.test(mt) ? "m4a" : "webm"));
+          await chatSend(rid, { kind: "voice", attachments: [{ ref, name: "voice", type: mt, size: blob.size, dur: Math.round(dur) }] }); }
+        catch (x) { toast("Could not send: " + chatErr(x), true); }
+      };
+      R.mr.start(250);
+    };
+    send.addEventListener("pointerdown", (e) => { if (send.classList.contains("mic")) start(e); });
+    send.addEventListener("pointermove", (e) => { if (CHAT.rec && e.clientX - x0 < -90) finish(false); });
+    send.addEventListener("pointerup", () => { if (CHAT.rec) finish(true); });
+    send.addEventListener("pointercancel", () => { if (CHAT.rec) finish(false); });
+    $("#chat-recx").addEventListener("click", () => finish(false));
+  }
+  function chatMsgMenu(m) {
+    const u = me(); if (m.sender_id !== u.id || m.removed_at) return;
+    openModal("Message", `<div class="cm-menu">${m.kind === "text" ? btn("Edit", () => chatEdit(m)) : ""}${btn("Delete", () => chatDeleteAsk(m), "danger")}${btn("Cancel", modalBack)}</div>`);
+  }
+  function chatEdit(m) {
+    formModal("Edit message", [{ name: "body", label: "Message", type: "textarea", value: m.body, required: true }], async (v) => {
+      const cur = byId("chat_messages", m.id); if (!cur || cur.sender_id !== me().id || cur.removed_at || cur.kind !== "text") throw new Error("You can only edit your own messages.");
+      const body = String(v.body || "").trim(); if (!body) throw new Error("Type a message.");
+      const mentions = chatMembers(cur.room_id).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== cur.sender_id && body.includes("@" + s.name)).map((s) => s.id);
+      try { await Store.update("chat_messages", cur.id, { body, mentions: chatMentionIds(cur.room_id, mentions), edited_at: nowIso() }); } catch (e) { throw new Error(chatErr(e)); }
+      closeAllModals(); chatPaint(); return false;
+    }, "Save", { noDraft: true });
+  }
+  function chatDeleteAsk(m) {
+    openModal("Delete message?", `<p>The message is removed for everyone in this chat.</p><p class="muted small">A copy already sent to Telegram cannot be taken back.</p>
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn danger" id="cm-del-yes">Delete</button></div>`, (w) => {
+      $("#cm-del-yes", w).addEventListener("click", (e) => { e.target.disabled = true; chatDelete(m); });
+    });
+  }
+  async function chatDelete(m) {
+    const cur = byId("chat_messages", m.id); if (!cur || cur.sender_id !== me().id) { toast("You can only delete your own messages.", true); return; }
+    // the server also clears the text and files of a removed message; the app never shows them again (chatMsgHtml)
+    try { await Store.update("chat_messages", cur.id, Store.mode === "local" ? { removed_at: nowIso(), body: "", attachments: [], record: null } : { removed_at: nowIso() }); closeAllModals(); chatPaint(); toast("Message deleted"); } catch (e) { toast(chatErr(e), true); }
+  }
+  // a record card opens the record with the usual window (only if the person may open that part of the app)
+  const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs" };
+  function chatOpenRec(rec) {
+    const u = me(), mod = rec && Object.prototype.hasOwnProperty.call(CHAT_REC, rec.tbl) ? CHAT_REC[rec.tbl] : "";
+    if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks and documents
+    if (!navVisible(u, mod)) { toast("You cannot open this", true); return; }
+    const r = byId(rec.tbl, rec.id);
+    if (!r) { toast("This record is not available any more."); return; }
+    if (!chatRecOk(u, rec.tbl, r)) { toast("You cannot open this", true); return; }
+    openRecord(rec.tbl, r.id);
+  }
+  // people picker: a 1-to-1 chat, or New group (title + people)
+  function chatPeople(u, exclude) { return staffNow().filter((s) => s.id !== u.id && canChat(s) && !(exclude || []).includes(s.id)).sort((a, b) => a.name.localeCompare(b.name)); }
+  const chatPersonRow = (s, extra) => `<span class="cav-w">${avatar(s, "av")}${chatOnline(s.id) ? '<i class="on-dot"></i>' : ""}</span><span><b>${esc(s.name)}</b><small>${esc(s.title)}${extra || ""}</small></span>`;
+  function chatNew() {
+    const u = me();
+    const rowsH = (k) => chatPeople(u).filter((s) => !k || (s.name + " " + s.title).toLowerCase().includes(k)).map((s) => `<button type="button" class="cp-row" data-who="${esc(s.id)}">${chatPersonRow(s)}</button>`).join("") || '<div class="empty">No matches</div>';
+    openModal("New chat", `<button type="button" class="btn primary cp-group" id="cp-group">${svgI("people")}<span>New group</span></button>
+      <label class="cl-search cp-q">${svgI("search")}<input id="cp-q" type="search" placeholder="Search people" aria-label="Search people" autocomplete="off"></label><div class="cp-list" id="cp-list">${rowsH("")}</div>`, (m) => {
+      const l = $("#cp-list", m);
+      $("#cp-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
+      l.addEventListener("click", async (e) => { const b = e.target.closest("[data-who]"); if (!b || b.disabled) return; b.disabled = true;
+        try { const id = await chatDirect(b.dataset.who); closeAllModals(); go("chat/" + encodeURIComponent(id)); } catch (x) { b.disabled = false; toast(chatErr(x), true); } });
+      $("#cp-group", m).addEventListener("click", () => chatNewGroup());
+    });
+  }
+  function chatPickHtml(list, picked) { return list.map((s) => `<label class="cp-row ck"><input type="checkbox" value="${esc(s.id)}"${picked.has(s.id) ? " checked" : ""}>${avatar(s, "av")}<span><b>${esc(s.name)}</b><small>${esc(s.title)}</small></span></label>`).join("") || '<div class="empty">No matches</div>'; }
+  function chatNewGroup() {
+    const u = me(), picked = new Set();
+    openModal("New group", `<label class="field"><span>Group name *</span><input id="cg-t" maxlength="80" placeholder="For example: MEP coordination"></label>
+      <label class="cl-search cp-q">${svgI("search")}<input id="cg-q" type="search" placeholder="Search people" aria-label="Search people" autocomplete="off"></label>
+      <p class="muted small" id="cg-n">0 people chosen</p><div class="cp-list" id="cg-list">${chatPickHtml(chatPeople(u), picked)}</div>
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="cg-go">Create group</button></div>`, (m) => {
+      m.dataset.keep = "1";
+      const l = $("#cg-list", m), n = $("#cg-n", m);
+      $("#cg-q", m).addEventListener("input", (e) => { const k = e.target.value.trim().toLowerCase(); l.innerHTML = chatPickHtml(chatPeople(u).filter((s) => !k || (s.name + " " + s.title).toLowerCase().includes(k)), picked); translateNow(l); });
+      l.addEventListener("change", (e) => { const c = e.target; if (c.checked) picked.add(c.value); else picked.delete(c.value); n.textContent = picked.size + (picked.size === 1 ? " person chosen" : " people chosen"); translateNow(n); });
+      $("#cg-go", m).addEventListener("click", async (e) => { const t = $("#cg-t", m).value.trim();
+        if (!t) return toast("Type a group name.", true); if (!picked.size) return toast("Choose at least one person.", true);
+        e.target.disabled = true;
+        try { const id = await chatGroup(t, [...picked]); m._dirty = false; closeAllModals(); go("chat/" + encodeURIComponent(id)); } catch (x) { e.target.disabled = false; toast(chatErr(x), true); } });
+    });
+  }
+  function chatInfo(rid) {
+    const u = me(), r = chatRoom(rid, u); if (!r) return;
+    const mine = chatMem(rid, u.id), admin = r.kind === "group" && mine && mine.role === "admin";
+    const mem = chatMembers(rid).map((x) => [x, byId("staff", x.staff_id)]).filter(([, s]) => s).sort((a, b) => a[1].name.localeCompare(b[1].name));
+    openModal("Chat info", `<div class="ci-head">${chatAv(r, u, true)}<b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></div>
+      <label class="ci-mute"><input type="checkbox" id="ci-mute"${mine && mine.muted ? " checked" : ""}><span><b>Mute this chat</b><small>No red number for this chat</small></span></label>
+      <h4>Members (${mem.length})</h4><div class="cp-list">${mem.map(([x, s]) => `<div class="cp-row">${chatPersonRow(s, x.role === "admin" ? " · Admin" : "")}${admin && s.id !== u.id ? `<button type="button" class="btn small danger" data-act="${act(() => chatRemoveMember(rid, x.id))}">Remove</button>` : ""}</div>`).join("")}</div>
+      ${admin ? `<div class="form-actions">${btn("Add people", () => chatAddPeople(rid), "primary")}</div>` : ""}`, (m) => {
+      $("#ci-mute", m).addEventListener("change", async (e) => { try { await Store.update("chat_members", mine.id, { muted: e.target.checked }); chatPaint(); } catch (x) { toast(chatErr(x), true); } });
+    });
+  }
+  const chatIsAdmin = (rid) => { const r = byId("chat_rooms", rid), m = chatMem(rid, state.user); return !!r && r.kind === "group" && !!m && m.role === "admin"; };
+  async function chatRemoveMember(rid, mid) {
+    if (!chatIsAdmin(rid)) return toast("Only the group admin can do this.", true);
+    const x = byId("chat_members", mid); if (!x) return;
+    try { await Store.update("chat_members", mid, { left_at: nowIso() }); await chatSystem(rid, me().name + " removed " + staffName(x.staff_id));
+      modalBack(); chatInfo(rid); chatPaint(true); } catch (e) { toast(chatErr(e), true); }
+  }
+  function chatAddPeople(rid) {
+    const u = me(), have = chatMembers(rid).map((x) => x.staff_id), picked = new Set();
+    openModal("Add people", `<div class="cp-list" id="ca-list">${chatPickHtml(chatPeople(u, have), picked)}</div><div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="ca-go">Add</button></div>`, (m) => {
+      $("#ca-list", m).addEventListener("change", (e) => { if (e.target.checked) picked.add(e.target.value); else picked.delete(e.target.value); });
+      $("#ca-go", m).addEventListener("click", async (e) => {
+        if (!chatIsAdmin(rid)) return toast("Only the group admin can do this.", true); if (!picked.size) return toast("Choose at least one person.", true);
+        e.target.disabled = true; const at = nowIso();
+        try { for (const sid of picked) { const old = (db.chat_members || []).find((x) => x.room_id === rid && x.staff_id === sid);
+            if (old) await Store.update("chat_members", old.id, { left_at: null, joined_at: at }); else await Store.insert("chat_members", { room_id: rid, staff_id: sid, role: "member", joined_at: at, left_at: null, last_read_at: null, muted: false }); }
+          await chatSystem(rid, u.name + " added " + [...picked].map(staffName).join(", "));
+          closeAllModals(); chatInfo(rid); chatPaint(true); } catch (x) { e.target.disabled = false; toast(chatErr(x), true); }
+      });
+    });
+  }
+  // "Send to chat" on a request, site report, task or document: a card with a link (+ an optional note)
+  function chatShareBtn(tbl, rec, label) {
+    const u = me(); if (!rec || rec._pending || !canChat(u) || !chatOk()) return "";
+    return btn("Send to chat", () => chatShare(tbl, rec.id, label));
+  }
+  async function chatShare(tbl, id, label) {
+    const u = me(); await chatSync();
+    const ix = chatIndex(u), rooms = ix.rooms.slice().sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
+    const rowsH = (k) => rooms.filter((r) => !k || chatTitle(r, u).toLowerCase().includes(k)).map((r) => `<button type="button" class="cp-row" data-to="${esc(r.id)}">${chatAv(r, u)}<span><b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></span></button>`).join("") || '<div class="empty">No chats yet</div>';
+    openModal("Send to chat", `<div class="cm-rec share"><span class="cm-rl">🔗 <span class="notr">${esc(label)}</span></span></div>
+      <label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
+      <label class="cl-search cp-q">${svgI("search")}<input id="cs-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label><div class="cp-list" id="cs-list">${rowsH("")}</div>`, (m) => {
+      const l = $("#cs-list", m);
+      $("#cs-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
+      l.addEventListener("click", async (e) => { const b = e.target.closest("[data-to]"); if (!b || b.disabled) return; b.disabled = true;
+        const r = byId("chat_rooms", b.dataset.to);
+        try { const sent = await chatSend(b.dataset.to, { kind: "record", body: $("#cs-note", m).value.trim(), record: { tbl: String(tbl), id: String(id), label: String(label || "").slice(0, 300) } }); if (!sent) { b.disabled = false; return; }
+          m._dirty = false; modalBack(); toast("Sent to " + chatTitle(r, u)); } catch (x) { b.disabled = false; toast(chatErr(x), true); } });
+    });
+  }
+  // asking for news (no live connection): open room every 4 s, chat list every 20 s, elsewhere the unread numbers every 60 s; presence every minute
+  let chatN = 0;
+  setInterval(async () => {
+    if (!state.user || !chatOk() || !canChat(me())) return;
+    chatN++;
+    const vis = document.visibilityState !== "hidden", inChat = state.route === "chat" && !!$("#chat-wrap"), room = inChat && state.chatRoom;
+    if (vis) chatPresence();
+    if (Store.mode === "supabase") {
+      let ch = false;
+      if (vis && room) ch = await chatPull(room);
+      if (vis && inChat && chatN % 5 === 0) ch = (await chatPull("", true)) || ch;
+      else if (!inChat && chatN % 15 === 1) ch = await chatPull("", true);
+      if (ch || (inChat && chatN % 5 === 0)) chatPaint(); else if (ch === false && !inChat && chatN % 15 === 1) updateBell();
+    } else if (inChat) chatPaint(); else if (chatN % 15 === 0) updateBell();
+  }, 4000);
+  window.addEventListener("focus", () => { CHAT.presAt = 0; if (state.user && chatOk()) chatPresence(); });
+  // phone keyboard: the room follows the visible part of the screen, so the box to type stays above the keyboard
+  if (window.visualViewport) { const vv = () => { const v = window.visualViewport, s = document.documentElement.style; s.setProperty("--vvh", v.height + "px"); s.setProperty("--vvt", v.offsetTop + "px"); }; visualViewport.addEventListener("resize", vv); visualViewport.addEventListener("scroll", vv); vv(); }
 
   // ---------- HELP VIDEOS ----------
   // Short chapters (English voice, Khmer subtitles) from help.js; the person's own team is shown first.
@@ -3884,6 +4481,7 @@
     }
     if (r.status === "Pending" && r.requester_id === u.id) acts.unshift(btn("Cancel request", async () => { await patch("requests", r.id, { status: "Cancelled", history: r.history.concat([{ at: nowIso(), by: u.id, action: "Cancelled", note: "" }]) }, r.ref_no + " cancelled"); closeModal(); render(); }));
     const po = db.purchase_orders.find((p) => p.request_id === r.id);
+    acts.push(chatShareBtn("requests", r, r.ref_no + " · " + r.title)); // v103
     detail(r.ref_no + " · " + r.title, [
       ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(repLabel(r))], ["Requested by", esc(staffName(r.requester_id))],
       ["Amount", r.amount ? money(r.amount) : ""], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
@@ -4360,6 +4958,7 @@
     if (mineOrPM && t.status !== "Done") acts.push(btn("Mark done", async () => { await patch("tasks", t.id, { status: "Done" }, "Task done: " + t.title); closeModal(); render(); }, "primary"));
     if (canEdit && t.status === "Done") acts.push(btn("Reopen", async () => { await patch("tasks", t.id, { status: "To do" }, "Task reopened: " + t.title); closeModal(); render(); }));
     if (canEdit) acts.push(btn("Edit", () => taskForm(u, t)));
+    acts.push(chatShareBtn("tasks", t, "Task · " + t.title)); // v103
     detail(t.title, [["Project", esc(taskProj(t))], ["Assigned to", esc(staffName(t.assignee_id))], ["Due", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
   }
 
@@ -5156,7 +5755,8 @@
       const ss = d.session || "End of day", ph = reportPhotos(d);
       const pdfBtns = btn("PDF English", () => reportPdf(d, "en")) + btn("PDF ខ្មែរ", () => reportPdf(d, "km"))
         + (canEditReport(u, d) ? btn("Edit report", () => newSiteDaily(u, null, d)) : "") // v33: the sender; v37: also QS and the MD (never the location)
-        + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : ""); // v37: anyone who opens it gets the client-group copy
+        + (canTg(u) && !d._pending && d.kind !== "Design" ? btn("Send to my Telegram", (e, el) => reportToTelegram(d.id, false, el)) : "") // v37: anyone who opens it gets the client-group copy
+        + chatShareBtn("daily_reports", d, "Site report · " + repLabel(d) + " · " + ss + " · " + fmtDate(d.report_date)); // v103
       detail(repLabel(d) + " · " + ss + " · " + fmtDate(d.report_date), [["Session", `${badge(ss)} sent ${rTime(d.submitted_at || d.created_at)}${ss === "Overtime" ? " · overtime " + esc(d.ot_start) + "–" + esc(d.ot_end) : ""} ${lateChip(d)}`],
         ["Location check", (locChip(d) || '<span class="muted">Not recorded (report sent before the location check)</span>') + (d.loc_note ? `<br><small>Reason: ${esc(d.loc_note)}</small>` : "") + (d.lat ? ` <a class="small" href="https://maps.google.com/?q=${d.lat},${d.lng}" target="_blank" rel="noopener">open map</a>` : "")],
         ["By", esc(staffName(d.author_id))], ["Weather", esc(d.weather)], [ss === "Morning" ? "Workers arrived" : ss === "Overtime" ? "Workers on overtime" : "Workers on site", `<b>${esc(d.manpower)}</b>` + ((d.trades || []).length ? `<br><small>${d.trades.map((t) => esc(t.trade) + " " + esc(t.workers)).join(" · ")}</small>` : "")],
@@ -5644,6 +6244,7 @@
     // v71 (asked by Jack): Edit details. Before it goes to the client: number, title, type, discipline, due, comments by whoever can edit it.
     // After it was sent (or for the DC / MD / System Admin any time): title, type, discipline, due and comments; the number and project stay.
     if (canEditDocDetails(u, d)) acts.unshift(btn("Edit details", () => editDocDetails(u, d)));
+    acts.push(chatShareBtn("documents", d, d.doc_no + " rev " + d.revision + " · " + d.title)); // v103
     const trn = d.transmittal_no && (db.transmittals || []).find((t) => t.no === d.transmittal_no && !t.removed_at);
     const href = fileHref(d.file_url);
     detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(repLabel(d))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
@@ -8747,6 +9348,13 @@
 
   // ---------- DASHBOARD ----------
   const SVGI = {
+    chat: '<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/>',
+    clip: '<path d="m21 11-8.6 8.6a5 5 0 0 1-7-7L14 4a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4L15.5 7"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
+    play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
     schedule: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>',
     vo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
@@ -10980,12 +11588,15 @@
       try { history.replaceState(null, "", "#" + route); window.dispatchEvent(new HashChangeEvent("hashchange")); } catch (e) { location.replace("#" + route); }
     } else location.hash = "#" + route;
   }
+  const safeDecode = (x) => { try { return decodeURIComponent(x); } catch (e) { return ""; } }; // a broken link (#chat/%E0) must not stop the app
   function routeFromHash() {
     const u = me(); const def = can(u, "dashboard", "view") ? "dashboard" : "home"; let r = (location.hash || "").replace(/^#\/?/, "") || def;
     // a project page: #projects/<id>
-    const pm = /^projects\/(.+)$/.exec(r); state.pid = pm ? decodeURIComponent(pm[1]) : ""; if (pm) r = "projects";
+    const pm = /^projects\/(.+)$/.exec(r); state.pid = pm ? safeDecode(pm[1]) : ""; if (pm) r = "projects";
     // a Settings tab: #admin/<tab> (overview, ann, perm, devices, log, files)
     const st = /^admin\/(\w+)$/.exec(r); if (st) { state.tab.settings = st[1]; r = "admin"; }
+    // v103: a chat room: #chat/<room id>
+    const cr = /^chat\/(.+)$/.exec(r); state.chatRoom = cr ? safeDecode(cr[1]) : ""; if (cr) r = "chat";
     return SCREENS[r] ? r : def;
   }
 
@@ -11425,8 +12036,9 @@
     const has = (r) => navItems.some((n) => n[0] === r);
     const tabs = [has("dashboard") ? ["dashboard", "Dashboard"] : ["home", "My work"], has("requests") ? ["requests", "Requests"] : ["projects", "Projects"], has("daily") ? ["daily", "Reports"] : has("docs") ? ["docs", "Documents"] : has("schedule") ? ["schedule", "Schedule"] : ["home", "My work"]];
     const tabbar = `<nav class="tabbar" aria-label="Quick menu">${tabs.slice(0, 3).map(([r, l]) => `<a href="#${r}" class="${r === route ? "on" : ""}" data-badge="${r}">${svgI(r)}<span>${l}</span>${nb(r, mods[r])}</a>`).join("")}
-      <button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>
+      ${canChat(u) ? `<a href="#chat" class="${route === "chat" ? "on" : ""}" data-badge="chat">${svgI("chat")}<span>Chat</span>${nb("chat", mods.chat)}</a>` /* v103: Chat replaces Alerts; the bell is at the top */ : `<button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>`}
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${(medalInfo(u) || {}).tier ? `<span class="tb-me">${avatarM(u, "av")}</span>` : svgI("menu")}<span>Menu</span></button></nav>`;
+    document.body.classList.toggle("chat-in", route === "chat" && !!state.chatRoom);
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
         <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${AUTH().admin ? '<span class="admin-chip">ADMINISTRATOR</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>

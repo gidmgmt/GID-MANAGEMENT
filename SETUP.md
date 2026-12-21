@@ -185,6 +185,14 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 105
+
+- **GID Chat** (Chat in the bottom bar on the phone; alerts moved to the bell at the top): one group chat per project (made automatically for the project team), private 1-to-1 chats, your own groups. Text, @mentions, photos, files, voice messages, and "Send to chat" on requests, site reports, tasks and documents. No voice or video calls.
+- Telegram copy only when the person is not online in GID (at most one per chat every 5 minutes; an @mention always gets through).
+- Delete really removes the text and files from the chat (a locked copy is kept for company history). A Telegram copy already sent cannot be taken back.
+- Tell staff: Chat is a company tool. Do not send passwords, salary or bank details in it.
+- Database: update-v103.sql (already run). No Reset demo needed.
+
 ## Version 104
 
 - S-curve: when weekly progress saving starts in the middle of a project (only one or a few saved weeks), the green actual line now starts at 0% and follows the plan's S shape up to the first saved week, solid and curved, instead of a single dot. Early weeks are marked as an estimate when tapped. Nothing else changed; no Reset demo needed.

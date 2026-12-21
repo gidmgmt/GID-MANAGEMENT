@@ -102,6 +102,15 @@
     // packages = [{scope, weight, steps_done:[step keys], progress}]; history = corrections [{at, by, scope, step, from, to, reason}]
     progress_snapshots: { project_id: "text", week_end: "date", packages: "jsonb", actual: "numeric", planned: "numeric", plan_version: "int", imported: "boolean",
       entered_by: "text", entered_at: "timestamptz", updated_by: "text", updated_at: "timestamptz", history: "jsonb" },
+    // v103 GID Chat (decided by Jack): rooms = one per project (that project's team, made by gid_chat_sync), 1-to-1 (direct_key "sA|sB" sorted,
+    // private to the two people) and groups. Leavers (left_at) lose access. Messages are never deleted (removed_at). See supabase/update-v103.sql.
+    chat_rooms: { kind: "text", project_id: "text", title: "text", direct_key: "text", created_by: "text", removed_at: "timestamptz" },
+    chat_members: { room_id: "text", staff_id: "text", role: "text", joined_at: "timestamptz default now()", left_at: "timestamptz", last_read_at: "timestamptz", muted: "boolean default false" },
+    // kind text|photo|file|voice|record|system; attachments [{ref,name,type,size,dur}]; record {tbl,id,label}; mentions [staff ids]
+    chat_messages: { room_id: "text", sender_id: "text", kind: "text", body: "text", attachments: "jsonb default '[]'::jsonb", record: "jsonb", mentions: "jsonb default '[]'::jsonb",
+      edited_at: "timestamptz", removed_at: "timestamptz" },
+    // online dots: one row per person, id = staff_id; seen_at set by the database
+    staff_presence: { staff_id: "text", seen_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
     announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text", edited_at: "timestamptz", edited_by: "text" }
@@ -705,7 +714,33 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
+      chat_rooms: [], chat_members: [], chat_messages: [], staff_presence: [] };
+    // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
+    {
+      const at = (mins) => new Date(Date.now() - mins * 60000).toISOString();
+      const room = (id, kind, project_id, title, direct_key, created_by, mins) => all.chat_rooms.push({ id, kind, project_id, title, direct_key, created_by, removed_at: null, created_at: at(mins) });
+      let cm = 0;
+      const mem = (room_id, staff_id, role, readMins) => all.chat_members.push({ id: "cm" + (++cm), room_id, staff_id, role, joined_at: at(4000), left_at: null, last_read_at: readMins == null ? null : at(readMins), muted: false, created_at: at(4000) });
+      let mm = 0;
+      const msg = (room_id, sender_id, mins, body, extra) => all.chat_messages.push(Object.assign({ id: "cmsg" + (++mm), room_id, sender_id, kind: "text", body, attachments: [], record: null, mentions: [], edited_at: null, removed_at: null, created_at: at(mins) }, extra || {}));
+      projects.filter((p) => p.id === "p1" || p.id === "p2").forEach((p) => {
+        const rid = "cr-" + p.id;
+        room(rid, "project", p.id, p.code, null, p.pm_id, 4000);
+        const team = [p.pm_id].concat(project_members.filter((x) => x.project_id === p.id).map((x) => x.staff_id)).filter((v, i, a) => a.indexOf(v) === i);
+        team.forEach((sid) => mem(rid, sid, sid === p.pm_id ? "admin" : "member", sid === p.pm_id ? 30 : null));
+      });
+      msg("cr-p1", "s03", 180, "Good morning team. Gypsum board delivery is today at 2 pm, please keep the loading area clear.");
+      msg("cr-p1", "s11", 150, "Noted. Level 2 ceiling grid is 80% done.");
+      msg("cr-p1", "s07", 40, "@Kum Sophea the delivery truck has arrived.", { mentions: ["s03"] });
+      msg("cr-p2", "s04", 300, "Cable tray for level 3 is approved, Procurement will order it.");
+      msg("cr-p2", "s14", 20, "Thank you. We will start the containment on Monday.");
+      room("cr-d-s01-s03", "direct", null, null, "s01|s03", "s01", 600);
+      mem("cr-d-s01-s03", "s01", "member", 5);
+      mem("cr-d-s01-s03", "s03", "member", 100);
+      msg("cr-d-s01-s03", "s01", 90, "Can you send me the progress photos of Riverside before the client meeting?");
+      msg("cr-d-s01-s03", "s03", 60, "Yes, I will send them this afternoon.");
+    }
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });

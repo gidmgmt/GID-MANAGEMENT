@@ -1707,3 +1707,43 @@ window.GID_KM_PATTERNS.unshift(
   [/^(\d+) bills?( · all projects)?$/, (m) => "វិក្កយបត្រ " + m[1] + (m[2] ? " · គម្រោងទាំងអស់" : "")],
   [/^([\d.]+)% of spent · (.+) not paid$/, (m) => m[1] + "% នៃការចំណាយ · " + m[2] + " មិនទាន់បង់"]
 );
+// ---------- v103 GID Chat ----------
+Object.assign(window.GID_KM, {
+  "Chat": "ជជែក", "Search chats": "ស្វែងរកការជជែក", "New chat": "ការជជែកថ្មី", "Unread": "មិនទាន់អាន", "No unread messages": "គ្មានសារមិនទាន់អាន",
+  "No chats yet. Tap New to start one.": "មិនទាន់មានការជជែកទេ។ ចុច ថ្មី ដើម្បីចាប់ផ្តើម។", "No messages yet": "មិនទាន់មានសារ", "Message deleted": "សារត្រូវបានលុប",
+  "📷 Photo": "📷 រូបថត", "🎤 Voice message": "🎤 សារជាសំឡេង", "Yesterday": "ម្សិលមិញ", "You:": "អ្នក៖", "Choose a chat": "ជ្រើសរើសការជជែក",
+  "Your project teams and people are on the left.": "ក្រុមគម្រោង និងបុគ្គលិករបស់អ្នកនៅខាងឆ្វេង។", "Back to chats": "ត្រឡប់ទៅការជជែក", "Chat info and members": "ព័ត៌មានការជជែក និងសមាជិក",
+  "‹ Slide left to cancel": "‹ អូសទៅឆ្វេងដើម្បីបោះបង់", "Cancel recording": "បោះបង់ការថត", "Photo": "រូបថត", "Attach a photo or file": "ភ្ជាប់រូបថត ឬឯកសារ",
+  "Hold to record a voice message": "សង្កត់ឱ្យជាប់ដើម្បីថតសារជាសំឡេង", "Play voice message": "ចាក់សារជាសំឡេង", "Open →": "បើក →", "edited": "បានកែ",
+  "Waiting to send": "កំពុងរង់ចាំផ្ញើ", "Seen": "បានឃើញ", "Sent": "បានផ្ញើ", "Message options": "ជម្រើសសារ", "Load older messages": "បង្ហាញសារចាស់ៗ",
+  "No messages yet. Say hello 👋": "មិនទាន់មានសារ។ និយាយសួស្តី 👋", "Online": "កំពុងអនឡាញ", "Muted": "បិទសំឡេង",
+  "Chat is not set up yet. Ask the System Admin to run the newest database update.": "ការជជែកមិនទាន់រៀបចំនៅឡើយ។ សូមស្នើអ្នកគ្រប់គ្រងប្រព័ន្ធដំណើរការការធ្វើបច្ចុប្បន្នភាពមូលដ្ឋានទិន្នន័យថ្មីបំផុត។",
+  "You are not in this chat.": "អ្នកមិនមែនជាសមាជិកនៃការជជែកនេះទេ។", "Please try again from the Chat page.": "សូមព្យាយាមម្តងទៀតពីទំព័រជជែក។",
+  "This kind of message cannot be sent.": "សារប្រភេទនេះមិនអាចផ្ញើបានទេ។", "Please sign in again.": "សូមចូលម្តងទៀត។", "This person cannot chat.": "បុគ្គលនេះមិនអាចជជែកបានទេ។",
+  "Type a group name.": "សូមវាយឈ្មោះក្រុម។", "Hold the mic to record a voice message": "សង្កត់មីក្រូហ្វូនឱ្យជាប់ដើម្បីថតសារជាសំឡេង", "Sending photo…": "កំពុងផ្ញើរូបថត…",
+  "Voice messages do not work on this browser.": "សារជាសំឡេងមិនដំណើរការលើកម្មវិធីរុករកនេះទេ។", "Allow the microphone to send voice messages.": "សូមអនុញ្ញាតមីក្រូហ្វូនដើម្បីផ្ញើសារជាសំឡេង។",
+  "This voice message cannot play on this device.": "សារជាសំឡេងនេះមិនអាចចាក់លើឧបករណ៍នេះបានទេ។", "Edit message": "កែសារ", "You can only edit your own messages.": "អ្នកអាចកែបានតែសាររបស់ខ្លួនប៉ុណ្ណោះ។",
+  "Type a message.": "សូមវាយសារ។", "You can only delete your own messages.": "អ្នកអាចលុបបានតែសាររបស់ខ្លួនប៉ុណ្ណោះ។", "You do not have access to this.": "អ្នកមិនមានសិទ្ធិចូលមើលនេះទេ។",
+  "This record is not available any more.": "កំណត់ត្រានេះលែងមានទៀតហើយ។", "You cannot open this": "អ្នកមិនអាចបើកនេះបានទេ", "File unavailable": "មិនអាចប្រើឯកសារនេះបានទេ",
+  "Delete message?": "លុបសារ?", "The message is removed for everyone in this chat.": "សារនេះនឹងត្រូវលុបចេញសម្រាប់គ្រប់គ្នាក្នុងការជជែកនេះ។",
+  "A copy already sent to Telegram cannot be taken back.": "ច្បាប់ចម្លងដែលបានផ្ញើទៅ Telegram រួចហើយ មិនអាចដកវិញបានទេ។",
+  "You do not have access to Chat.": "អ្នកមិនមានសិទ្ធិប្រើការជជែកទេ។", "A group can have at most 100 people.": "ក្រុមមួយអាចមានបុគ្គលិកច្រើនបំផុត ១០០ នាក់។",
+  "This file cannot be sent.": "ឯកសារនេះមិនអាចផ្ញើបានទេ។", "This record cannot be shared.": "កំណត់ត្រានេះមិនអាចចែករំលែកបានទេ។", "New group": "ក្រុមថ្មី", "Search people": "ស្វែងរកបុគ្គលិក", "Group name *": "ឈ្មោះក្រុម *",
+  "For example: MEP coordination": "ឧទាហរណ៍៖ ការសម្របសម្រួល MEP", "1 person chosen": "បានជ្រើសរើស ១ នាក់", "Create group": "បង្កើតក្រុម", "Choose at least one person.": "សូមជ្រើសរើសយ៉ាងហោចណាស់ម្នាក់។",
+  "Chat info": "ព័ត៌មានការជជែក", "Mute this chat": "បិទសំឡេងការជជែកនេះ", "No red number for this chat": "គ្មានលេខក្រហមសម្រាប់ការជជែកនេះ", "Admin": "អ្នកគ្រប់គ្រង",
+  "Add people": "បន្ថែមបុគ្គលិក", "Only the group admin can do this.": "មានតែអ្នកគ្រប់គ្រងក្រុមទេដែលអាចធ្វើបាន។", "Send to chat": "ផ្ញើទៅការជជែក", "Note (optional)": "កំណត់ចំណាំ (មិនចាំបាច់)",
+  "No chats yet": "មិនទាន់មានការជជែក", "Chat message": "សារជជែក"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(.+) · team$/, (m) => m[1] + " · ក្រុម"],
+  [/^Unread (\d+)$/, (m) => "មិនទាន់អាន " + m[1]],
+  [/^(\d+) members( · PM (.+))?$/, (m) => "សមាជិក " + m[1] + " នាក់" + (m[2] ? " · PM " + m[3] : "")],
+  [/^Members \((\d+)\)$/, (m) => "សមាជិក (" + m[1] + ")"],
+  [/^(\d+) people chosen$/, (m) => "បានជ្រើសរើស " + m[1] + " នាក់"],
+  [/^Sending (\d+) photos…$/, (m) => "កំពុងផ្ញើរូបថត " + m[1] + "…"],
+  [/^Sending (.+)…$/, (m) => "កំពុងផ្ញើ " + m[1] + "…"],
+  [/^This file is too big for chat \(limit (\d+) MB\)\.$/, (m) => "ឯកសារនេះធំពេកសម្រាប់ការជជែក (កំណត់ " + m[1] + " MB)។"],
+  [/^Could not send: (.+)$/, (m, tr) => "មិនអាចផ្ញើបានទេ៖ " + ((tr && tr(m[1])) || m[1])],
+  [/^Sent to (.+)$/, (m, tr) => "បានផ្ញើទៅ " + ((tr && tr(m[1])) || m[1])],
+  [/^(.+) · Admin$/, (m, tr) => ((tr && tr(m[1])) || m[1]) + " · អ្នកគ្រប់គ្រង"]
+);
