@@ -1348,8 +1348,6 @@
   const snapBefore = (pid, we) => snapsOf(pid).filter((s) => String(s.week_end).slice(0, 10) < we).slice(-1)[0] || null;
   const stepsOf = (scope) => ((window.GID && GID.PROGRESS_STEPS) ? (GID.PROGRESS_STEPS[scope] || GID.PROGRESS_STEPS.default) : null) || [];
   const stepsPct = (scope, done) => { const d = new Set(done || []); return stepsOf(scope).reduce((a, s) => a + (d.has(s.key) ? Number(s.pct) || 0 : 0), 0); };
-  // steps in order that fit a typed % (used when a % was typed instead of ticked)
-  const stepsFor = (scope, pct) => { let acc = 0; const out = []; for (const s of stepsOf(scope)) { if (acc + Number(s.pct) <= Number(pct) + 0.001) { acc += Number(s.pct); out.push(s.key); } else break; } return out; };
   // each trade's weight: from the current plan version, else from the project's scopes
   function tradeWeights(p) { const pv = curPlan(p.id), pk = pv && Array.isArray(pv.packages) ? pv.packages : []; return scopesOf(p).map((x) => { const q = pk.find((y) => y.scope === x.scope); return { scope: x.scope, weight: Number(q ? q.weight : x.weight) || 0 }; }); }
   const weightedPct = (list) => { const tw = list.reduce((a, x) => a + (Number(x.weight) || 0), 0); return tw ? list.reduce((a, x) => a + (Number(x.weight) || 0) * (Number(x.progress) || 0), 0) / tw : 0; };
@@ -1374,12 +1372,6 @@
     return pk ? r1(pk.typed ? Number(pk.progress) || 0 : Math.max(stepsPct(scope, pk.steps_done), 0)) : 0;
   }
   // trades whose new % is below the floor: [{scope, from, to}]
-  // steps for a typed %: the steps already done last week stay ticked first (never silently dropped), then others in order while they fit
-  function stepsKeep(scope, pct, keep) {
-    const k = new Set(keep || []); let acc = stepsPct(scope, k); const out = new Set(acc <= Number(pct) + 0.001 ? k : []); if (!out.size) acc = 0;
-    for (const s of stepsOf(scope)) { if (out.has(s.key)) continue; if (acc + Number(s.pct) <= Number(pct) + 0.001) { acc += Number(s.pct); out.add(s.key); } }
-    return stepsOf(scope).filter((s) => out.has(s.key)).map((s) => s.key);
-  }
   const belowFloor = (p, we, list) => list.map((x) => ({ scope: x.scope, from: floorOf(p, we, x.scope), to: r1(x.progress) })).filter((x) => x.to < x.from);
   // write (or update) the progress row of one week: packages [{scope, weight, steps_done, progress, typed?}]
   // history is always APPENDED to the newest copy of the row (read again just before saving)
@@ -1397,12 +1389,6 @@
       const row = await reloadRow("progress_snapshots", id); if (!row) throw e;
       return upd(row);
     }
-  }
-  // the project's cached progress (projects.scopes[].progress and projects.progress) follows the newest progress row
-  async function syncProjectProgress(p, packages, summary) {
-    const u = me(), now = nowIso(), fresh = byId("projects", p.id) || p;
-    const out = scopesOf(fresh).map((o) => { const x = packages.find((y) => y.scope === o.scope); return x && Number(o.progress) !== r1(x.progress) ? Object.assign({}, o, { progress: r1(x.progress), by: u.id, at: now }) : o; });
-    await patch("projects", p.id, { scopes: out, progress: r1(weightedPct(packages)) }, summary);
   }
   // one week of progress for the weekly client report (week Mon–Sat ↔ progress row of the Sunday after that Monday)
   function weekProgress(p, ws) {
@@ -1563,18 +1549,17 @@
     const ws = rec ? rec.week_start : wsIn || weekMon(isoAdd(today(), -7)), base = rec ? JSON.parse(JSON.stringify(rec)) : weeklyDraft(p, ws);
     const f = Object.assign({}, base, { issues: (base.issues || []).map((x) => Object.assign({}, x)), packages: (base.packages || []).map((x) => Object.assign({}, x)), safety: Object.assign({ toolbox: 0, incidents: 0, near_miss: 0 }, base.safety || {}) });
     const F = weeklyFacts(p, ws), photos = F.photos;
-    // v93: the % of a week is its progress row (ticked in Progress this week). Typing here changes that row: allowed for the open
-    // week, or for a closed week by the PM / QS / MD (a correction, kept in the row's history).
-    const we = isoAdd(ws, 6), pctEdit = canFixLocked(u, p) || we >= curWeekEnd();
-    if (rec && snapAt(p.id, we)) { const WP0 = weekProgress(p, ws); f.packages = f.packages.map((x) => { const y = WP0.packages.find((z) => z.scope === x.scope); return y ? Object.assign({}, x, { progress: y.progress }) : x; }); }
-    const pct0 = new Map(f.packages.map((x) => [x.scope, r1(x.progress)]));   // only what is typed in this window is written back
-    let wkBusy = false, whyShown = false, whyVal = "", snapDone = "";   // one busy flag for Save draft and Save and preview
+    // v94 (decided by Jack): the % of a week is read from its progress row only; it is changed in the one Progress window
+    const we = isoAdd(ws, 6);
+    const syncPk = () => { const WP0 = weekProgress(byId("projects", p.id) || p, ws); if (WP0.snap || !f.packages.length) { f.packages = WP0.packages.map((y) => Object.assign({}, f.packages.find((x) => x.scope === y.scope) || {}, y)); if (WP0.planned != null) f.planned = WP0.planned; } };
+    if (rec && snapAt(p.id, we)) syncPk();
+    let wkBusy = false;   // one busy flag for Save draft and Save and preview
     const val = (k) => esc(f[k] == null ? "" : f[k]);
     const body = () => `<div class="wk-head"><b>${esc(p.code)} ${esc(p.name)}</b><span>Week ${f.week_no} · ${esc(fmtDate(ws))} – ${esc(fmtDate(F.weekEnd))} · ${F.reports} daily reports</span></div>
       <label class="field"><span>1. Executive summary *</span><textarea rows="4" data-f="summary">${val("summary")}</textarea><small>Written by the system from the daily reports. Change it as you like.</small></label>
-      <div class="field"><span>2. Progress this week</span>${f.packages.length ? `<div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Last week</th><th>This week %</th><th>Planned</th></tr></thead><tbody>${f.packages.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${wPc(x.weight)}</td><td>${wPc(x.last)}</td><td><input class="num wk-p" data-i="${i}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(r1(x.progress))}" ${pctEdit ? "" : "readonly"} aria-label="Progress % ${esc(x.scope)}"></td><td>${wPc(x.planned)}</td></tr>`).join("")}</tbody></table></div>
-        <small id="wk-tot"></small><small class="muted">${pctEdit ? "From the progress ticked for this week (Progress this week). A change here corrects that week's progress." : "From the progress ticked for this week (Progress this week). Only the PM, QS or MD can correct a closed week."}</small>${f.planned == null ? '<small class="warn-t">Planned progress is not set for this project yet. Tap “Plan & weights” to add the planned start and finish of each trade (once per project).</small>' : ""}` : '<small>No work packages yet. Tap “Plan & weights” to choose them.</small>'}
-        ${canPlan(u, p) ? '<button type="button" class="btn small" id="wk-plan">Plan &amp; weights</button>' : ""}</div>
+      <div class="field"><span>2. Progress this week</span>${f.packages.length ? `<div class="tscroll"><table class="scopet"><thead><tr><th>Work package</th><th>Weight</th><th>Last week</th><th>This week</th><th>Planned</th></tr></thead><tbody>${f.packages.map((x) => `<tr><td><b>${esc(x.scope)}</b></td><td>${wPc(x.weight)}</td><td>${wPc(x.last)}</td><td><b>${wPc(x.progress)}</b></td><td>${wPc(x.planned)}</td></tr>`).join("")}</tbody></table></div>
+        <small id="wk-tot"></small>` : '<small>No work packages yet.</small>'}
+        ${canUpdateProgress(u, p) ? '<button type="button" class="btn small" id="wk-prog">Update in Progress</button>' : ""}</div>
       <label class="field"><span>3. Works completed this week</span><textarea rows="5" data-f="works" placeholder="One line per item">${val("works")}</textarea></label>
       <label class="field"><span>4. Look-ahead: next week</span><textarea rows="3" data-f="lookahead" placeholder="One line per item">${val("lookahead")}</textarea></label>
       <div class="field"><span>5. Health and safety</span><div class="row3"><label><small>Toolbox talks</small><input type="number" min="0" data-s="toolbox" value="${esc(f.safety.toolbox)}"></label><label><small>Lost-time incidents</small><input type="number" min="0" data-s="incidents" value="${esc(f.safety.incidents)}"></label><label><small>Near misses</small><input type="number" min="0" data-s="near_miss" value="${esc(f.safety.near_miss)}"></label></div></div>
@@ -1583,13 +1568,10 @@
         <input type="date" class="wk-in" value="${esc(x.needed || "")}" aria-label="Needed by"><select class="wk-is" aria-label="Status">${["Open", "In progress", "Closed"].map((o) => `<option ${o === (x.status || "Open") ? "selected" : ""}>${o}</option>`).join("")}</select>
         <button type="button" class="btn small wk-ix" data-x="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button type="button" class="btn small" id="wk-addi">+ Add issue</button></div>
       <div class="field"><span>7. Progress photos (the 6 newest photos of the week)</span><div class="wk-ph">${photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("") || '<small>No photos in this week\'s site reports.</small>'}</div></div>
-      ${whyShown ? `<label class="field wk-whyw"><span>Reason for the correction *</span><input id="wk-why" maxlength="160" value="${esc(whyVal)}" placeholder="Example: ticked by mistake, work redone"><small class="warn-t">The % of a closed week, or a % lower than last week, is a correction: the PM, QS or MD writes the reason.</small></label>` : ""}
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn" id="wk-save">Save draft</button><button type="button" class="btn primary" id="wk-ready">Save and preview</button></div>`;
     const read = (m) => {
-      { const w = m.querySelector("#wk-why"); if (w) whyVal = w.value; }
       m.querySelectorAll("[data-f]").forEach((el) => { f[el.dataset.f] = el.value; });
       m.querySelectorAll("[data-s]").forEach((el) => { f.safety[el.dataset.s] = Math.max(0, Number(el.value) || 0); });
-      if (pctEdit) m.querySelectorAll(".wk-p").forEach((el) => { f.packages[el.dataset.i].progress = Math.max(0, Math.min(100, r1(el.value))); });
       f.issues = [...m.querySelectorAll(".wk-ir")].map((r) => ({ desc: r.querySelector(".wk-id").value.trim(), by: r.querySelector(".wk-ib").value, needed: r.querySelector(".wk-in").value, status: r.querySelector(".wk-is").value }));
       f.actual = f.packages.length ? r1(weightedPct(f.packages)) : Number(p.progress) || 0;
     };
@@ -1599,45 +1581,16 @@
       m.addEventListener("input", tot); tot();
       m.querySelector("#wk-addi").onclick = () => { read(m); f.issues.push({ desc: "", by: "GID", needed: "", status: "Open" }); paint(m); };
       m.querySelectorAll(".wk-ix").forEach((b) => b.onclick = () => { read(m); f.issues.splice(Number(b.dataset.x), 1); paint(m); });
-      { const pb = m.querySelector("#wk-plan"); if (pb) pb.onclick = () => { read(m); planWeights(p, () => { const d = weeklyDraft(byId("projects", p.id), ws); f.packages = d.packages.map((x) => Object.assign(x, { progress: (f.packages.find((o) => o.scope === x.scope) || x).progress })); f.planned = d.planned; paint(m); }); }; }
+      { const pb = m.querySelector("#wk-prog"); if (pb) pb.onclick = () => { read(m); progressWin(byId("projects", p.id) || p, () => { syncPk(); paint(m); }); }; }
       const go = async (preview, btnEl) => {
         if (wkBusy) return;
         read(m);
         if (!String(f.summary || "").trim()) { toast("Write the executive summary.", true); return; }
-        const fp = byId("projects", p.id) || p, me1 = me();
         const v = { project_id: p.id, week_start: ws, week_no: f.week_no, summary: f.summary.trim(), works: f.works.trim(), lookahead: f.lookahead.trim(), issues: f.issues.filter((x) => x.desc),
           packages: f.packages, planned: f.planned, actual: f.actual, safety: f.safety, photos: weeklyPhotos({ project_id: p.id, week_start: ws }), prepared_by: (rec && rec.prepared_by) || u.id, prepared_at: nowIso(),
           status: rec && rec.status !== "Draft" ? rec.status : preview ? "Ready" : "Draft" };
-        // v93 (bug fix): a % changed here goes into THAT week's progress row; the project's own progress follows only when no
-        // newer week has a row (before, an old report copied its old % onto the project)
-        const WP = weekProgress(fp, ws), was = (sc) => (WP.packages.find((y) => y.scope === sc) || {}).progress;
-        const changed = pctEdit ? f.packages.filter((x) => pct0.has(x.scope) && pct0.get(x.scope) !== r1(x.progress)) : [];
-        let pk = null, hist = [];
-        if (changed.length) {
-          const fixer = canFixLocked(me1, fp), closed = we < curWeekEnd();
-          if (closed && !fixer) { toast("Only the PM, QS or MD can correct a closed week.", true); return; }
-          const snap = snapAt(p.id, we), sp = (sc) => snap && (snap.packages || []).find((y) => y.scope === sc), prevS = snapBefore(p.id, we), pps = (sc) => prevS && (prevS.packages || []).find((y) => y.scope === sc);
-          pk = tradeWeights(fp).map((t) => { const x = f.packages.find((y) => y.scope === t.scope), o = sp(t.scope), prog = x ? r1(x.progress) : (o ? Number(o.progress) || 0 : was(t.scope) || 0);
-            const steps = o && stepsPct(t.scope, o.steps_done) === prog ? o.steps_done : stepsKeep(t.scope, prog, (pps(t.scope) || {}).steps_done);
-            return { scope: t.scope, weight: t.weight, steps_done: steps, progress: prog, typed: stepsPct(t.scope, steps) !== prog }; });
-          const low = v93Missing("progress_snapshots") ? [] : belowFloor(fp, we, pk.filter((x) => changed.some((c) => c.scope === x.scope)));
-          if (low.length && !fixer) { toast("Progress cannot go below last week's saved progress (" + low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ") + "). Ask the PM, QS or MD to correct it.", true); return; }
-          const why = String(whyVal || "").trim();
-          if ((closed || low.length) && !v93Missing("progress_snapshots") && !why) { whyShown = true; paint(m); const wi = m.querySelector("#wk-why"); if (wi) wi.focus(); toast("Write the reason for the correction.", true); return; }
-          const now = nowIso();
-          hist = changed.map((x) => ({ at: now, by: me1.id, scope: x.scope, step: "", from: r1(was(x.scope)), to: r1(x.progress), reason: why ? why.slice(0, 160) : "Typed in the weekly report " + weeklyNo({ project_id: p.id, week_start: ws, week_no: f.week_no }) }));
-        }
         wkBusy = true; m.querySelectorAll("#wk-save, #wk-ready").forEach((x) => { x.disabled = true; });
         try {
-          if (pk) {
-            const key = JSON.stringify(pk);
-            if (snapDone !== key) {
-              await putSnapshot(fp, we, pk, hist, p.code + " progress week ending " + we + ": " + r1(weightedPct(pk)) + "% (weekly report)"); snapDone = key;
-              // the project follows only the newest week (before update-v93.sql: only when no newer weekly report exists)
-              const newer = v93Missing("progress_snapshots") ? liveWeekly().some((w) => w.project_id === p.id && w.week_start > ws) : snapsOf(p.id).some((x) => String(x.week_end).slice(0, 10) > we);
-              if (!newer) await syncProjectProgress(fp, pk, p.code + " progress " + r1(weightedPct(pk)) + "% (weekly report)");
-            }
-          }
           let saved;
           if (rec) { await patch("weekly_reports", rec.id, v, weeklyNo(v) + " updated"); saved = byId("weekly_reports", rec.id); }
           else saved = await save("weekly_reports", v, weeklyNo(v) + " " + p.code + " week " + v.week_no);
@@ -1683,108 +1636,6 @@
     const w = fix100(scopes.map((s) => (usual ? share(s) : amt[s])));
     return { list: scopes.map((s, i) => ({ scope: s, amount: amt[s], sections: secs[s], weight: w[i] })), prelim, other, usual, total, boqTotal: rows.reduce((a, c) => a + (Number(c.budget) || 0), 0), n: rows.length };
   }
-  const CURVE_NAMES = { s: "S-shape (slow · fast · slow)", even: "Even (straight)" };
-  function planWeights(p, after) {
-    const u = me();
-    if (!canPlan(u, p)) { toast("Only the PM of the project, QS or MD can change the plan.", true); return; }
-    const scopes = scopesOf(p).map((x) => x.scope);
-    if (!scopes.length) {
-      openModal("Plan & weights · " + p.code, `<p class="muted">Choose the trades of this project first. Then the app drafts each trade's weight from the BOQ.</p>
-        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${canSetShares(u, p.id) ? `<button type="button" class="btn primary" data-act="${act(() => { closeModal(); updateProgress(p); })}">Choose trades</button>` : ""}</div>`);
-      return;
-    }
-    const shares = canSetShares(u, p.id), seeMoney = can(u, "cost", "view"), plans = livePlans(p.id), pv = plans.slice(-1)[0] || null;
-    const draft = boqDraft(p, scopes), pk = (s) => (pv && Array.isArray(pv.packages) ? pv.packages.find((x) => x.scope === s) : null);
-    const rows = scopes.map((s) => { const q = pk(s), o = scopesOf(p).find((x) => x.scope === s) || {}, d = draft.list.find((x) => x.scope === s);
-      return { scope: s, weight: q ? r1(q.weight) : d.weight, plan_start: (q && q.plan_start) || o.plan_start || "", plan_end: (q && q.plan_end) || o.plan_end || "", curve: (q && q.curve) || o.curve || "s", d }; });
-    const oldW = !pv && scopesOf(p).some((x) => Number(x.weight) > 0) ? scopesOf(p).map((x) => x.scope + " " + r1(x.weight) + "%").join(", ") : "";
-    let busy = false, savedVer = null;
-    const total = () => r1(rows.reduce((a, x) => a + (Number(x.weight) || 0), 0));
-    const sameAsProject = () => p.start_date && p.end_date && rows.every((x) => x.plan_start === p.start_date && x.plan_end === p.end_date);
-    const tile = (k, v, sub, cls) => `<div class="plw-tile"><small>${esc(k)}</small><b class="${cls || ""}">${v}</b><span class="${cls || ""}">${sub || "&nbsp;"}</span></div>`;
-    const totTile = () => { const t = total(); return tile("Weights total", t + "%", t === 100 ? "ready to save ✓" : "must be 100% to save", t === 100 ? "ok" : "bad"); };
-    const boqNote = !draft.n ? "No BOQ yet" : Math.abs(draft.boqTotal - (Number(p.contract_value) || 0)) < 1 ? "matches the project amount ✓" : "project amount " + money(p.contract_value);
-    const notIn = SCOPES.filter((s) => !scopes.includes(s) && draft.other.some((c) => (((window.GID && GID.SCOPE_BOQ_MAP) || {})[s] || []).some((k) => String(c.name).toLowerCase().includes(k))));
-    const rowHtml = (x, i) => `<div class="plw-row" data-i="${i}">
-        <div class="plw-tr"><b>${esc(x.scope)}</b>${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</div>
-        <div class="plw-boq"><small class="plw-lb">BOQ section(s)</small>${x.d.sections.length ? esc(x.d.sections.join(", ")) : `<span class="muted">${draft.usual ? "No BOQ yet" : "No BOQ section found"}</span>`}</div>
-        <div class="plw-amt"><small class="plw-lb">BOQ amount</small>${seeMoney && x.d.amount ? money(r1(x.d.amount * 100) / 100) : "—"}</div>
-        <div class="plw-w"><small class="plw-lb">Weight (QS)</small><span class="plw-wc"><button type="button" class="plw-pm" data-d="-0.5" aria-label="Less weight" ${shares ? "" : "disabled"}>−</button><input class="plw-wi${r1(x.weight) !== x.d.weight ? " chg" : ""}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${r1(x.weight)}" ${shares ? "" : "readonly"} aria-label="Weight % ${esc(x.scope)}"><button type="button" class="plw-pm" data-d="0.5" aria-label="More weight" ${shares ? "" : "disabled"}>+</button></span></div>
-        <label class="plw-d"><small class="plw-lb">Planned start</small><input type="date" class="pd-s" data-i="${i}" value="${esc(x.plan_start)}" aria-label="Planned start ${esc(x.scope)}"></label>
-        <label class="plw-d"><small class="plw-lb">Planned finish</small><input type="date" class="pd-e" data-i="${i}" value="${esc(x.plan_end)}" aria-label="Planned finish ${esc(x.scope)}"></label>
-        <label class="plw-c"><small class="plw-lb">Curve shape</small><select class="plw-cs" aria-label="Curve shape ${esc(x.scope)}">${Object.keys(CURVE_NAMES).map((k) => `<option value="${k}" ${x.curve === k ? "selected" : ""}>${esc(CURVE_NAMES[k])}</option>`).join("")}</select></label></div>`;
-    const ex = draft.list.filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount)[0];
-    const body = () => `<div class="plw">
-      <div class="plw-top"><p class="muted small">The app drafts each trade's weight from the BOQ. The QS checks it, the PM sets the dates. Saving keeps the old plan line.</p><span class="plw-ver">${pv ? "Plan version " + pv.version : "No plan saved yet"}</span></div>
-      <div class="plw-tiles">${tile("Project amount", seeMoney ? money(p.contract_value) : "—", "from project settings")}${tile("BOQ uploaded", seeMoney ? (draft.n ? money(draft.boqTotal) : "—") : "—", seeMoney || !draft.n ? boqNote : "", draft.n && /✓/.test(boqNote) ? "" : "wn")}
-        ${tile("Trades in the plan", String(scopes.length), notIn.length ? notIn.join(", ") + " not selected" : "selected on the project")}<div class="plw-tt">${totTile()}</div></div>
-      <section class="plw-card"><div class="plw-h"><h3>Trades, weights and planned dates</h3>${shares ? `<button type="button" class="btn small" id="plw-reset">Reset weights to BOQ</button>` : ""}</div>
-        ${draft.usual ? `<p class="warnline">No BOQ yet — usual split used. Upload the BOQ (Cost → Budget) and tap Reset weights to BOQ.</p>` : ""}
-        ${!draft.usual && draft.list.some((x) => !x.amount) ? `<p class="warnline">${esc(draft.list.filter((x) => !x.amount).map((x) => x.scope).join(", "))}: no BOQ section found, so the drafted weight is 0. Change the weights, or name the BOQ sections after the trades and tap Reset weights to BOQ.</p>` : ""}
-        ${oldW ? `<p class="muted small">First plan: the weights are drafted from the BOQ. The weights used before were: ${esc(oldW)}.</p>` : ""}
-        ${shares ? "" : `<p class="muted small">The weights are set by the QS or the PM.</p>`}
-        <div class="plw-head" aria-hidden="true"><span>Trade</span><span>BOQ section(s)</span><span class="r">BOQ amount</span><span class="c">Weight (QS)</span><span>Planned start</span><span>Planned finish</span><span>Curve shape</span></div>
-        <div class="plw-rows">${rows.map(rowHtml).join("")}</div>
-        <p class="warnline plw-same"${sameAsProject() ? "" : " hidden"}>All trades have the project's start and finish dates. Set each trade's own dates for a real plan.</p>
-        <div class="plw-notes">${draft.prelim.map((c) => `<span><b>${esc(c.name)}${seeMoney ? " " + money(c.amount) : ""}</b> · spread evenly over the whole project (not a trade)</span>`).join("")}
-          ${draft.other.map((c) => `<span><b>${esc(c.name)}${seeMoney ? " " + money(c.amount) : ""}</b> · in the BOQ but not matched to a selected trade, so not in the curve</span>`).join("")}</div></section>
-      <label class="field"><span>Reason for this version (optional)</span><input class="plw-why" maxlength="140" placeholder="Example: client changed the handover date"></label>
-      <div class="plw-info"><div><b>How the weight is drafted</b><p>Trade BOQ amount ÷ all selected trades.${ex && seeMoney && draft.total ? ` Example: ${esc(ex.scope)} ${money(r1(ex.amount * 100) / 100)} ÷ ${money(r1(draft.total * 100) / 100)} = ${r1(ex.amount * 100 / draft.total)}%.` : ""} Change the BOQ and the draft updates.</p></div>
-        <div><b>Working days</b><p>Every day counts, Saturday and Sunday too. Khmer New Year and Pchum Ben are skipped. The week closes Sunday 23:59.</p></div>
-        <div><b>Changing the plan</b><p>No approval needed. Each save makes a new version with its date and a short reason; old versions stay on the curve as faint lines.</p></div></div>
-      ${plans.length ? `<details class="plw-vers"><summary>Plan versions (${plans.length})</summary><ul>${plans.slice().reverse().map((v) => `<li><b>Version ${esc(v.version)}</b> · ${esc(fmtDate(dateInPP(v.created_at || nowIso())))} · ${esc(staffName(v.created_by))}${v.reason ? " · " + esc(v.reason) : ""}</li>`).join("")}</ul></details>` : ""}
-      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pd-go">Save plan</button></div></div>`;
-    const read = (m) => {
-      m.querySelectorAll(".plw-row").forEach((el) => { const x = rows[el.dataset.i]; if (shares) x.weight = Math.max(0, Math.min(100, r1(el.querySelector(".plw-wi").value)));
-        x.plan_start = el.querySelector(".pd-s").value; x.plan_end = el.querySelector(".pd-e").value; x.curve = el.querySelector(".plw-cs").value === "even" ? "even" : "s"; });
-    };
-    const live = (m) => { read(m); const tt = m.querySelector(".plw-tt"); if (tt) tt.innerHTML = totTile();
-      m.querySelectorAll(".plw-row").forEach((el) => { const x = rows[el.dataset.i]; el.querySelector(".plw-wi").classList.toggle("chg", r1(x.weight) !== x.d.weight); });
-      const sm = m.querySelector(".plw-same"); if (sm) sm.hidden = !sameAsProject(); trNow(tt); };
-    const wire = (m) => {
-      const b = m.querySelector(".modal-body");
-      b.querySelectorAll(".plw-pm").forEach((btnEl) => btnEl.addEventListener("click", () => { if (!shares) return; const inp = btnEl.parentElement.querySelector(".plw-wi"); inp.value = Math.max(0, Math.min(100, r1(r1(inp.value) + Number(btnEl.dataset.d)))); m._dirty = true; live(m); }));
-      if (!b._plw) { b._plw = 1; b.addEventListener("input", () => live(m)); b.addEventListener("change", () => live(m)); }
-      const rs = b.querySelector("#plw-reset"); if (rs) rs.onclick = () => { read(m); rows.forEach((x) => { x.weight = x.d.weight; }); const keep = b.querySelector(".plw-why").value; b.innerHTML = body(); b.querySelector(".plw-why").value = keep; trNow(b); wire(m); m._dirty = true; };
-      b.querySelector("#pd-go").onclick = async (e) => {
-        if (busy) return; read(m);
-        const fresh = byId("projects", p.id) || p;
-        if (!canPlan(me(), fresh)) { toast("Only the PM of the project, QS or MD can change the plan.", true); return; }
-        if (!canSetShares(me(), p.id)) rows.forEach((x) => { const q = pk(x.scope); x.weight = q ? r1(q.weight) : x.d.weight; });   // weights only by QS / PM / MD: others keep the saved (or drafted) weights
-        if (total() !== 100) { toast("The weights must add up to 100% (now " + total() + "%).", true); return; }
-        const bad = rows.find((x) => Number(x.weight) > 0 && (!x.plan_start || !x.plan_end || x.plan_end < x.plan_start));
-        if (bad) { toast("Set the planned start and finish of " + bad.scope + " (the finish after the start).", true); return; }
-        busy = true; e.target.disabled = true;
-        try {
-          const packages = rows.map((x) => ({ scope: x.scope, weight: r1(x.weight), boq_sections: x.d.sections.slice(), boq_amount: Math.round((x.d.amount || 0) * 100) / 100, plan_start: x.plan_start || "", plan_end: x.plan_end || "", curve: x.curve }));
-          const why = String(b.querySelector(".plw-why").value || "").trim().slice(0, 140), key = JSON.stringify(packages) + why;
-          let ver = savedVer && savedVer.key === key ? savedVer.ver : null;
-          if (!ver && !v93Missing("plan_versions")) {
-            // the next version number; if someone saved the same number a moment ago, read the versions again and take the next one
-            for (let tries = 0; tries < 3 && !ver; tries++) {
-              const n = (db.plan_versions || []).filter((v) => v.project_id === p.id).reduce((a, v) => Math.max(a, Number(v.version) || 0), 0) + 1;
-              try {
-                await save("plan_versions", { id: "pv-" + p.id + "-" + n, project_id: p.id, version: n, reason: why, packages, weekly: planWeeklyOf(packages, fresh), created_by: u.id },
-                  p.code + " plan version " + n + " saved" + (why ? ": " + why : "") + " (" + packages.map((x) => x.scope + " " + x.weight + "%").join(", ") + ")");
-                ver = n; savedVer = { key, ver };
-              } catch (err) {
-                if (!isDupKey(err) || Store.mode !== "supabase" || !Store.client) throw err;
-                const { data } = await Store.client.from("plan_versions").select("*").eq("project_id", p.id);
-                (data || []).forEach((r) => { const i = db.plan_versions.findIndex((x) => x.id === r.id); if (i >= 0) db.plan_versions[i] = r; else db.plan_versions.push(r); });
-              }
-            }
-            if (!ver) throw new Error("The plan could not be saved. Try again.");
-          }
-          // the project's scopes keep the same weights and dates, so older screens show the same plan
-          const out = scopesOf(fresh).map((o) => { const x = packages.find((y) => y.scope === o.scope); return x ? Object.assign({}, o, { weight: x.weight, plan_start: x.plan_start, plan_end: x.plan_end, curve: x.curve }) : o; });
-          await patch("projects", p.id, { scopes: out }, p.code + (ver ? " weights and planned dates from plan version " + ver : " weights and planned dates saved"));
-          closeModal(); render(); toast(ver ? "Plan version " + ver + " saved. The S-curve now uses it." : "Plan saved on the project. Plan versions start after the database update."); if (after) after();
-        } catch (err) { busy = false; e.target.disabled = false; toast(err.message, true); }
-      };
-    };
-    openModal("Plan & weights · " + p.code, body(), (m) => { m.dataset.keep = "1"; const mw = m.querySelector(".modal"); if (mw) mw.classList.add("modal-wide", "plw-modal"); wire(m); });
-  }
-  const planDates = (p, after) => planWeights(p, after);   // v93: the old "Planned dates" window is now Plan & weights
   function openWeekly(w) {
     const u = me(), p = byId("projects", w.project_id) || {}, no = weeklyNo(w), edit = canWeekly(u, p), md = boss(u);
     const sheet = `<div class="wk-sheet rp-host-inline">${WR_CSS}${weeklyBlocks(w, "en").map((b) => `<div class="rp-blk">${b}</div>`).join("")}
@@ -3377,7 +3228,7 @@
     // v91 (approved by Jack): site staff on a project get the "Today's reports" card with one big button instead of this quick button
     const trc = isSiteEng(u) ? todayReportsCard(u) : "";
     if (isSiteEng(u) && !trc) quick.push(btn("Site daily report", () => newSiteDaily(u)));
-    if (isSiteEng(u) && progressProjects(u).length) quick.push(btn("Progress this week", () => progressPick(u), trc ? "" : "primary"));   // v93
+    if (isSiteEng(u) && progressProjects(u).length) quick.push(btn("Progress", () => progressPick(u), trc ? "" : "primary"));   // v94: one Progress window
     if (isDesigner(u)) quick.push(btn("My daily work", () => newDesignDaily(u)));
     if (can(u, "stock", "view") || level(u, "stock") === "edit") quick.push(btn("Check stock", () => go("stock")));
     if (canRaiseQA(u)) quick.push(btn("Report a defect", () => newDefect(u)));
@@ -3788,170 +3639,153 @@
   const pickedScopes = (m) => [...m.querySelectorAll('input[name="scope"]:checked')].map((b) => b.value);
   function scopeTable(p) {
     const list = scopesOf(p);
-    if (!list.length) return '<p class="muted small">No scopes set yet. Tap Update progress to choose the scopes.</p>';
+    if (!list.length) return '<p class="muted small">No trades set yet. Tap Progress to choose them.</p>';
     return `<table class="scopet"><thead><tr><th>Scope</th><th class="r">Share</th><th>Progress</th></tr></thead><tbody>${list.map((x) => `<tr><td><b>${esc(x.scope)}</b>${x.by ? `<small>${esc(staffName(x.by))} · ${esc(fmtDate(x.at))}</small>` : ""}</td><td class="r">${esc(x.weight)}%</td><td>${bar(x.progress)} <span class="pc">${esc(x.progress)}%</span></td></tr>`).join("")}</tbody>
       <tfoot><tr><td><b>Project</b></td><td class="r">${list.reduce((a, x) => a + (Number(x.weight) || 0), 0)}%</td><td>${bar(overallProgress(list))} <b class="pc">${overallProgress(list)}%</b></td></tr></tfoot></table><p class="muted small howcalc">${esc(HOW_CALC)}</p>`;
   }
-  function updateProgress(p) {
-    const u = me(), pvNow = curPlan(p.id), shares = canSetShares(u, p.id), wEdit = shares && !pvNow, mgr = canManageProject(u, p.id);   // v93: with a saved plan, weights come from Plan & weights
-    let busy = false, snapDone = "";
-    // v93: start from the newest progress row: this week's row if there is one, else never below last week's (the floor),
-    // so saving with no change is never refused
-    const we0 = curWeekEnd(), snap0 = v93Missing("progress_snapshots") ? null : snapAt(p.id, we0);
-    const start0 = (x) => { const q = snap0 && (snap0.packages || []).find((y) => y.scope === x.scope); if (q) return r1(q.progress); return v93Missing("progress_snapshots") ? x.progress : Math.max(r1(x.progress), floorOf(p, we0, x.scope)); };
-    let list = scopesOf(p).map((x) => Object.assign({}, x, { progress: start0(x) })), pickOpen = !list.length, fresh = new Set(), stNow = p.status; // v90: the Status choice survives a redraw
-    const rowsHtml = () => list.map((x, i) => `<tr data-i="${i}" class="${fresh.has(x.scope) ? "sc-new" : ""}"><td><b>${esc(x.scope)}</b>${fresh.has(x.scope) ? ' <span class="tag info">New</span>' : ""}${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</td>
-        <td><input class="num sc-w" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(x.weight)}" ${wEdit ? "" : "readonly"} aria-label="Share of project % for ${esc(x.scope)}"></td>
-        <td><input class="num sc-p" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(x.progress)}" aria-label="Progress % for ${esc(x.scope)}"></td></tr>`).join("");
-    const body = () => `<form id="pform">${shares ? `<details class="scdet"${pickOpen ? " open" : ""}><summary>Scopes in this project (${list.length})</summary>${scopePicker(list.map((x) => x.scope))}<p class="muted small">Tick or untick a scope: the table below changes at once. A new scope starts at 0% share: set its share, or tap Use usual shares.</p></details>` : ""}
-      ${fresh.size ? `<p class="warnline sc-newnote">New scope added: ${esc([...fresh].join(", "))}. Set the shares so they add up to 100%, then Save progress.</p>` : ""}
-      ${list.length ? `<table class="scopet edit"><thead><tr><th>Scope</th><th>Share of project %</th><th>Progress %</th></tr></thead><tbody>${rowsHtml()}</tbody>
-      <tfoot><tr><td><b>Project progress</b></td><td><span class="sc-tw"></span></td><td><b class="sc-total"></b></td></tr></tfoot></table>
-      ${wEdit ? '<button type="button" class="btn small sc-even">Use usual shares</button>' : pvNow ? `<p class="muted small sc-pvnote">The shares come from Plan &amp; weights (plan version ${esc(pvNow.version)}). A new scope starts at 0%: set its weight there.</p>` : '<p class="muted small">Shares are set by the PM or QS.</p>'}
-      <p class="muted small">The % typed here becomes this week's progress (the same as Progress this week).</p>
-      <p class="muted small howcalc">${esc(HOW_CALC)}</p>` : '<p class="muted">Choose the scopes of this project first.</p>'}
-      ${mgr ? `<label class="field"><span>Status</span><select name="status">${["Active", "On hold", "Completed"].map((x) => `<option ${x === stNow ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
-      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary" ${list.length ? "" : "disabled"}>Save progress</button></div></form>`;
-    const wire = (m) => {
-      const f = m.querySelector("#pform");
-      const read = () => f.querySelectorAll("tbody tr[data-i]").forEach((tr) => { const x = list[tr.dataset.i]; x.weight = Math.max(0, Math.min(100, r1(tr.querySelector(".sc-w").value))); x.progress = Math.max(0, Math.min(100, r1(tr.querySelector(".sc-p").value))); });
-      const calc = () => { read(); const tw = r1(list.reduce((a, x) => a + x.weight, 0)); const tEl = f.querySelector(".sc-tw"), oEl = f.querySelector(".sc-total");
-        if (tEl) { tEl.textContent = tw + "%"; tEl.className = "sc-tw " + (tw === 100 ? "ok" : "bad"); } if (oEl) oEl.textContent = overallProgress(list) + "%"; };
-      const redraw = () => { const b = m.querySelector(".modal-body"); b.innerHTML = body(); wire(m); if (typeof translateNow === "function") translateNow(m); };
-      wireScopePicker(m);
-      f.addEventListener("input", calc); calc();
-      const stSel = f.querySelector('select[name="status"]'); if (stSel) stSel.addEventListener("change", () => { stNow = stSel.value; });
-      // v89 (bug, Jack): ticking a scope changes the list at once (before, ticks waited for an "Apply scopes" button and Save ignored them).
-      // Scopes kept keep their share and progress; a new scope starts at 0% share; an unticked scope is taken out.
-      const syncPick = () => { read(); const pick = pickedScopes(f), had = list.map((x) => x.scope);
-        list = pick.map((k) => list.find((o) => o.scope === k) || { scope: k, weight: 0, progress: 0 });
-        pick.filter((k) => !had.includes(k)).forEach((k) => fresh.add(k)); [...fresh].forEach((k) => { if (!pick.includes(k)) fresh.delete(k); });
-        pickOpen = true; redraw(); };
-      const sp = f.querySelector(".scopepick"); if (sp) sp.addEventListener("change", () => setTimeout(syncPick, 0));
-      const ev = f.querySelector(".sc-even"); if (ev) ev.addEventListener("click", () => { read(); const d = defaultShares(list.map((x) => x.scope)); list.forEach((x, i) => { x.weight = d[i].weight; }); pickOpen = false; redraw(); });
-      f.addEventListener("submit", async (e) => {
-        e.preventDefault(); read();
-        if (busy) return;
-        if (!canUpdateProgress(me(), byId("projects", p.id) || p)) { toast("You cannot update progress on this project.", true); return; }
-        if (!canSetShares(me(), p.id) || curPlan(p.id)) { const o0 = scopesOf(byId("projects", p.id) || p).map((x) => Object.assign({}, x)); if (canSetShares(me(), p.id)) list.forEach((x) => { if (!o0.some((y) => y.scope === x.scope)) o0.push({ scope: x.scope, weight: 0 }); }); list = list.filter((x) => o0.some((y) => y.scope === x.scope)); list.forEach((x) => { x.weight = (o0.find((y) => y.scope === x.scope) || {}).weight || 0; }); } // only progress for site engineers
-        if (!list.length) { toast("Choose at least one scope.", true); return; }
-        const tw = r1(list.reduce((a, x) => a + x.weight, 0));
-        if (tw !== 100) { toast("The shares must add up to 100% (now " + tw + "%).", true); return; }
-        const old = scopesOf(p), now = nowIso();
-        const out = list.map((x) => { const o = old.find((y) => y.scope === x.scope) || {}; const changed = o.progress !== x.progress || o.weight !== x.weight; return Object.assign({ scope: x.scope, weight: x.weight, progress: x.progress, by: changed ? u.id : (o.by || u.id), at: changed ? now : (o.at || now) }, o.plan_start ? { plan_start: o.plan_start, plan_end: o.plan_end } : {}, o.curve ? { curve: o.curve } : {}); }); // v58: keep the planned dates
-        const v = { scopes: out, progress: overallProgress(out) }; const st = f.querySelector('select[name="status"]'); if (st) v.status = st.value;
-        // v93: the typed % is this week's progress row too (one source for the S-curve). Steps done last week stay ticked.
-        const we = curWeekEnd(), snap = snapAt(p.id, we), sp = (sc) => snap && (snap.packages || []).find((y) => y.scope === sc), prevS = snapBefore(p.id, we), pp = (sc) => prevS && (prevS.packages || []).find((y) => y.scope === sc);
-        const pk = out.map((x) => { const o = sp(x.scope), steps = o && stepsPct(x.scope, o.steps_done) === x.progress ? o.steps_done : stepsKeep(x.scope, x.progress, (pp(x.scope) || {}).steps_done); return { scope: x.scope, weight: x.weight, steps_done: steps, progress: x.progress, typed: stepsPct(x.scope, steps) !== x.progress }; });
-        // below last week's %: refused for site engineers; the PM / QS / MD type a reason (kept in the row's history)
-        const low = v93Missing("progress_snapshots") ? [] : belowFloor(p, we, pk);
-        let hist = [];
-        if (low.length) {
-          const lowTxt = low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ");
-          if (!canFixLocked(me(), p)) { toast("Progress cannot go below last week's saved progress (" + lowTxt + "). Ask the PM, QS or MD to correct it.", true); return; }
-          const w = f.querySelector(".sc-why"), why = w ? String(w.value || "").trim() : "";
-          if (!why) {
-            if (!w) f.querySelector(".form-actions").insertAdjacentHTML("beforebegin", `<div class="sc-whyw"><p class="warnline">Lower than last week: ${esc(lowTxt)}. This is a correction.</p><label class="field"><span>Reason for the correction *</span><input class="sc-why" maxlength="160" placeholder="Example: ticked by mistake, work redone"></label></div>`);
-            trNow(f); toast("Write the reason for the correction.", true); const wi = f.querySelector(".sc-why"); if (wi) wi.focus(); return;
-          }
-          const at = nowIso(); hist = low.map((x) => ({ at, by: me().id, scope: x.scope, step: "", from: x.from, to: x.to, reason: why.slice(0, 160) }));
-        }
-        const b = f.querySelector("button[type=submit]"); b.disabled = true; busy = true;
-        try {
-          // the progress row first, then the project (a retry after a failed project save does not write the row twice)
-          const key = JSON.stringify(pk);
-          if (snapDone !== key) { await putSnapshot(byId("projects", p.id) || p, we, pk, hist, p.code + " progress week ending " + we + ": " + r1(weightedPct(pk)) + "% (Update progress)"); snapDone = key; }
-          await patch("projects", p.id, v, p.code + " progress " + v.progress + "% (" + out.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")");
-          closeModal(); render(); toast("Progress saved: " + v.progress + "%");
-        }
-        catch (err) { busy = false; b.disabled = false; toast(err.message, true); }
-      });
-    };
-    openModal("Progress · " + p.code, body(), wire);
-  }
-
-  // ================= v93 (asked by Jack): Progress this week (phone first) =================
-  // Each trade has fixed steps (GID.PROGRESS_STEPS); ticking a step adds its % to the trade. One progress row per project and week
-  // (cut-off Sunday 23:59). Steps saved in an earlier (closed) week are locked; the PM / QS / MD may untick one with a reason.
-  function progressWeek(p) {
+  // ================= v94 (decided by Jack): ONE "Progress" window per project =================
+  // Replaces Update progress, Progress this week, Plan & weights and the % boxes of the weekly report. One row per trade:
+  // − / number / + (steps of 5, typed values with one decimal). Save = this week's progress row (Sunday) + the project's scopes.
+  // Weights (QS / PM / MD, canPlan) sit folded at the bottom; a weight change silently saves the next plan version. The planned
+  // line uses the project's start and finish (standard S per trade) unless a trade already had its own saved dates.
+  // Cost & planning (BOQ) never changes the weights once a plan exists: only the "Use BOQ" button copies them.
+  function progressWin(p, after) {
     const u = me();
     if (!p || !canUpdateProgress(u, p)) { toast("You cannot update progress on this project.", true); return; }
-    const W = tradeWeights(p);
-    if (!W.length) { toast("No trades set for this project yet. Ask the PM or QS to choose them (Update progress).", true); return; }
-    const we = curWeekEnd(), mon = isoAdd(we, -6), cur = snapAt(p.id, we), prev = snapBefore(p.id, we), any = snapsOf(p.id).length > 0, fixer = canFixLocked(u, p);
-    const S = scurveData(p), weekN = S && S.cur >= 0 ? S.cur + 1 : weekNo(mon), planWk = plannedFor(p, we);
-    const pkOf = (snap, sc) => snap && (snap.packages || []).find((y) => y.scope === sc);
-    const T = W.map((x, i) => {
-      const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, cp = pkOf(cur, x.scope), pp = pkOf(prev, x.scope);
-      let done, typed = null, old = new Set();
-      if (cp) { done = new Set(cp.steps_done || []); if (cp.typed) typed = Number(cp.progress) || 0; }
-      else if (pp) { done = new Set(pp.steps_done || []); if (pp.typed) typed = Number(pp.progress) || 0; }
-      else { const base = Number(sc.progress) || 0; done = new Set(stepsFor(x.scope, base)); old = new Set(done); if (base && stepsPct(x.scope, done) !== base) typed = base; }
-      const last = pp ? Number(pp.progress) || 0 : any ? 0 : Number(sc.progress) || 0;
-      return { scope: x.scope, weight: x.weight, steps: stepsOf(x.scope), done, locked: new Set(pp ? pp.steps_done || [] : []), old, typed, touched: false, last, open: i === 0, fix: "" };
-    });
-    let hist = [], gWhy = false, gWhyVal = "", snapDone = "";
-    const pctOf = (t) => (t.typed != null && !t.touched ? t.typed : stepsPct(t.scope, t.done));
-    const projPct = () => weightedPct(T.map((t) => ({ weight: t.weight, progress: pctOf(t) })));
-    const lastPct = prev ? Number(prev.actual) || 0 : any ? null : Number(p.progress) || 0;
-    let busy = false;
-    const card = (t, i) => { const pc = pctOf(t), ch = r1(pc - t.last);
-      return `<div class="prw-card${t.open ? " open" : ""}"><button type="button" class="prw-th" data-t="${i}" aria-expanded="${t.open}">
-          <span class="prw-tt"><b>${esc(t.scope)}</b><b class="prw-pc">${r1(pc)}%</b></span>
-          <small>weight ${r1(t.weight)}% · ${ch > 0 ? "+" + ch + "% this week" : ch < 0 ? "−" + Math.abs(ch) + "% this week" : "no change this week"}</small>
-          <span class="prw-bar"><i style="width:${Math.max(0, Math.min(100, pc))}%"></i></span></button>
-        ${t.open ? `<div class="prw-steps">${t.typed != null && !t.touched ? `<p class="prw-typed">Typed as ${r1(t.typed)}% before. Tick the steps to replace it.</p>` : ""}${t.steps.map((st) => { const on = t.done.has(st.key), lock = t.locked.has(st.key);
-          const note = lock && on ? "done in an earlier week (locked)" : lock && !on ? "unticked (correction)" : on && t.old.has(st.key) ? "from the progress saved before" : on ? "ticked this week" : "";
-          return `<button type="button" class="prw-step${on ? " on" : ""}${lock && on ? " lock" : ""}" data-t="${i}" data-k="${esc(st.key)}" aria-pressed="${on}"><span class="prw-box" aria-hidden="true">${on ? "✓" : ""}</span><span class="prw-sn">${esc(st.name)}${note ? `<small>${esc(note)}</small>` : ""}</span><b>${esc(st.pct)}%</b></button>
-            ${t.fix === st.key ? `<div class="prw-fix"><label class="field"><span>Reason for the correction *</span><input class="prw-why" maxlength="160" placeholder="Example: ticked by mistake, work redone"></label><div class="prw-fixb"><button type="button" class="btn small" data-fixno="${i}">Cancel</button><button type="button" class="btn small primary" data-fixok="${i}">Untick</button></div></div>` : ""}`; }).join("")}</div>` : ""}</div>`; };
-    const body = () => { const pp = projPct();
-      return `<div class="prw"><div class="prw-ban"><span>Project week ${weekN} · ${esc(fmtDate(mon))} – ${esc(fmtDate(we))}</span><b>Closes Sunday 23:59</b></div>
-        <div class="prw-sum"><div class="prw-ring" style="--p:${Math.max(0, Math.min(100, pp)) * 3.6}deg"><b>${r1(pp)}%</b></div>
-          <div><b>Project progress</b><small>Last week ${lastPct == null ? "—" : r1(lastPct) + "%"} · plan this week ${planWk == null ? "—" : r1(planWk) + "%"}</small></div></div>
-        <p class="muted small prw-help">Tick each step that is finished and checked. The % adds up by itself.</p>
-        ${T.map(card).join("")}
-        ${gWhy ? `<div class="prw-fix"><label class="field"><span>Reason for the correction *</span><input class="prw-gwhy" maxlength="160" value="${esc(gWhyVal)}" placeholder="Example: ticked by mistake, work redone"></label><small>Lower than last week's saved progress: this is a correction.</small></div>` : ""}
-        <div class="form-actions prw-acts"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="prw-save">Save progress</button></div></div>`; };
-    const paint = (m) => { const b = m.querySelector(".modal-body"), top = b.scrollTop; { const gi = b.querySelector(".prw-gwhy"); if (gi) gWhyVal = gi.value; } b.innerHTML = body(); trNow(b); b.scrollTop = top; const fi = b.querySelector(".prw-why"); if (fi) fi.focus({ preventScroll: true }); };
+    const wq = canPlan(u, p), mgr = canManageProject(u, p.id), fixer = canFixLocked(u, p), noSnap = v93Missing("progress_snapshots"), noPlan = v93Missing("plan_versions");
+    const pv = curPlan(p.id), we = curWeekEnd(), snap0 = noSnap ? null : snapAt(p.id, we);
+    const eq = (n) => fix100(Array.from({ length: n }, () => 1));
+    // first weights: the plan version; with no plan, the project's own weights when they add up to 100 (never changed silently), else the BOQ draft, else equal
+    const W0 = tradeWeights(p);
+    let initW = W0.map((x) => x.weight);
+    if (!pv && wq && !noPlan && W0.length) {
+      const d = boqDraft(p, W0.map((x) => x.scope)), sum0 = r1(initW.reduce((a, b) => a + b, 0));
+      initW = sum0 === 100 ? initW : !d.usual ? d.list.map((x) => x.weight) : eq(W0.length);
+    }
+    const start0 = (x) => { const q = snap0 && (snap0.packages || []).find((y) => y.scope === x.scope); if (q) return r1(q.progress); return noSnap ? r1(x.progress) : Math.max(r1(x.progress), floorOf(p, we, x.scope)); };
+    let rows = scopesOf(p).map((x, i) => ({ scope: x.scope, weight: r1(initW[i]), progress: start0(x), floor: noSnap ? 0 : floorOf(p, we, x.scope) }));
+    const w0 = JSON.stringify(rows.map((x) => [x.scope, x.weight])), trades0 = rows.map((x) => x.scope).join("|");
+    let busy = false, whyOn = false, whyVal = "", stNow = p.status, wOpen = !rows.length, savedVer = null, snapDone = "";
+    const clamp = (v) => Math.max(0, Math.min(100, r1(v)));
+    const done = () => r1(weightedPct(rows));
+    const should = plannedFor(p, today());
+    const wTotal = () => r1(rows.reduce((a, x) => a + (Number(x.weight) || 0), 0));
+    const wChanged = () => JSON.stringify(rows.map((x) => [x.scope, x.weight])) !== w0;
+    const gapTxt = () => { if (should == null) return ["", ""]; const g = r1(done() - should); return g < 0 ? [Math.abs(g) + " points behind plan", g < -5 ? "bad" : "wn"] : g > 0 ? [g + " points ahead of plan", "ok"] : ["On plan", "ok"]; };
+    const tiles = () => { const [gt, gc] = gapTxt();
+      return `<div class="pgw-tiles"><div class="pgw-t"><small>Done</small><b id="pgw-done">${done()}%</b></div><div class="pgw-t"><small>Should be</small><b>${should == null ? "—" : r1(should) + "%"}</b></div></div>
+        <p class="pgw-gap ${gc}" id="pgw-gap"${gt ? "" : " hidden"}>${esc(gt)}</p>`; };
+    const rowHtml = (x, i) => `<div class="pgw-row" data-i="${i}"><div class="pgw-n"><b>${esc(x.scope)}</b><small class="pgw-w">${r1(x.weight)}% of project</small></div>
+      <div class="pgw-c"><button type="button" class="pgw-b" data-d="-5" aria-label="Less">−</button><input class="pgw-in" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${r1(x.progress)}" aria-label="Progress % ${esc(x.scope)}"><span class="pgw-pc">%</span><button type="button" class="pgw-b" data-d="5" aria-label="More">+</button></div></div>`;
+    const wSection = () => !wq ? "" : `<details class="pgw-wd"${wOpen ? " open" : ""}><summary>Weights (QS)</summary>
+        <p class="muted small">Each trade's share of the project. They must add up to 100. Changing them keeps the old plan line.</p>
+        <div class="pgw-trades">${SCOPES.map((k) => `<label class="pgw-tk"><input type="checkbox" class="pgw-tr" value="${esc(k)}" ${rows.some((x) => x.scope === k) ? "checked" : ""}><span>${esc(k)}</span></label>`).join("")}</div>
+        <div class="pgw-wl">${rows.map((x, i) => `<label class="pgw-wr" data-i="${i}"><span>${esc(x.scope)}</span><input class="pgw-wi" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${r1(x.weight)}" aria-label="Weight % ${esc(x.scope)}"><i>%</i></label>`).join("")}</div>
+        <div class="pgw-wf"><b id="pgw-wt" class="${wTotal() === 100 ? "ok" : "bad"}">Total ${wTotal()}%</b><button type="button" class="btn small" id="pgw-boq">Use BOQ</button></div>
+        ${pv ? `<p class="muted small">Plan version ${esc(pv.version)}</p>` : ""}</details>`;
+    const body = () => `<div class="pgw">${tiles()}
+      ${rows.length ? `<p class="muted small pgw-help">Tap + or − or type the % done for each trade.</p><div class="pgw-rows">${rows.map(rowHtml).join("")}</div>`
+        : `<p class="muted">${wq ? "Tick the trades of this project in Weights (QS) below." : "No trades set for this project yet. Ask the PM or QS to choose them."}</p>`}
+      ${whyOn ? `<div class="pgw-why"><label class="field"><span>Reason *</span><input id="pgw-why" maxlength="160" value="${esc(whyVal)}" placeholder="Example: ticked by mistake, work redone"></label><small>Lower than last week's saved progress: this is a correction.</small></div>` : ""}
+      ${mgr ? `<label class="field pgw-st"><span>Project status</span><select id="pgw-st">${["Active", "On hold", "Completed"].map((x) => `<option ${x === stNow ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
+      ${wSection()}
+      <div class="form-actions pgw-acts"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pgw-save" ${rows.length ? "" : "disabled"}>Save</button></div></div>`;
+    const read = (m) => {
+      m.querySelectorAll(".pgw-row").forEach((el) => { const x = rows[el.dataset.i]; if (x) x.progress = clamp(el.querySelector(".pgw-in").value); });
+      m.querySelectorAll(".pgw-wr").forEach((el) => { const x = rows[el.dataset.i]; if (x) x.weight = clamp(el.querySelector(".pgw-wi").value); });
+      const w = m.querySelector("#pgw-why"); if (w) whyVal = w.value;
+      const s = m.querySelector("#pgw-st"); if (s) stNow = s.value;
+      const d = m.querySelector(".pgw-wd"); if (d) wOpen = d.open;
+    };
+    const live = (m) => { read(m); const d = m.querySelector("#pgw-done"); if (d) d.textContent = done() + "%";
+      const g = m.querySelector("#pgw-gap"), [gt, gc] = gapTxt(); if (g) { g.textContent = gt; g.className = "pgw-gap " + gc; g.hidden = !gt; }
+      const t = m.querySelector("#pgw-wt"); if (t) { t.textContent = "Total " + wTotal() + "%"; t.className = wTotal() === 100 ? "ok" : "bad"; }
+      m.querySelectorAll(".pgw-row").forEach((el) => { const x = rows[el.dataset.i], s = el.querySelector(".pgw-w"); if (x && s) s.textContent = r1(x.weight) + "% of project"; });
+      trNow(m.querySelector(".pgw")); };
+    const paint = (m) => { const b = m.querySelector(".modal-body"), top = b.scrollTop; b.innerHTML = body(); trNow(b); b.scrollTop = top; };
     const save1 = async (m, btnEl) => {
-      if (busy) return; busy = true; btnEl.disabled = true;
+      if (busy) return; read(m);
+      const fresh = byId("projects", p.id) || p;
+      if (!canUpdateProgress(me(), fresh)) { toast("You cannot update progress on this project.", true); return; }
+      if (curWeekEnd() !== we) { closeModal(); render(); toast("The week closed while this window was open. Open Progress again.", true); return; }
+      if (!rows.length) { toast("Choose at least one scope.", true); return; }
+      const canW = canPlan(me(), fresh);
+      if (!canW && wChanged()) { const o = JSON.parse(w0); rows = rows.filter((x) => o.some((y) => y[0] === x.scope)); rows.forEach((x) => { x.weight = (o.find((y) => y[0] === x.scope) || [0, 0])[1]; }); }
+      const trChanged = rows.map((x) => x.scope).join("|") !== trades0;
+      const needPlan = canW && !noPlan && (!curPlan(p.id) || wChanged() || trChanged);
+      if (canW && (needPlan || wChanged()) && wTotal() !== 100) { wOpen = true; paint(m); toast("The weights must add up to 100% (now " + wTotal() + "%).", true); return; }
+      const pk = rows.map((x) => ({ scope: x.scope, weight: r1(x.weight), steps_done: [], progress: r1(x.progress), typed: true }));
+      // below last week's saved %: refused for site staff; the PM / QS / MD write a reason (kept in the row's history)
+      const low = noSnap ? [] : belowFloor(fresh, we, pk);
+      let hist = [];
+      if (low.length) {
+        const lowTxt = low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ");
+        if (!canFixLocked(me(), fresh)) { toast("Progress cannot go below last week's saved progress (" + lowTxt + "). Ask the PM, QS or MD to correct it.", true); return; }
+        const why = String(whyVal || "").trim();
+        if (!why) { whyOn = true; paint(m); const wi = m.querySelector("#pgw-why"); if (wi) wi.focus(); toast("Write the reason for the correction.", true); return; }
+        const at = nowIso(); hist = low.map((x) => ({ at, by: me().id, scope: x.scope, step: "", from: x.from, to: x.to, reason: why.slice(0, 160) }));
+      }
+      busy = true; btnEl.disabled = true;
       try {
-        const fresh = byId("projects", p.id) || p;
-        if (!canUpdateProgress(me(), fresh)) throw new Error("You cannot update progress on this project.");
-        if (curWeekEnd() !== we) { closeModal(); render(); toast("The week closed while this window was open. Open Progress this week again.", true); return; }
-        const pk = T.map((t) => ({ scope: t.scope, weight: t.weight, steps_done: t.steps.filter((st) => t.done.has(st.key)).map((st) => st.key), progress: pctOf(t), typed: t.typed != null && !t.touched && t.typed !== stepsPct(t.scope, t.done) }));
-        // below last week's % (for example last week was a typed %): site engineers cannot; PM / QS / MD write a reason
-        const low = v93Missing("progress_snapshots") ? [] : belowFloor(fresh, we, pk).filter((x) => !hist.some((h) => h.scope === x.scope));
-        if (low.length) {
-          const lowTxt = low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ");
-          if (!canFixLocked(me(), fresh)) throw new Error("Progress cannot go below last week's saved progress (" + lowTxt + "). Ask the PM, QS or MD to correct it.");
-          const gi = m.querySelector(".prw-gwhy"); if (gi) gWhyVal = gi.value;
-          const why = String(gWhyVal || "").trim();
-          if (!why) { gWhy = true; busy = false; btnEl.disabled = false; paint(m); const wi = m.querySelector(".prw-gwhy"); if (wi) wi.focus(); toast("Write the reason for the correction.", true); return; }
-          const at = nowIso(); low.forEach((x) => hist.push({ at, by: me().id, scope: x.scope, step: "", from: x.from, to: x.to, reason: why.slice(0, 160) }));
+        // 1. a weight change (or the first plan) = the next plan version; dates = a trade's own saved dates, else the project's
+        let packages = null, ver = null;
+        if (needPlan) {
+          const old = curPlan(p.id), draft = boqDraft(fresh, rows.map((x) => x.scope));
+          packages = rows.map((x) => { const q = (old && Array.isArray(old.packages) ? old.packages.find((y) => y.scope === x.scope) : null) || scopesOf(fresh).find((y) => y.scope === x.scope) || {}, d = draft.list.find((y) => y.scope === x.scope) || { sections: [], amount: 0 };
+            const own = q.plan_start && q.plan_end && q.plan_end >= q.plan_start;
+            return { scope: x.scope, weight: r1(x.weight), boq_sections: d.sections.slice(), boq_amount: Math.round((d.amount || 0) * 100) / 100, plan_start: own ? q.plan_start : fresh.start_date || "", plan_end: own ? q.plan_end : fresh.end_date || "", curve: own && q.curve === "even" ? "even" : "s" }; });
+          const key = JSON.stringify(packages);
+          ver = savedVer && savedVer.key === key ? savedVer.ver : null;
+          for (let tries = 0; tries < 3 && !ver; tries++) {
+            const n = (db.plan_versions || []).filter((v) => v.project_id === p.id).reduce((a, v) => Math.max(a, Number(v.version) || 0), 0) + 1;
+            try {
+              await save("plan_versions", { id: "pv-" + p.id + "-" + n, project_id: p.id, version: n, reason: old ? "Weights changed" : "First plan", packages, weekly: planWeeklyOf(packages, fresh), created_by: me().id },
+                p.code + " plan version " + n + " saved (" + packages.map((x) => x.scope + " " + x.weight + "%").join(", ") + ")");
+              ver = n; savedVer = { key, ver };
+            } catch (err) {
+              if (!isDupKey(err) || Store.mode !== "supabase" || !Store.client) throw err;
+              const { data } = await Store.client.from("plan_versions").select("*").eq("project_id", p.id);
+              (data || []).forEach((r) => { const i = db.plan_versions.findIndex((x) => x.id === r.id); if (i >= 0) db.plan_versions[i] = r; else db.plan_versions.push(r); });
+            }
+          }
+          if (!ver) throw new Error("The plan could not be saved. Try again.");
         }
-        const a = r1(weightedPct(pk)), key = JSON.stringify(pk);
-        if (snapDone !== key) { await putSnapshot(fresh, we, pk, hist, p.code + " progress week ending " + we + ": " + a + "% (" + pk.map((x) => x.scope + " " + r1(x.progress) + "%").join(", ") + ")"); snapDone = key; hist = []; }   // history written once, a retry does not repeat it
-        await syncProjectProgress(fresh, pk, p.code + " progress " + a + "% (Progress this week)");
-        closeModal(); render(); toast("Progress saved: " + a + "% · counts in this week's curve");
+        // 2. this week's progress row (written once: a retry after a failed project save does not repeat it)
+        const a = r1(weightedPct(pk)), key2 = JSON.stringify(pk);
+        if (snapDone !== key2) { await putSnapshot(byId("projects", p.id) || fresh, we, pk, hist, p.code + " progress week ending " + we + ": " + a + "% (" + pk.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")"); snapDone = key2; }
+        // 3. the project's scopes (weights, progress, planned dates) and status
+        const now = nowIso(), oldS = scopesOf(byId("projects", p.id) || fresh);
+        const out = rows.map((x) => { const o = oldS.find((y) => y.scope === x.scope) || {}, q = packages && packages.find((y) => y.scope === x.scope), ch = Number(o.progress) !== r1(x.progress) || Number(o.weight) !== r1(x.weight);
+          return Object.assign({}, o, { scope: x.scope, weight: r1(x.weight), progress: r1(x.progress), by: ch ? me().id : (o.by || me().id), at: ch ? now : (o.at || now) }, q ? { plan_start: q.plan_start, plan_end: q.plan_end, curve: q.curve } : {}); });
+        const v = { scopes: out, progress: overallProgress(out) }; if (mgr && canManageProject(me(), p.id) && stNow && stNow !== fresh.status) v.status = stNow;
+        await patch("projects", p.id, v, p.code + " progress " + v.progress + "% (" + out.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")" + (ver ? " · plan version " + ver : ""));
+        closeModal(); render(); toast("Progress saved: " + v.progress + "%"); if (after) after();
       } catch (err) { busy = false; btnEl.disabled = false; toast(err.message, true); }
     };
-    openModal("Progress this week · " + p.code, body(), (m) => {
-      m.dataset.keep = "1"; const mw = m.querySelector(".modal"); if (mw) mw.classList.add("prw-modal");
-      m.querySelector(".modal-body").addEventListener("click", (e) => {
-        const el = e.target.closest("button"); if (!el || !m.contains(el)) return;
-        if (el.id === "prw-save") { save1(m, el); return; }
-        if (el.classList.contains("prw-th")) { const t = T[el.dataset.t]; t.open = !t.open; paint(m); return; }
-        if (el.dataset.fixno != null) { T[el.dataset.fixno].fix = ""; paint(m); return; }
-        if (el.dataset.fixok != null) { const t = T[el.dataset.fixok], why = String((m.querySelector(".prw-why") || {}).value || "").trim();
-          if (!why) { toast("Write the reason for the correction.", true); return; }
-          if (!canFixLocked(me(), p)) { toast("Only the PM, QS or MD can correct a step from an earlier week.", true); return; }
-          t.done.delete(t.fix); t.touched = true; hist.push({ at: nowIso(), by: u.id, scope: t.scope, step: t.fix, from: true, to: false, reason: why.slice(0, 160) }); t.fix = ""; m._dirty = true; paint(m); return; }
-        if (el.classList.contains("prw-step")) { const t = T[el.dataset.t], k = el.dataset.k;
-          if (t.locked.has(k) && t.done.has(k)) { if (!fixer) { toast("Done in an earlier week. Ask the PM or QS to correct it."); return; } t.fix = t.fix === k ? "" : k; paint(m); return; }
-          if (t.done.has(k)) t.done.delete(k); else t.done.add(k); t.touched = true; m._dirty = true;
-          if (t.locked.has(k) && t.done.has(k)) { const i = hist.findIndex((h) => h.scope === t.scope && h.step === k); if (i >= 0) hist.splice(i, 1); }
-          paint(m); }
+    openModal("Progress · " + p.code, body(), (m) => {
+      m.dataset.keep = "1"; const mw = m.querySelector(".modal"); if (mw) mw.classList.add("pgw-modal");
+      const b = m.querySelector(".modal-body");
+      b.addEventListener("input", (e) => { if (e.target.matches(".pgw-in, .pgw-wi")) { m._dirty = true; live(m); } });
+      b.addEventListener("change", (e) => {
+        if (e.target.matches(".pgw-in, .pgw-wi")) { e.target.value = clamp(e.target.value); live(m); return; }
+        if (e.target.matches(".pgw-tr")) {   // tick / untick a trade: a new trade starts at weight 0 and 0% done
+          read(m); const pick = [...b.querySelectorAll(".pgw-tr:checked")].map((x) => x.value);
+          rows = pick.map((k) => rows.find((x) => x.scope === k) || { scope: k, weight: 0, progress: 0, floor: 0 }); wOpen = true; m._dirty = true; paint(m);
+        }
+      });
+      b.addEventListener("click", (e) => {
+        const el = e.target.closest("button"); if (!el || !b.contains(el)) return;
+        if (el.id === "pgw-save") { save1(m, el); return; }
+        if (el.id === "pgw-boq") { read(m); const d = boqDraft(byId("projects", p.id) || p, rows.map((x) => x.scope));
+          if (d.usual) { toast("No BOQ yet. Upload it in Cost & planning first.", true); return; }
+          rows.forEach((x, i) => { x.weight = d.list[i].weight; }); wOpen = true; m._dirty = true; paint(m);
+          const zero = d.list.filter((x) => !x.amount).map((x) => x.scope); toast(zero.length ? "No BOQ section found for " + zero.join(", ") + ": weight 0. Change it if needed." : "Weights copied from the BOQ.", !!zero.length); return; }
+        if (el.classList.contains("pgw-b")) {
+          const row = el.closest(".pgw-row"), x = rows[row.dataset.i], inp = row.querySelector(".pgw-in"), d = Number(el.dataset.d), v = clamp(inp.value);
+          let nv = d > 0 ? Math.min(100, Math.floor(v / 5 + 1e-9) * 5 + 5) : Math.max(0, Math.ceil(v / 5 - 1e-9) * 5 - 5);
+          if (d < 0 && nv < x.floor && !fixer) { nv = Math.max(nv, x.floor); if (nv >= v) { toast("Progress cannot go below last week's saved progress (" + x.scope + " " + x.floor + "%). Ask the PM, QS or MD to correct it.", true); return; } }
+          inp.value = nv; m._dirty = true; live(m);
+        }
       });
     });
   }
@@ -3959,8 +3793,8 @@
   const progressProjects = (u) => myProjects(u).filter((p) => !p.removed_at && ["Active", "On hold"].includes(p.status) && scopesOf(p).length && canUpdateProgress(u, p));
   function progressPick(u) {
     const list = progressProjects(u); if (!list.length) return;
-    if (list.length === 1) { progressWeek(list[0]); return; }
-    openModal("Progress this week", `<p class="muted small">Choose the project.</p><div class="prw-pick">${list.map((p) => `<button type="button" class="btn" data-act="${act(() => { const x = byId("projects", p.id); dropModal(); progressWeek(x); })}"><b>${esc(p.code)}</b> ${esc(p.name)}<small>${esc(pc1(p.progress))}</small></button>`).join("")}</div>`);
+    if (list.length === 1) { progressWin(list[0]); return; }
+    openModal("Progress", `<p class="muted small">Choose the project.</p><div class="prw-pick">${list.map((p) => `<button type="button" class="btn" data-act="${act(() => { const x = byId("projects", p.id); dropModal(); progressWin(x); })}"><b>${esc(p.code)}</b> ${esc(p.name)}<small>${esc(pc1(p.progress))}</small></button>`).join("")}</div>`);
   }
 
   // Opening a project goes to its own page with tabs
@@ -3971,7 +3805,7 @@
   function openProjectModal(p) {
     const u = me();
     const canEdit = canManageProject(u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p)) : "") + (canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p)) : "")
+    const acts = (canUpdateProgress(u, p) ? btn("Progress", () => progressWin(p), canEdit ? "" : "primary") : "")
       + (canEdit ? btn("Manage team", () => manageTeam(p), "primary") + btn("Project settings", () => projectSettings(p)) : btn("Org chart", () => openProjectOrg(p)));
     const li = (m) => `<li>${esc(staffName(m.staff_id))} · <small>${esc(m.role)}</small></li>`;
     const last = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)))[0];
@@ -4127,7 +3961,7 @@
       const ll = parseLatLng(v.site_loc); if (!ll) throw new Error("Set the site location: tap Use my location on site, or paste the pin from Google Maps.");
       delete v.site_loc; delete v.scope;
       await save("projects", Object.assign(v, ll, { status: "Active", progress: 0, scopes: defaultShares(pick) }), "New project " + v.code);
-    }, "Create project", { extraHtml: codePreviewHtml() + scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Update progress.</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
+    }, "Create project", { extraHtml: codePreviewHtml() + scopePicker([]) + '<p class="muted small">Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Progress (Weights).</p>' + locationField({}), onReady: (m) => { wireLocation(m); wireScopePicker(m); wireCodePreview(m); } });
   }
 
   // people who work on a project: its team plus the PM (everyone if the project has no team yet)
@@ -8241,7 +8075,7 @@
       can(u, "vo", "view") ? ["Variations", "+" + money(voApproved(p.id)), voWait.length + " in progress" + (can(u, "cost", "view") ? " · contract " + money(revisedContract(p)) : "")] : null,
       ["Open issues", String(odDef.length + openSafe.length + failT.length), odDef.length + " defects · " + openSafe.length + " safety · " + failT.length + " failed tests", odDef.length + openSafe.length + failT.length ? "r" : "g"]])}
       <div class="g3"><section class="card"><div class="card-head"><h2>Needs attention on this project</h2></div>${att.length ? `<ul class="mini-l">${att.slice(0, 8).map(([c, t, s, go]) => `<li ${go ? `data-act="${act(go)}" class="click"` : ""}>${c}<span><b>${esc(t)}</b><small>${esc(s)}</small></span>${go ? '<span class="rt btn small">Open</span>' : ""}</li>`).join("")}</ul>` : '<p class="muted">Nothing waiting. 👍</p>'}</section>
-      <section class="card"><div class="card-head"><h2>Progress by scope</h2>${canUpdateProgress(u, p) ? `<button class="btn small" data-act="${act(() => updateProgress(p))}">Update</button>` : ""}</div>${scopeTable(p)}</section></div>
+      <section class="card"><div class="card-head"><h2>Progress by scope</h2></div>${scopeTable(p)}</section></div>
       ${projScurve(u, p, SC)}
       <div class="g2"><section class="card"><div class="card-head"><h2>Latest site reports</h2><a class="link" href="#" data-act="${act(() => { state.tab["p:" + p.id] = "daily"; render(); })}">View all</a></div>${lastReps.length ? `<ul class="mini-l">${lastReps.map((d) => `<li data-act="${act(() => openDaily(d))}" class="click">${chip(d.report_date === today() ? "Today" : fmtDate(d.report_date), d.report_date === today() ? "g" : "n")}<span><b>${esc(d.session || "Report")} · ${esc(d.manpower || 0)} workers</b><small>${esc(staffName(d.author_id))}${d.submitted_at ? " · " + esc(timeOf(d.submitted_at)) : ""}${d.loc_status ? " · " + esc(d.loc_status) : ""} · ${reportPhotos(d).length} photos</small></span></li>`).join("")}</ul>${gallery(lastReps.flatMap(reportPhotos).slice(0, 4), "small")}` : '<p class="muted">No site report yet.</p>'}</section>
       ${can(u, "subs", "view") ? `<section class="card"><div class="card-head"><h2>Subcontractors on this job</h2></div>${ks.length ? `<ul class="mini-l">${ks.map((k) => { const s = byId("subcontractors", k.sub_id) || {}; const r = (k.ratings || []).length ? sum(k.ratings, (x) => (x.quality + x.time + x.safety) / 3) / k.ratings.length : 0;
@@ -8249,7 +8083,7 @@
   }
   // v93: the project's S-curve on its page (same box as the dashboard)
   function projScurve(u, p, S) {
-    const head = `<div class="card-head"><h2>S-curve · planned vs actual</h2><span class="grow"></span>${canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p), "small") : ""}${canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p), "small") : ""}</div>`;
+    const head = `<div class="card-head"><h2>S-curve · planned vs actual</h2></div>`;
     if (!S) return `<section class="card scurve scv-proj">${head}<p class="muted">Set the project's start and finish dates to see the S-curve.</p></section>`;
     AFTER.push(() => { const f = document.getElementById("pscfig"); if (f) scPanelWire(f.closest(".scv-proj"), S); });
     return `<section class="card scurve scv-proj">${head}${scPanelHtml(p, S, "pscfig")}</section>`;
@@ -8272,9 +8106,8 @@
       body = (canAssignSubs(u, p.id) ? `<div class="sec-h"><span></span>${btn("Assign subcontractor", () => assignSub(u, p), "primary")}</div>` : "") + (list.length ? subTable(list, p.id) : empty("No subcontractors on this project yet.")) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
     else if (cur === "handover") body = handoverBody(u, new Set([p.id]), p.id);
     else body = embedScreen(cur, u, p.id);
-    // v93: Progress this week (ticks) is the main button; Plan & weights replaces Planned dates
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p)) : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p), "primary") : "")
-      + (canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p)) : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
+    // v94 (decided by Jack): one Progress button (progress, and the weights for QS / PM / MD)
+    const acts = (canUpdateProgress(u, p) ? btn("Progress", () => progressWin(p), isSiteEng(u) ? "primary" : "") : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
       + schedBtn(u, "projects", p, { type: "Site visit", title: "Site visit · " + p.code, location: p.name });
     return `<h1>Projects</h1><p class="muted">${esc(p.code)} · everything about this job in one place</p>
       <a class="backlink" href="#projects">‹ All projects</a>
@@ -8836,7 +8669,7 @@
     const finSub = S.v1Finish && S.ver > 1 && S.v1Finish !== S.finish ? "version 1 said " + fmtDate(S.v1Finish) : S.cur >= 0 ? "week " + (S.cur + 1) + " of " + S.weeks.length : "";
     const plSub = S.src === "plan" ? "plan version " + esc(S.ver) : S.src === "scopes" ? "from the trades' dates" : "standard S (no plan yet)";
     const hasOld = S.weeks.some((w) => w.old != null), hasHol = S.weeks.some((w) => w.hol), hasMiss = S.weeks.some((w) => w.miss);
-    return `<div class="apks sc4">${kp("Planned to date", pc1(S.planNow), plSub)}${kp("Actual (ticked)", pc1(S.nowAct), actSub, "ok")}
+    return `<div class="apks sc4">${kp("Planned to date", pc1(S.planNow), plSub)}${kp("Actual", pc1(S.nowAct), actSub, "ok")}
         ${kp("Difference", v == null ? "—" : sgn1(v), v == null ? "" : v >= 0 ? esc(scNoteOf(S)) : `<span class="dn">${esc(scNoteOf(S))}</span>`, v == null ? "" : v >= 0 ? "ok" : "bad")}
         ${kp("Planned finish", fmtDate(S.finish), finSub)}</div>
       <div class="legend-row scv-leg"><span><i class="scv-k pl"></i>${S.src === "plan" ? "Planned (version " + esc(S.ver) + ", saved " + esc(fmtDate(dateInPP(S.verAt || nowIso()))) + ")" : "Planned"}</span>
@@ -8846,7 +8679,7 @@
         ${hasOld ? `<button type="button" class="btn small scv-oldb">${SC_OLD ? "Hide old plan" : "Show old plan"}</button>` : ""}</div>
       <div class="fig" id="${figId}"><svg role="img" aria-label="${esc(trTxt("S-curve"))}"></svg><div class="tip"></div></div>
       <p class="scv-info" aria-live="polite"></p>
-      <p class="muted small">${S.src === "plan" ? "Planned line from Plan & weights (weights from the BOQ, each trade's dates)." : S.src === "scopes" ? "Planned line from each trade's planned dates and weight. Save it in Plan & weights to keep it fixed." : "Standard S-curve from the project dates. Set the plan in Plan & weights on the project page."} Every day counts except Khmer New Year and Pchum Ben. The week closes Sunday 23:59.</p>`;
+      <p class="muted small">${S.src === "plan" ? "Planned line from the saved weights and the project dates." : S.src === "scopes" ? "Planned line from each trade's planned dates and weight." : "Standard S-curve from the project dates. The QS sets the weights in Progress."} Every day counts except Khmer New Year and Pchum Ben. The week closes Sunday 23:59.</p>`;
   }
   // after the panel is on the page: draw the chart and wire Show / Hide old plan
   function scPanelWire(root, S) {
@@ -8905,7 +8738,7 @@
     const open = w.we === S.openWe, head = open ? "Week " + w.n : w.we < S.openWe ? "Week " + w.n + " (closed Sunday)" : "Week " + w.n;
     if (w.act != null) parts.push(sp("actual " + r1(w.act) + "%"));
     if (w.plan != null) parts.push(sp("planned " + r1(w.plan) + "%"));
-    if (w.act != null && w.by && !w.cache) parts.push(sp((w.imported ? "from the weekly report by " : "ticked by ") + staffName(w.by)));
+    if (w.act != null && w.by && !w.cache) parts.push(sp((w.imported ? "from the weekly report by " : "saved by ") + staffName(w.by)));
     if (w.cache) parts.push(sp("progress saved before weekly ticks"));
     if (w.hol) parts.push(sp(w.hol + " (not counted)"));
     if (open) parts.push(sp("still open until Sunday 23:59"));

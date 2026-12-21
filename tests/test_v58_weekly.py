@@ -38,7 +38,7 @@ async def main():
         await pg.locator(".wk-due .btn", has_text="DEMO-101").first.click(); await pg.wait_for_timeout(800)
         summ = await pg.input_value('#modal [data-f="summary"]')
         check(len(summ) > 30, f"summary written by the system ({summ[:60]!r})")
-        check(await pg.locator("#modal .wk-p").count() >= 2, "progress per work package")
+        check(await pg.locator("#modal .scopet tbody tr").count() >= 2 and await pg.locator("#modal .wk-p").count() == 0, "progress per work package (read-only, v94)")
         # latest 6 photos of last week
         want = await pg.evaluate(f"""(() => {{ const d = {DB}; const pp = (x) => x.toLocaleDateString('en-CA', {{ timeZone: 'Asia/Phnom_Penh' }});
           const t = new Date(pp(new Date()) + 'T12:00:00+07:00'); const dow = (t.getUTCDay() + 6) % 7; const mon = new Date(t); mon.setUTCDate(t.getUTCDate() - dow - 7); const ws = pp(mon); const sat = new Date(mon); sat.setUTCDate(mon.getUTCDate() + 5); const we = pp(sat);
@@ -47,16 +47,9 @@ async def main():
           ph.sort((a, b) => b[0].localeCompare(a[0]) || b[1] - a[1]); return {{ n: ph.length, top: ph.slice(0, 6).map(x => x[2].slice(0, 60)) }}; }})()""")
         got = await pg.evaluate("[...document.querySelectorAll('#modal .wk-ph img')].map(i => i.getAttribute('src').slice(0, 60))")
         check(want["n"] >= 9 and len(got) == 6 and got == want["top"], f"photos = the newest {len(got)} of {want['n']} photos of the week")
-        # planned dates once per project
-        await pg.click("#wk-plan"); await pg.wait_for_timeout(500)
-        n = await pg.locator("#modal .pd-s").count()
-        for i in range(n):
-            await pg.locator("#modal .pd-s").nth(i).fill("2026-08-01"); await pg.locator("#modal .pd-e").nth(i).fill("2027-03-31")
-        await pg.click("#pd-go"); await pg.wait_for_timeout(800)
-        sc = await pg.evaluate(f"{DB}.projects.find(p => p.id === 'p1').scopes")
-        check(all(x.get("plan_start") == "2026-08-01" for x in sc), "planned dates saved on the project")
-        check(await pg.locator("#modal .warn-t").count() == 0, "planned progress is now worked out")
-        await pg.locator("#modal .wk-p").first.fill("66")
+        # v94: progress is changed in the one Progress window ("Update in Progress"); the report shows the week's row read-only
+        await pg.click("#wk-prog"); await pg.wait_for_selector("#modal .pgw")
+        await pg.locator("#modal .pgw-in").first.fill("66"); await pg.click("#pgw-save"); await pg.wait_for_timeout(900)
         await pg.click("#wk-ready"); await pg.wait_for_timeout(600)
         # v93: last week is closed, so changing its % is a correction: the PM types a reason
         if await pg.locator("#modal #wk-why").count():
@@ -65,7 +58,7 @@ async def main():
         w = await pg.evaluate(f"{DB}.weekly_reports")
         check(len(w) == 1 and w[0]["status"] == "Ready" and w[0]["planned"] is not None, f"weekly report saved ({w[0]['status'] if w else '-'}, planned {w[0].get('planned') if w else '-'})")
         sc2 = await pg.evaluate(f"{DB}.projects.find(p => p.id === 'p1').scopes")
-        check(sc2[0]["progress"] == 66 and sc2[0].get("plan_start") == "2026-08-01", "progress typed in the report updates the project (planned dates kept)")
+        check(sc2[0]["progress"] == 66, "progress saved in the Progress window updates the project")
         sheet = await pg.locator("#modal .wk-sheet").inner_text()
         check("Approved by" not in sheet and "APPROVED BY" not in sheet.upper(), "not reviewed by the MD: no Approved by on the sheet")
         check(await pg.locator("#modal", has_text="Waiting for your review").count() == 0, "the PM does not see the MD review status")

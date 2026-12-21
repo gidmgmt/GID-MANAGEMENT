@@ -1591,7 +1591,7 @@ Object.assign(window.GID_KM, {
   const R = (s) => new RegExp("^" + s + "$");
   const scopes = (list, tr) => list.split(", ").map((k) => tr(k) || k).join(", ");
   const wk = (n) => n + " សប្តាហ៍";
-  const tail = { "Planned line from Plan & weights (weights from the BOQ, each trade's dates).": 1, "Planned line from each trade's planned dates and weight. Save it in Plan & weights to keep it fixed.": 1, "Standard S-curve from the project dates. Set the plan in Plan & weights on the project page.": 1 };
+  const tail = { "Planned line from the saved weights and the project dates.": 1, "Planned line from each trade's planned dates and weight.": 1, "Standard S-curve from the project dates. The QS sets the weights in Progress.": 1 };
   window.GID_KM_PATTERNS.unshift(
     // window titles
     [/^Weekly report · (.+)$/, (m) => "របាយការណ៍ប្រចាំសប្តាហ៍ · " + m[1]], [/^Plan & weights · (.+)$/, (m) => "ផែនការ និងទម្ងន់ · " + m[1]], [/^Progress this week · (.+)$/, (m) => "វឌ្ឍនភាពសប្តាហ៍នេះ · " + m[1]],
@@ -1636,3 +1636,29 @@ Object.assign(window.GID_KM, {
     [/^The shares come from Plan & weights \(plan version (\d+)\)\. A new scope starts at 0%: set its weight there\.$/, (m) => "ចំណែកមកពី ផែនការ និងទម្ងន់ (ផែនការកំណែ " + m[1] + ")។ ផ្នែកការងារថ្មីចាប់ផ្តើមពី 0%៖ សូមកំណត់ទម្ងន់របស់វានៅទីនោះ។"]
   );
 })();
+// v94 (decided by Jack): one Progress window per project (progress, weights for the QS), weekly report reads it
+Object.assign(window.GID_KM, {
+  "Should be": "គួរតែបាន", "Project status": "ស្ថានភាពគម្រោង", "Weights (QS)": "ទម្ងន់ (QS)", "Use BOQ": "យកតាម BOQ", "On plan": "តាមផែនការ",
+  "Less": "បន្ថយ", "More": "បន្ថែម", "Update in Progress": "កែនៅ វឌ្ឍនភាព",
+  "Tap + or − or type the % done for each trade.": "ចុច + ឬ − ឬវាយ % ដែលធ្វើរួច សម្រាប់ជំនាញនីមួយៗ។",
+  "Tick the trades of this project in Weights (QS) below.": "សូមធីកជំនាញនៃគម្រោងនេះ នៅ ទម្ងន់ (QS) ខាងក្រោម។",
+  "No trades set for this project yet. Ask the PM or QS to choose them.": "គម្រោងនេះមិនទាន់មានជំនាញទេ។ សូមប្រាប់ PM ឬ QS ឱ្យជ្រើស។",
+  "No trades set yet. Tap Progress to choose them.": "មិនទាន់មានជំនាញទេ។ ចុច វឌ្ឍនភាព ដើម្បីជ្រើស។",
+  "Lower than last week's saved progress: this is a correction.": "ទាបជាងវឌ្ឍនភាពដែលរក្សាទុកសប្តាហ៍មុន៖ នេះជាការកែតម្រូវ។",
+  "Each trade's share of the project. They must add up to 100. Changing them keeps the old plan line.": "ចំណែករបស់ជំនាញនីមួយៗក្នុងគម្រោង។ ត្រូវសរុបបាន 100។ ពេលប្តូរ ខ្សែផែនការចាស់នៅដដែល។",
+  "The week closed while this window was open. Open Progress again.": "សប្តាហ៍បានបិទ ពេលអ្នកកំពុងបើកផ្ទាំងនេះ។ សូមបើក វឌ្ឍនភាព ម្តងទៀត។",
+  "No BOQ yet. Upload it in Cost & planning first.": "មិនទាន់មាន BOQ។ សូមដាក់វានៅ ចំណាយ និងផែនការ ជាមុនសិន។",
+  "Weights copied from the BOQ.": "បានយកទម្ងន់តាម BOQ។",
+  "Each scope gets a usual share of the project to start with. The PM or QS can change the shares in Progress (Weights).": "វិសាលភាពនីមួយៗទទួលបានចំណែកធម្មតាជាមុន។ PM ឬ QS អាចកែចំណែកនៅ «វឌ្ឍនភាព» (ទម្ងន់)។",
+  "Planned line from the saved weights and the project dates.": "ខ្សែផែនការពីទម្ងន់ដែលបានរក្សាទុក និងកាលបរិច្ឆេទគម្រោង។",
+  "Planned line from each trade's planned dates and weight.": "ខ្សែផែនការពីកាលបរិច្ឆេទផែនការ និងទម្ងន់របស់ជំនាញនីមួយៗ។",
+  "Standard S-curve from the project dates. The QS sets the weights in Progress.": "ខ្សែកោង S ស្តង់ដារពីកាលបរិច្ឆេទគម្រោង។ QS កំណត់ទម្ងន់នៅ វឌ្ឍនភាព។",
+  "Weights changed": "បានប្តូរទម្ងន់", "First plan": "ផែនការដំបូង"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\d+(?:\.\d+)?)% of project$/, (m) => m[1] + "% នៃគម្រោង"], [/^Total (-?\d+(?:\.\d+)?)%$/, (m) => "សរុប " + m[1] + "%"],
+  [/^(\d+(?:\.\d+)?) points behind plan$/, (m) => "យឺតជាងផែនការ " + m[1] + "%"], [/^(\d+(?:\.\d+)?) points ahead of plan$/, (m) => "លឿនជាងផែនការ " + m[1] + "%"],
+  [/^Progress saved: (\d+(?:\.\d+)?)%$/, (m) => "បានរក្សាទុកវឌ្ឍនភាព៖ " + m[1] + "%"], [/^saved by (.+)$/, (m) => "រក្សាទុកដោយ " + m[1]],
+  [/^Progress cannot go below last week's saved progress \((.+)\)\. Ask the PM, QS or MD to correct it\.$/, (m, tr) => "វឌ្ឍនភាពមិនអាចទាបជាងវឌ្ឍនភាពដែលរក្សាទុកសប្តាហ៍មុនបានទេ (" + m[1].replace(/([A-Za-z][\w &/-]*?) (\d)/g, (_, s, d) => (tr(s) || s) + " " + d) + ")។ សូមប្រាប់ PM, QS ឬ MD ឱ្យកែ។"]
+);
+window.GID_KM_PATTERNS.unshift([/^No BOQ section found for (.+): weight 0\. Change it if needed\.$/, (m, tr) => "រកមិនឃើញផ្នែក BOQ សម្រាប់ " + m[1].split(", ").map((x) => tr(x) || x).join(", ") + "៖ ទម្ងន់ 0។ សូមកែ បើចាំបាច់។"]);

@@ -2978,3 +2978,77 @@ html[data-theme="dark"] .prw-step.lock .prw-box { background: #5d6e63; border-co
 html[data-theme="dark"] .scv-k.old { border-top-color: #4f6556; }
 html[data-theme="dark"] .scv-k.hol { background: rgba(255, 198, 107, .14) !important; border-color: rgba(255, 198, 107, .3); }
 @media (max-width: 640px) { .scv-oldb { margin-left: 0; width: 100%; } .scv-proj .card-head .btn { flex: 1 1 auto; min-height: 44px; } }
+
+/* v94 (Jack's phone screenshots): header buttons keep their pill shape, text on one line, wrap neatly to a second row */
+@media (max-width: 640px) {
+  .phub-acts { gap: 8px; }
+  .phub-acts .btn { flex: 1 1 auto; white-space: nowrap; justify-content: center; min-height: 44px; }
+  .card-head { flex-wrap: wrap; row-gap: 8px; }
+  .card-head .btn, .sec-h .btn { white-space: nowrap; }
+}
+@media (max-width: 640px) {
+  /* v94: phone tap targets: header "i" and every Remind button at least 40 px */
+  .hinfo-b { width: 40px; height: 40px; font-size: 17px; }
+  .remind-b, .who-list .pill .remind-b, .dz-names .remind-b { min-height: 40px; padding: 8px 14px; font-size: 13px; }
+  /* v94 (Jack): Daily Reports site cards were cut off on the right: each card takes the full width and its lines wrap inside */
+  .who-list .pill { display: grid; width: 100%; min-width: 0; box-sizing: border-box; grid-template-columns: minmax(0, 1fr); }
+  .who-list .pill b, .who-list .pill small { overflow-wrap: anywhere; }
+  .smarks { min-width: 0; }
+}
+@media (max-width: 640px) {
+  /* v94: page tabs (Site reports · Design reports · Weekly (client)) wrap instead of hiding the last tab off the right edge */
+  .tabs { flex-wrap: wrap; border-radius: 18px; }
+  .st-tabs .tabs { flex-wrap: nowrap; }
+}
+
+/* v94 (decided by Jack): the one Progress window (phone first: bottom sheet on phones like every window) */
+.modal.pgw-modal { max-width: 520px; }
+.pgw { display: grid; gap: 12px; }
+.pgw-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pgw-t { border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; background: var(--card-solid, var(--card)); display: grid; gap: 2px; min-width: 0; }
+.pgw-t small { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.pgw-t b { font-size: 28px; line-height: 1.1; color: var(--accent-ink, var(--ink)); }
+.pgw-gap { margin: -2px 0 0; font-weight: 700; font-size: 14px; }
+.pgw-gap.ok { color: var(--good); } .pgw-gap.wn { color: var(--warn); } .pgw-gap.bad { color: var(--bad); }
+.pgw-help { margin: 0; }
+.pgw-rows { display: grid; gap: 8px; }
+.pgw-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card-solid, var(--card)); min-width: 0; }
+.pgw-n { display: grid; min-width: 0; } .pgw-n b { font-size: 15px; overflow-wrap: anywhere; } .pgw-n small { font-size: 12.5px; color: var(--muted); }
+.pgw-c { display: flex; align-items: center; gap: 6px; flex: none; }
+.pgw-b { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--accent-l); color: var(--accent-ink, var(--ink)); font-size: 22px; font-weight: 800; padding: 0; cursor: pointer; display: grid; place-items: center; touch-action: manipulation; }
+.pgw-b:active { transform: scale(.94); }
+.pgw-in { width: 64px; height: 44px; text-align: center; font-size: 17px; font-weight: 700; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); padding: 0 4px; -moz-appearance: textfield; }
+.pgw-in::-webkit-outer-spin-button, .pgw-in::-webkit-inner-spin-button, .pgw-wi::-webkit-outer-spin-button, .pgw-wi::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pgw-pc { font-weight: 700; color: var(--muted); margin-left: -2px; }
+.pgw-why { display: grid; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--warn-l); }
+.pgw-why small { color: var(--warn); font-weight: 600; }
+.pgw-st { margin: 0; }
+.pgw-wd { border: 1px solid var(--line); border-radius: 14px; padding: 4px 12px; background: var(--card); }
+.pgw-wd summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.pgw-wd[open] { padding-bottom: 12px; }
+.pgw-trades { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.pgw-tk { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; cursor: pointer; }
+.pgw-tk input { width: 18px; height: 18px; margin: 0; }
+.pgw-wl { display: grid; gap: 6px; }
+.pgw-wr { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.pgw-wr span { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pgw-wi { width: 76px; height: 40px; text-align: center; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-solid, var(--card)); color: var(--ink); }
+.pgw-wr i { font-style: normal; color: var(--muted); }
+.pgw-wf { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.pgw-wf .ok { color: var(--good); } .pgw-wf .bad { color: var(--bad); }
+.pgw-acts .btn { min-height: 48px; }
+html[data-theme="dark"] .pgw-t, html[data-theme="dark"] .pgw-row, html[data-theme="dark"] .pgw-wi { background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); }
+html[data-theme="dark"] .pgw-wd, html[data-theme="dark"] .pgw-in, html[data-theme="dark"] .pgw-tk { background: rgba(255, 255, 255, .03); border-color: rgba(255, 255, 255, .12); }
+html[data-theme="dark"] .pgw-b { background: rgba(120, 200, 140, .14); border-color: rgba(255, 255, 255, .14); color: #cfe9d6; }
+@media (max-width: 380px) { .pgw-b { width: 40px; height: 40px; } .pgw-in { width: 56px; } .pgw-row { padding: 8px 10px; } }
+@media (max-width: 640px) {
+  /* v94 (Jack, iPhone): nothing under the notch / status bar */
+  .main { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .modal { max-height: calc(100dvh - env(safe-area-inset-top) - 8px); }
+  .lightbox { padding-top: calc(20px + env(safe-area-inset-top)); }
+  /* v94: a short page subtitle uses the full width under the title row (the header stays short) */
+  .head .htitle:not(.has-info) { display: contents; }
+  .head .htitle:not(.has-info) .hrow { grid-column: 2; grid-row: 1; }
+  .head .htitle:not(.has-info) > p { grid-column: 1 / -1; grid-row: 2; margin: -4px 0 0; }
+  .head:has(.htitle:not(.has-info) > p) .gsearch { grid-row: 3; }
+}
