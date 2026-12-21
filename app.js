@@ -8960,7 +8960,10 @@
     if (actAsOf != null && cur >= 0 && weeks[cur].act == null) weeks[cur].act = r1(actAsOf);
     let firstAct = weeks.findIndex((w) => w.act != null);
     // a project from before v93 with no row and no weekly report: its saved progress is shown as one point this week
-    if (firstAct < 0 && cur >= 0 && Number(p.progress) > 0 && tWe === openWe) { weeks[cur].act = r1(p.progress); weeks[cur].cache = true; firstAct = cur; }
+    if (firstAct < 0 && cur >= 0 && Number(p.progress) > 0 && tWe === openWe) { weeks[cur].act = r1(p.progress); weeks[cur].cache = true; firstAct = cur; 
+      // earlier weeks have no record: draw a straight estimated line from 0% at the start to today's progress (marked as estimate)
+      if (firstAct === cur && cur > 0) { for (let i = 0; i < cur; i++) { weeks[i].act = r1(Number(p.progress) * i / cur); weeks[i].est = true; } firstAct = 0; }
+    }
     // closed weeks without a row after the first point: hollow, the line breaks there (never drawn through)
     const lastIdx = cur >= 0 ? cur : weeks.length - 1;
     if (firstAct >= 0) for (let i = firstAct + 1; i <= lastIdx; i++) { const w = weeks[i]; if (w.act == null && w.we < openWe) w.miss = true; }
@@ -8988,7 +8991,7 @@
   function scPanelHtml(p, S, figId) {
     const kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
     const v = S.diff, nw = S.nowIdx >= 0 ? S.weeks[S.nowIdx] : null;
-    const actSub = !nw ? "" : nw.cache ? "progress saved before weekly ticks" : nw.we === S.openWe ? "week " + nw.n + " · closes Sun " + fmtDate(nw.we) : "week " + nw.n + " (closed)";
+    const actSub = !nw ? "" : nw.cache ? "from the project's progress (no weekly save yet)" : nw.we === S.openWe ? "week " + nw.n + " · closes Sun " + fmtDate(nw.we) : "week " + nw.n + " (closed)";
     const finSub = S.v1Finish && S.ver > 1 && S.v1Finish !== S.finish ? "version 1 said " + fmtDate(S.v1Finish) : S.cur >= 0 ? "week " + (S.cur + 1) + " of " + S.weeks.length : "";
     const plSub = S.src === "plan" ? "plan version " + esc(S.ver) : S.src === "scopes" ? "from the trades' dates" : "standard S (no plan yet)";
     const hasOld = S.weeks.some((w) => w.old != null), hasHol = S.weeks.some((w) => w.hol), hasMiss = S.weeks.some((w) => w.miss);
@@ -9039,9 +9042,11 @@
     const pl = W8.map((w, i) => w.plan == null ? null : [X(i), Y(w.plan)]).filter(Boolean), old = o.old ? W8.map((w, i) => w.old == null ? null : [X(i), Y(w.old)]).filter(Boolean) : [];
     // actual: one path per run of weeks with a point (a missed week breaks the line)
     const runs = []; let run = [];
-    W8.forEach((w, i) => { if (w.act != null) run.push([X(i), Y(w.act)]); else { if (run.length) runs.push(run); run = []; } }); if (run.length) runs.push(run);
+    W8.forEach((w, i) => { if (w.act != null && !w.est) run.push([X(i), Y(w.act)]); else { if (run.length) runs.push(run); run = []; } }); if (run.length) runs.push(run);
+    const est = []; W8.forEach((w, i) => { if (w.est || (est.length && w.act != null && !est.done)) { est.push([X(i), Y(w.act)]); if (!w.est) est.done = true; } });
     const missY = (i) => { let a = null, b = null; for (let j = i - 1; j >= 0; j--) if (W8[j].act != null) { a = W8[j].act; break; } for (let j = i + 1; j < n; j++) if (W8[j].act != null) { b = W8[j].act; break; } return Y(a != null && b != null ? (a + b) / 2 : a != null ? a : b != null ? b : 0); };
     const dots = W8.map((w, i) => { const sel = i === o.sel;
+      if (w.act != null && w.est) return "";
       if (w.act != null) return `<circle class="scv-dot" data-i="${i}" cx="${X(i).toFixed(1)}" cy="${Y(w.act).toFixed(1)}" r="${sel ? 6.5 : 4}" fill="${C.good}" fill-opacity="${w.imported ? 0.55 : 1}" stroke="${C.dotIn}" stroke-width="1.5"/>`;
       if (w.miss) return `<circle class="scv-dot" data-i="${i}" cx="${X(i).toFixed(1)}" cy="${missY(i).toFixed(1)}" r="${sel ? 6.5 : 4.5}" fill="${C.dotIn}" stroke="${C.good}" stroke-width="2"/>`;
       return ""; }).join("");
@@ -9050,6 +9055,7 @@
         + (old.length > 1 ? `<path d="${path(old)}" fill="none" stroke="${C.old}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>` : "")
         + (pl.length ? `<path d="${path(pl)}" fill="none" stroke="${C.plan}" stroke-width="2.5" stroke-dasharray="8 6"/>` : "")
         + runs.filter((r) => r.length > 1).map((r) => `<path d="${path(r)}" fill="none" stroke="${C.good}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join("")
+        + (est.length > 1 ? `<path d="${path(est)}" fill="none" stroke="${C.good}" stroke-width="2.5" stroke-dasharray="2 6" stroke-linecap="round" opacity=".7"/>` : "")
         + (S.cur >= 0 ? `<line x1="${X(S.cur)}" x2="${X(S.cur)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${C.bad}" stroke-dasharray="3 4"/><text x="${X(S.cur) + (X(S.cur) > W - 90 ? -6 : 6)}" y="${pad.t + 12}" text-anchor="${X(S.cur) > W - 90 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${C.bad}">${esc(todayLabel)}${S.cur + 1}</text>` : "")
         + dots;
   }
@@ -9061,8 +9067,9 @@
     const open = w.we === S.openWe, head = open ? "Week " + w.n : w.we < S.openWe ? "Week " + w.n + " (closed Sunday)" : "Week " + w.n;
     if (w.act != null) parts.push(sp("actual " + r1(w.act) + "%"));
     if (w.plan != null) parts.push(sp("planned " + r1(w.plan) + "%"));
-    if (w.act != null && w.by && !w.cache) parts.push(sp((w.imported ? "from the weekly report by " : "saved by ") + staffName(w.by)));
-    if (w.cache) parts.push(sp("progress saved before weekly ticks"));
+    if (w.act != null && w.by && !w.cache && !w.est) parts.push(sp((w.imported ? "from the weekly report by " : "saved by ") + staffName(w.by)));
+    if (w.cache) parts.push(sp("from the project's progress (no weekly save yet)"));
+    if (w.est) parts.push(sp("estimate: straight line from the start, no progress saved that week"));
     if (w.hol) parts.push(sp(w.hol + " (not counted)"));
     if (open) parts.push(sp("still open until Sunday 23:59"));
     return `<b>${esc(head)}</b>${parts.length ? " · " + parts.join(" · ") : ""}`;
