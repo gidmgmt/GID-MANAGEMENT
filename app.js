@@ -9003,6 +9003,11 @@
       // earlier weeks have no record: the actual line follows the planned S shape, scaled to today's progress (marked as estimate in the week details)
       if (firstAct === cur && cur > 0) { const pc = Number(weeks[cur].plan) || 0; for (let i = 0; i < cur; i++) { const sh = pc > 0 && weeks[i].plan != null ? Math.min(1, Number(weeks[i].plan) / pc) : i / cur; weeks[i].act = r1(Number(p.progress) * (i === 0 ? 0 : sh)); weeks[i].est = true; } firstAct = 0; }
     }
+    // v104 (bug, Jack): the first saved point is not at the start (weekly saving began mid-project): the weeks before it follow
+    // the planned S shape, scaled to that first point (estimate), so the actual line is a curve from the start, not a lone dot
+    if (firstAct > 0 && !weeks[firstAct].est) { const k = firstAct, v = Number(weeks[k].act) || 0, pc = Number(weeks[k].plan) || 0;
+      for (let i = 0; i < k; i++) { const sh = pc > 0 && weeks[i].plan != null ? Math.min(1, Number(weeks[i].plan) / pc) : i / k; weeks[i].act = r1(v * (i === 0 ? 0 : sh)); weeks[i].est = true; }
+      firstAct = 0; }
     // closed weeks without a row after the first point: hollow, the line breaks there (never drawn through)
     const lastIdx = cur >= 0 ? cur : weeks.length - 1;
     if (firstAct >= 0) for (let i = firstAct + 1; i <= lastIdx; i++) { const w = weeks[i]; if (w.act == null && w.we < openWe) w.miss = true; }

@@ -185,6 +185,10 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 104
+
+- S-curve: when weekly progress saving starts in the middle of a project (only one or a few saved weeks), the green actual line now starts at 0% and follows the plan's S shape up to the first saved week, solid and curved, instead of a single dot. Early weeks are marked as an estimate when tapped. Nothing else changed; no Reset demo needed.
+
 ## Version 102
 - Decided by Jack: the GID Payables Google Sheet has ONE TAB PER PROJECT (tab name = project code). GID reads every tab; a bill counts for the project of its tab. Finance / MD / System Admin press "Make one tab per project" once on Dashboard → Money (a backup copy is made first; rows 22–25 coded GID-ORCHID-002..005 go to GID-ORCHID-001). New projects get an empty tab added when Google allows it, else Finance presses "Add missing project tabs".
 - Money opens on All projects; a sheet row with an unknown project code counts only under All projects. PMs receive only their own projects' payables.
