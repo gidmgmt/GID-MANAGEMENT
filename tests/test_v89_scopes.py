@@ -21,6 +21,12 @@ async def proj(pg):
 def row(pg, scope):
     return pg.locator("#modal #pform tbody tr", has=pg.locator("td b", has_text=re.compile("^" + scope + "$")))
 
+async def no_plan(pg):
+    # v93: with a saved plan version the weights come from Plan & weights (read-only here); this test checks the "no plan yet" path
+    await pg.evaluate("""(() => { const d = JSON.parse(localStorage.getItem('gid-demo-v6')); d.plan_versions = (d.plan_versions || []).filter(x => x.project_id !== 'p1');
+      d.progress_snapshots = (d.progress_snapshots || []).filter(x => x.project_id !== 'p1'); localStorage.setItem('gid-demo-v6', JSON.stringify(d)); })()""")
+    await pg.reload(); await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(300)
+
 async def open_progress(pg):
     await pg.locator(".main .btn", has_text="Update progress").first.click()
     await pg.wait_for_selector("#modal #pform")
@@ -40,7 +46,7 @@ async def toasts(pg):
 async def run_role(b, who, phone, errs):
     tag = f"{who} {'phone' if phone else 'desktop'}"
     ctx = await new_context(b, phone=phone); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(f"{tag}: {str(e)[:200]}"))
-    await login(pg, who, "projects/p1"); await pg.wait_for_timeout(400)
+    await login(pg, who, "projects/p1"); await pg.wait_for_timeout(400); await no_plan(pg)
     before = await proj(pg)
     await open_progress(pg)
     check(await pg.locator("#modal .scopepick").count() == 1, f"{tag}: scope picker shown")
@@ -70,8 +76,8 @@ async def run_role(b, who, phone, errs):
     check(sc.get("Architecture", {}).get("weight") == 30 and sc["Architecture"]["progress"] == 60, f"{tag}: Architecture saved 30/60")
     old = {s["scope"]: s for s in before["scopes"]}
     check(all(sc[k]["weight"] == old[k]["weight"] and sc[k]["progress"] == old[k]["progress"] for k in ("Electrical", "Plumbing", "MVAC", "ELV")), f"{tag}: other scopes unchanged")
-    exp = round(sum(s["weight"] * s["progress"] for s in pr["scopes"]) / 100)
-    check(pr["progress"] == exp == 41, f"{tag}: project progress weighted ({pr['progress']} vs {exp})")
+    exp = round(sum(s["weight"] * s["progress"] for s in pr["scopes"]) / 100, 1)   # v93: one decimal; the demo % now comes from the newest progress row
+    check(pr["progress"] == exp, f"{tag}: project progress weighted ({pr['progress']} vs {exp})")
     # 3. untick MVAC
     await open_progress(pg)
     check(await row(pg, "Landscape").locator(".tag", has_text="New").count() == 0, f"{tag}: saved scope no longer tagged New")
@@ -104,7 +110,7 @@ async def main():
         for phone in (False, True):
             tag = f"s11 {'phone' if phone else 'desktop'}"
             ctx = await new_context(b, phone=phone); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(f"{tag}: {str(e)[:200]}"))
-            await login(pg, "s11", "projects/p1"); await pg.wait_for_timeout(400)
+            await login(pg, "s11", "projects/p1"); await pg.wait_for_timeout(400); await no_plan(pg)
             bt = pg.locator(".main .btn", has_text="Update progress")
             check(await bt.count() >= 1, f"{tag}: site engineer sees Update progress")
             if await bt.count():
@@ -115,7 +121,7 @@ async def main():
             await ctx.close()
         # 6. Khmer dark phone
         ctx = await new_context(b, phone=True); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(f"km: {str(e)[:200]}"))
-        await login(pg, "s03", "projects/p1")
+        await login(pg, "s03", "projects/p1"); await no_plan(pg)
         await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))"); await pg.reload(); await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(500)
         await pg.locator(".main .btn").filter(has_text=re.compile("វឌ្ឍនភាព")).first.click()
         await pg.wait_for_selector("#modal #pform")

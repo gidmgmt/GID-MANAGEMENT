@@ -71,9 +71,10 @@ async def main():
         await pg.locator(".dz-tabs button", has_text="S-curve").click(); await pg.wait_for_timeout(400)
         check(await pg.locator(".dz-scrow").count() >= 2 and await pg.locator("#scfig").count() == 0, "S-curve tab: project list, no chart until tapped")
         await pg.locator(".dz-scbtn").first.click(); await pg.wait_for_timeout(700)
-        check(await pg.locator(".scurve #scfig path").count() >= 2 and await pg.locator(".scurve .apk").count() == 4, "S-curve with planned and actual lines and 4 numbers")
+        # v93: the demo has no weekly progress rows yet, so the actual is one dot (a line needs two saved weeks; it is never drawn through a missing week)
+        check(await pg.locator(".scurve #scfig path").count() >= 1 and await pg.locator(".scurve #scfig circle.scv-dot").count() >= 1 and await pg.locator(".scurve .apk").count() == 4, "S-curve with planned line, actual point(s) and 4 numbers")
         await pg.locator(".dz-scbtn").nth(1).click(); await pg.wait_for_timeout(700)
-        check(await pg.locator(".dz-scrow.on").count() == 1 and await pg.locator(".dz-scrow").nth(1).evaluate("e => e.classList.contains('on')") and await pg.locator("#scfig path").count() >= 2, "S-curve project can be changed (one open at a time)")
+        check(await pg.locator(".dz-scrow.on").count() == 1 and await pg.locator(".dz-scrow").nth(1).evaluate("e => e.classList.contains('on')") and await pg.locator("#scfig path").count() >= 1, "S-curve project can be changed (one open at a time)")
         await pg.locator(".dz-scclose").click(); await pg.wait_for_timeout(300)
         check(await pg.locator("#scfig").count() == 0, "Close folds the S-curve")
         # 6. Khmer

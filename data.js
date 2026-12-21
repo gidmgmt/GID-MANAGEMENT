@@ -94,6 +94,14 @@
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text", slides: "jsonb" },
     medal_awards: { staff_id: "text", tier: "text", streak_start: "date", days: "int", awarded_on: "date", seen_at: "timestamptz" },
+    // v93 S-curve plan from the BOQ: one row per save (id pv-<project>-<version>); the highest live version (removed_at empty) is the current plan.
+    // packages = [{scope, weight, boq_sections:[...], boq_amount, plan_start, plan_end, curve:"s"|"even"}];
+    // weekly = [{week_end:"YYYY-MM-DD" (a Sunday), planned:%}] worked out once at save so the planned line never moves. No approval step (Jack).
+    plan_versions: { project_id: "text", version: "int", reason: "text", packages: "jsonb", weekly: "jsonb", created_by: "text", removed_at: "timestamptz" },
+    // v93 weekly ticked progress: one row per project and week (id ps-<project>-<week_end>), cut-off Sunday.
+    // packages = [{scope, weight, steps_done:[step keys], progress}]; history = corrections [{at, by, scope, step, from, to, reason}]
+    progress_snapshots: { project_id: "text", week_end: "date", packages: "jsonb", actual: "numeric", planned: "numeric", plan_version: "int", imported: "boolean",
+      entered_by: "text", entered_at: "timestamptz", updated_by: "text", updated_at: "timestamptz", history: "jsonb" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
     announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text", edited_at: "timestamptz", edited_by: "text" }
@@ -640,9 +648,64 @@
       { id: "a1", at: ts(4), actor_id: "s33", action: "Permission change", tbl: "staff", record_id: "s32", summary: "Added QA/QC tag to Roeurn Rada" }
     ];
 
+    // v93 S-curve demo: a plan version for p1 and weekly ticked progress (cut-off Sunday) for p1-p5, from each start to last Sunday.
+    // Same rule as app.js (tradePct / planAt): every day counts except Khmer New Year and Pchum Ben; S = smoothstep over working days.
+    const dIdx = (d) => Math.round(Date.parse(String(d).slice(0, 10) + "T00:00:00Z") / day);
+    const dAdd = (d, n) => new Date((dIdx(d) + n) * day).toISOString().slice(0, 10);
+    const sunAfter = (d) => dAdd(d, (7 - new Date(dIdx(d) * day).getUTCDay()) % 7);
+    const nwDays = HOLIDAYS.filter((h) => NON_WORKING_HOLIDAYS.some((k) => h.name.toLowerCase().includes(k.toLowerCase()))).map((h) => h.date);
+    const wDays = (a, b) => (b < a ? 0 : Math.max(0, dIdx(b) - dIdx(a) + 1 - nwDays.filter((d) => d >= a && d <= b).length));
+    const tPct = (x, d) => { if (d < x.plan_start) return 0; if (d >= x.plan_end) return 100; const n = wDays(x.plan_start, x.plan_end); if (!n) return 0;
+      const f = Math.min(1, wDays(x.plan_start, d) / n); return 100 * (x.curve === "even" ? f : f * f * (3 - 2 * f)); };
+    const pAt = (pk, d) => { const ok = pk.filter((x) => Number(x.weight) > 0), tw = ok.reduce((a, x) => a + x.weight, 0); return tw ? ok.reduce((a, x) => a + x.weight * tPct(x, d), 0) / tw : null; };
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const p1Plan = { Architecture: [120, -60, ["Drywall and ceiling", "Finishes"]], Electrical: [100, -80, ["Electrical"]], Plumbing: [90, -70, ["Fire protection"]],
+      MVAC: [80, -85, []], ELV: [60, -90, []] };
+    const p1 = projects[0], p1Pk = p1.scopes.map((x) => { const q = p1Plan[x.scope]; const secs = q[2];
+      return { scope: x.scope, weight: x.weight, boq_sections: secs, boq_amount: secs.reduce((a, c) => a + ({ "Drywall and ceiling": 95000, Finishes: 88000, Electrical: 82000, "Fire protection": 40000 })[c], 0),
+        plan_start: ago(q[0]), plan_end: q[1] < 0 ? ahead(-q[1]) : ago(q[1]), curve: x.scope === "ELV" ? "even" : "s" }; });
+    const p1Weekly = []; for (let we = sunAfter(p1.start_date); we <= sunAfter(p1.end_date); we = dAdd(we, 7)) p1Weekly.push({ week_end: we, planned: r2(pAt(p1Pk, we)) });
+    const plan_versions = [{ id: "pv-p1-1", project_id: "p1", version: 1, reason: "First plan (from the BOQ)", packages: p1Pk, weekly: p1Weekly, created_by: "s31", created_at: ts(118) }];
+    const todayIso = ago(0), lastSun = dAdd(todayIso, -(new Date(dIdx(todayIso) * day).getUTCDay() || 7));
+    // set of steps (keeping last week's ticks) whose % is closest to the target (ties: the lower %); work runs in order with one step of overlap
+    // (a step needs every step before the previous one), ties keep the earlier steps
+    const pickSteps = (steps, prev, target) => {
+      let best = { sum: -1, keys: prev.slice(), rank: 1e9 };
+      for (let mask = 0; mask < (1 << steps.length); mask++) {
+        const on = steps.map((_, i) => !!(mask & (1 << i)));
+        if (steps.some((st, i) => prev.includes(st.key) && !on[i])) continue;
+        if (on.some((v, i) => v && on.slice(0, Math.max(0, i - 1)).some((w) => !w))) continue;
+        const sum = steps.reduce((a, st, i) => a + (on[i] ? st.pct : 0), 0), rank = on.reduce((a, v, i) => a + (v ? i : 0), 0);
+        const gap = Math.abs(sum - target), bg = best.sum < 0 ? 1e9 : Math.abs(best.sum - target);
+        if (gap < bg - 0.001 || (Math.abs(gap - bg) <= 0.001 && (sum < best.sum || (sum === best.sum && rank < best.rank)))) best = { sum, keys: steps.filter((_, i) => on[i]).map((st) => st.key), rank };
+      }
+      if (best.sum < 0) best = { sum: steps.filter((st) => prev.includes(st.key)).reduce((a, st) => a + st.pct, 0), keys: prev.slice() };
+      return { keys: best.keys, sum: best.sum };
+    };
+    const progress_snapshots = [];
+    projects.forEach((p) => {
+      const eng = (project_members.find((x) => x.project_id === p.id && /Site Engineer/.test(x.role)) || {}).staff_id || p.pm_id;
+      const std = [{ scope: "", weight: 100, plan_start: p.start_date, plan_end: p.end_date, curve: "s" }];
+      const weeks = []; for (let we = sunAfter(p.start_date); we <= lastSun; we = dAdd(we, 7)) weeks.push(we);
+      const prev = {}, N = weeks.length;
+      weeks.forEach((we, i) => {
+        const f = (i + 1) / N, g = 0.5 * f + 0.5 * f * f * (3 - 2 * f);
+        const packages = p.scopes.map((x) => { const steps = GID_STEPS(x.scope), r = pickSteps(steps, prev[x.scope] || [], x.progress * g); prev[x.scope] = r.keys;
+          return { scope: x.scope, weight: x.weight, steps_done: r.keys, progress: r.sum }; });
+        if (p.id === "p1" && i === N - 5) return;   // one closed week left without a row on purpose (hollow dot on the S-curve)
+        const tw = packages.reduce((a, x) => a + x.weight, 0), planned = p.id === "p1" ? (p1Weekly.find((w) => w.week_end === we) || {}).planned : r2(pAt(std, we));
+        progress_snapshots.push({ id: "ps-" + p.id + "-" + we, project_id: p.id, week_end: we, packages, actual: r2(packages.reduce((a, x) => a + x.weight * x.progress, 0) / tw),
+          planned: planned == null ? null : planned, plan_version: p.id === "p1" ? 1 : null, imported: false, entered_by: eng, entered_at: dAdd(we, 0) + "T11:00:00.000Z",
+          updated_by: null, updated_at: null, history: [], created_at: dAdd(we, 0) + "T11:00:00.000Z" });
+      });
+      // v93: the project's own % = its newest progress row (one decimal), so the project page, Update progress and the S-curve agree
+      const last = progress_snapshots.filter((x) => x.project_id === p.id).slice(-1)[0];
+      if (last) { p.scopes.forEach((x) => { const q = last.packages.find((y) => y.scope === x.scope); if (q) x.progress = q.progress; }); p.progress = Math.round(Number(last.actual) * 10) / 10; }
+    });
+
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [] };
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots };
     // A few starting notifications so the bell is not empty in the demo
     let nn = 0;
     const N = (to_id, actor_id, hrs, title, body, tbl, record_id, read) => all.notifications.push({ id: "n" + (++nn), to_id, actor_id, title, body, tbl, record_id, read: !!read, at: new Date(Date.now() - hrs * 3600000).toISOString() });
@@ -665,6 +728,38 @@
   // v55 report medals start counting on this day (no medal for days before it); medals: working days on time in a row
   const MEDAL_START = "2026-12-08";
   const MEDAL_TIERS = [["crown", 78], ["gold", 26], ["bronze", 6]];
+  // v93 (asked by Jack): weekly progress steps per scope; ticking a step adds its % to that scope's progress. Each list sums to 100.
+  const MEP_WET = (k, n) => [{ key: "rough_in", name: "Rough-in and sleeves", pct: 25 }, { key: k, name: n, pct: 35 }, { key: "equipment", name: "Equipment set", pct: 15 }];
+  const HVAC_STEPS = MEP_WET("duct", "Duct install").concat([{ key: "tnc", name: "Testing and commissioning", pct: 20 }, { key: "handover", name: "Handover", pct: 5 }]);
+  const PROGRESS_STEPS = {
+    Structure: [{ key: "setting_out", name: "Setting out and excavation", pct: 10 }, { key: "foundation", name: "Foundation", pct: 20 }, { key: "frame", name: "Frame (columns, beams, slabs)", pct: 45 },
+      { key: "walls", name: "Walls", pct: 15 }, { key: "roof", name: "Roof and handover", pct: 10 }],
+    Architecture: [{ key: "partitions", name: "Partitions", pct: 25 }, { key: "ceiling", name: "Ceiling", pct: 20 }, { key: "finishes", name: "Finishes", pct: 35 },
+      { key: "doors", name: "Doors and ironmongery", pct: 10 }, { key: "snag", name: "Snag and clean", pct: 10 }],
+    Landscape: [{ key: "earthworks", name: "Earthworks", pct: 20 }, { key: "hardscape", name: "Hardscape", pct: 35 }, { key: "softscape", name: "Planting", pct: 30 },
+      { key: "irrigation", name: "Irrigation", pct: 10 }, { key: "handover", name: "Handover", pct: 5 }],
+    Electrical: [{ key: "first_fix", name: "First fix (conduit, boxes)", pct: 30 }, { key: "wiring", name: "Wiring and cabling", pct: 30 }, { key: "second_fix", name: "Second fix (devices, panels)", pct: 20 },
+      { key: "tnc", name: "Testing and commissioning", pct: 15 }, { key: "handover", name: "Handover", pct: 5 }],
+    Plumbing: MEP_WET("pipe", "Pipe install").concat([{ key: "test", name: "Pressure test", pct: 20 }, { key: "handover", name: "Handover", pct: 5 }]),
+    MVAC: HVAC_STEPS.map((x) => Object.assign({}, x)),
+    HVAC: HVAC_STEPS.map((x) => Object.assign({}, x)),
+    ELV: [{ key: "first_fix", name: "First fix (conduit, boxes)", pct: 30 }, { key: "cabling", name: "Cabling", pct: 30 }, { key: "devices", name: "Devices", pct: 20 },
+      { key: "testing", name: "Testing", pct: 15 }, { key: "handover", name: "Handover", pct: 5 }],
+    // any other / custom scope
+    default: [{ key: "started", name: "Started", pct: 10 }, { key: "half", name: "About half done", pct: 40 }, { key: "mostly", name: "Mostly done", pct: 30 }, { key: "done", name: "Finished and checked", pct: 20 }]
+  };
+  const GID_STEPS = (scope) => PROGRESS_STEPS[scope] || PROGRESS_STEPS.default;
+  // v93: scope -> BOQ section keywords (case-insensitive "contains" on cost_lines.category). A section named "MEP" is shared by
+  // Electrical / Plumbing / HVAC / MVAC when they have no own section (MEP_SHARED).
+  const SCOPE_BOQ_MAP = {
+    Architecture: ["architect", "finish", "fit-out", "interior", "ceiling", "drywall", "partition"], Structure: ["structur", "civil"], Electrical: ["electric"],
+    Plumbing: ["plumb", "sanitary", "water supply", "drainage", "fire"],
+    HVAC: ["air-con", "air con", "aircon", "hvac", "mvac", "mechanical", "ventilat"], MVAC: ["air-con", "air con", "aircon", "hvac", "mvac", "mechanical", "ventilat"],
+    ELV: ["elv", "low voltage", "cctv", "data"], Landscape: ["landscape"],
+    MEP_SHARED: { keyword: "mep", scopes: ["Electrical", "Plumbing", "HVAC", "MVAC"] }
+  };
+  // v93 (Jack): every day, Saturday and Sunday too, is a working day except these holidays (names as in HOLIDAYS); the week cut-off is Sunday.
+  const NON_WORKING_HOLIDAYS = ["Khmer New Year", "Pchum Ben"];
   // v82 (asked by Jack): site assessment checklist, copied from GID_site_assessment_checklist.xlsx (one house = one assessment).
   // [ref, section, location, element / what to look for, check method]
   const SA_ITEMS = [
@@ -800,5 +895,5 @@
     ["LS-12", "Landscape", "External", "Debris & leftover materials (who owns them, removal)", "Visual; confirm with client"],
     ["LS-13", "Landscape", "External", "Safety hazards: open edges, exposed rebar, stair voids", "Visual"]
   ];
-  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed, STAFF_NAME_KM, MEDAL_START, MEDAL_TIERS, SA_ITEMS };
+  root.GID = { TABLES, GROUPS, PERMS, APPROVAL_LIMIT, HOLIDAYS, seed, STAFF_NAME_KM, MEDAL_START, MEDAL_TIERS, SA_ITEMS, PROGRESS_STEPS, SCOPE_BOQ_MAP, NON_WORKING_HOLIDAYS };
 })(typeof window !== "undefined" ? window : globalThis);

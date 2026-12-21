@@ -115,7 +115,7 @@
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = data || [];
       });
@@ -1272,6 +1272,155 @@
     if (!ok.length || ok.length < list.length || !tw) return null;
     return Math.round(ok.reduce((a, x) => a + (Number(x.weight) || 0) * plannedOf(x, iso), 0) / tw);
   }
+  // ================= v93 S-curve: plan from the BOQ + weekly ticked progress (asked by Jack) =================
+  // Planned: Plan & weights saves a plan_versions row (weights drafted from the BOQ, planned dates and curve shape per trade) with
+  // the planned % of every Sunday worked out once (frozen), so past planned points never move. No approval step (Jack).
+  // Actual: progress_snapshots, one row per project and week (cut-off Sunday 23:59 Phnom Penh), filled by ticking fixed steps per
+  // trade (Progress this week). Every day is a working day, Saturday and Sunday too, except GID.NON_WORKING_HOLIDAYS.
+  // Values are kept exact and rounded only when shown (r1 = one decimal).
+  const r1 = (x) => Math.round((Number(x) || 0) * 10) / 10;
+  const wPc = (x) => (x == null || x === "" || !isFinite(Number(x)) ? "—" : r1(x) + "%");   // a stored % shown safely (numbers only)
+  const pc1 = (x) => (x == null || x === "" ? "—" : r1(x) + "%");
+  const sgn1 = (x) => (r1(x) > 0 ? "+" : r1(x) < 0 ? "−" : "") + Math.abs(r1(x)) + "%";
+  const sunOf = (iso) => isoAdd(iso, (7 - dOf(iso).getDay()) % 7);   // the Sunday that closes this date's week
+  const curWeekEnd = () => sunOf(today());
+  let NW_MEMO = { ref: null, n: -1, list: [] };
+  function nonWorkList() {   // [[date, holiday name]] of the days that do not count (Khmer New Year, Pchum Ben)
+    const H = db.holidays || [];
+    if (NW_MEMO.ref === H && NW_MEMO.n === H.length) return NW_MEMO.list;
+    const names = ((window.GID && GID.NON_WORKING_HOLIDAYS) || []).map((x) => String(x).toLowerCase()), map = new Map();
+    H.forEach((h) => { const nm = String(h.name || ""); if (names.some((k) => nm.toLowerCase().includes(k))) map.set(String(h.date).slice(0, 10), nm); });
+    NW_MEMO = { ref: H, n: H.length, list: [...map.entries()].sort((a, b) => a[0].localeCompare(b[0])) };
+    return NW_MEMO.list;
+  }
+  function workDays(a, b) { if (!a || !b || b < a) return 0; let n = dayIdx(b) - dayIdx(a) + 1; nonWorkList().forEach(([d]) => { if (d >= a && d <= b) n--; }); return Math.max(0, n); }
+  const holInRange = (a, b) => [...new Set(nonWorkList().filter(([d]) => d >= a && d <= b).map(([, n]) => n))];
+  // planned % of one trade at the end of a day: S-shape (slow · fast · slow) or Even (straight) over its working days
+  function tradePct(x, iso) {
+    if (!x || !x.plan_start || !x.plan_end || x.plan_end < x.plan_start) return null;
+    if (iso < x.plan_start) return 0; if (iso >= x.plan_end) return 100;
+    const n = workDays(x.plan_start, x.plan_end); if (!n) return 0;
+    const f = Math.min(1, workDays(x.plan_start, iso) / n);
+    return 100 * (x.curve === "even" ? f : f * f * (3 - 2 * f));
+  }
+  // project planned % = weighted sum of the trades; a trade with weight 0 or without dates is left out (it never blanks the value)
+  function planAt(pkgs, iso) {
+    const ok = (pkgs || []).filter((x) => Number(x.weight) > 0 && tradePct(x, iso) != null), tw = ok.reduce((a, x) => a + Number(x.weight), 0);
+    return tw ? ok.reduce((a, x) => a + Number(x.weight) * tradePct(x, iso), 0) / tw : null;
+  }
+  const livePlans = (pid) => (db.plan_versions || []).filter((v) => v.project_id === pid && !v.removed_at).sort((a, b) => (Number(a.version) || 0) - (Number(b.version) || 0));
+  const curPlan = (pid) => livePlans(pid).slice(-1)[0] || null;
+  // where the planned line comes from: the saved plan version, else the trades' dates on the project, else a standard S over the project dates
+  function planSource(p) {
+    if (!p || !p.id) return null;
+    const pv = curPlan(p.id);
+    if (pv && Array.isArray(pv.packages) && pv.packages.some((x) => Number(x.weight) > 0 && x.plan_start && x.plan_end)) return { pkgs: pv.packages, src: "plan", pv };
+    if (scopesOf(p).some((x) => Number(x.weight) > 0 && x.plan_start && x.plan_end)) return { pkgs: scopesOf(p), src: "scopes", pv: null };
+    if (p.start_date && p.end_date && p.end_date > p.start_date) return { pkgs: [{ scope: "", weight: 100, plan_start: p.start_date, plan_end: p.end_date, curve: "s" }], src: "std", pv: null };
+    return null;
+  }
+  // the frozen weekly planned values saved with a plan version: every Sunday from the first start to the last finish
+  function planWeeklyOf(pkgs, p) {
+    const dated = pkgs.filter((x) => x.plan_start && x.plan_end);
+    const a = [p.start_date].concat(dated.map((x) => x.plan_start)).filter(Boolean).sort()[0], b = [p.end_date].concat(dated.map((x) => x.plan_end)).filter(Boolean).sort().slice(-1)[0];
+    if (!a || !b) return [];
+    const out = []; for (let we = sunOf(a), i = 0; we <= sunOf(b) && i < 520; we = isoAdd(we, 7), i++) { const v = planAt(pkgs, we); out.push({ week_end: we, planned: v == null ? null : Math.round(v * 100) / 100 }); }
+    return out;
+  }
+  // THE planned % used everywhere (project page, map, dashboard, weekly report, S-curve): frozen value on a Sunday, else the plan on that day
+  function plannedFor(p, iso) {
+    const src = planSource(p); if (!src) return null;
+    if (src.pv && Array.isArray(src.pv.weekly)) {
+      // the saved plan is frozen: a Sunday reads its saved value; a weekday sits on the straight line between the two saved Sundays
+      // (a holiday added later never moves "Planned to date")
+      const fw = (we) => { const w = src.pv.weekly.find((x) => String(x.week_end).slice(0, 10) === we); return w && w.planned != null ? Number(w.planned) : null; };
+      const we = sunOf(iso), b = fw(we);
+      if (b != null && iso === we) return b;
+      const a = fw(isoAdd(we, -7));
+      if (a != null && b != null) return a + (b - a) * (dayIdx(iso) - dayIdx(isoAdd(we, -7))) / 7;
+    }
+    return planAt(src.pkgs, iso);
+  }
+  const planPkgOf = (p, scope) => { const src = planSource(p); return src && src.src !== "std" ? src.pkgs.find((x) => x.scope === scope) || null : null; };
+  const snapsOf = (pid) => (db.progress_snapshots || []).filter((s) => s.project_id === pid).sort((a, b) => String(a.week_end).localeCompare(String(b.week_end)));
+  const snapId = (pid, we) => "ps-" + pid + "-" + we;
+  const snapAt = (pid, we) => byId("progress_snapshots", snapId(pid, we)) || (db.progress_snapshots || []).find((s) => s.project_id === pid && String(s.week_end).slice(0, 10) === we) || null;
+  const snapBefore = (pid, we) => snapsOf(pid).filter((s) => String(s.week_end).slice(0, 10) < we).slice(-1)[0] || null;
+  const stepsOf = (scope) => ((window.GID && GID.PROGRESS_STEPS) ? (GID.PROGRESS_STEPS[scope] || GID.PROGRESS_STEPS.default) : null) || [];
+  const stepsPct = (scope, done) => { const d = new Set(done || []); return stepsOf(scope).reduce((a, s) => a + (d.has(s.key) ? Number(s.pct) || 0 : 0), 0); };
+  // steps in order that fit a typed % (used when a % was typed instead of ticked)
+  const stepsFor = (scope, pct) => { let acc = 0; const out = []; for (const s of stepsOf(scope)) { if (acc + Number(s.pct) <= Number(pct) + 0.001) { acc += Number(s.pct); out.push(s.key); } else break; } return out; };
+  // each trade's weight: from the current plan version, else from the project's scopes
+  function tradeWeights(p) { const pv = curPlan(p.id), pk = pv && Array.isArray(pv.packages) ? pv.packages : []; return scopesOf(p).map((x) => { const q = pk.find((y) => y.scope === x.scope); return { scope: x.scope, weight: Number(q ? q.weight : x.weight) || 0 }; }); }
+  const weightedPct = (list) => { const tw = list.reduce((a, x) => a + (Number(x.weight) || 0), 0); return tw ? list.reduce((a, x) => a + (Number(x.weight) || 0) * (Number(x.progress) || 0), 0) / tw : 0; };
+  // PM of the project, QS, MD / System Admin may correct a step ticked in an earlier (closed) week, with a reason
+  const canFixLocked = (u, p) => !!(u && p) && (boss(u) || isSysAdmin(u) || groupsOf(u).includes("QS") || canManageProject(u, p.id));
+  const canPlan = (u, p) => !!(u && p && p.id) && !p.removed_at && !p.archived_on && (canEditProject(u, p) || canSetShares(u, p.id));
+  // v93 deploy safety: before update-v93.sql runs, the two new tables are missing; the app then saves as in v92
+  const v93Missing = (t) => (Store.missing || []).includes(t);
+  const isDupKey = (e) => /23505|duplicate key|already exists/i.test(String((e && (e.code || "")) + " " + ((e && e.message) || e)));
+  // read one row again from the database (another person may have saved it a moment ago)
+  async function reloadRow(t, id) {
+    if (Store.mode !== "supabase" || !Store.client) return byId(t, id);
+    const { data, error } = await Store.client.from(t).select("*").eq("id", id).limit(1);
+    if (error) throw new Error(error.message);
+    const row = data && data[0]; if (!row) return byId(t, id);
+    const i = db[t].findIndex((x) => x.id === id); if (i >= 0) db[t][i] = row; else db[t].push(row);
+    return row;
+  }
+  // the % a trade had at the end of the week before (the floor: going lower is a correction with a reason, PM / QS / MD only)
+  function floorOf(p, we, scope) {
+    const prev = snapBefore(p.id, we), pk = prev && (prev.packages || []).find((y) => y.scope === scope);
+    return pk ? r1(pk.typed ? Number(pk.progress) || 0 : Math.max(stepsPct(scope, pk.steps_done), 0)) : 0;
+  }
+  // trades whose new % is below the floor: [{scope, from, to}]
+  // steps for a typed %: the steps already done last week stay ticked first (never silently dropped), then others in order while they fit
+  function stepsKeep(scope, pct, keep) {
+    const k = new Set(keep || []); let acc = stepsPct(scope, k); const out = new Set(acc <= Number(pct) + 0.001 ? k : []); if (!out.size) acc = 0;
+    for (const s of stepsOf(scope)) { if (out.has(s.key)) continue; if (acc + Number(s.pct) <= Number(pct) + 0.001) { acc += Number(s.pct); out.add(s.key); } }
+    return stepsOf(scope).filter((s) => out.has(s.key)).map((s) => s.key);
+  }
+  const belowFloor = (p, we, list) => list.map((x) => ({ scope: x.scope, from: floorOf(p, we, x.scope), to: r1(x.progress) })).filter((x) => x.to < x.from);
+  // write (or update) the progress row of one week: packages [{scope, weight, steps_done, progress, typed?}]
+  // history is always APPENDED to the newest copy of the row (read again just before saving)
+  async function putSnapshot(p, we, pkgs, hist, summary) {
+    if (v93Missing("progress_snapshots")) return null;   // the database is not updated yet: skip quietly
+    const u = me(), now = nowIso(), id = snapId(p.id, we), pv = curPlan(p.id), pl = plannedFor(p, we);
+    const packages = pkgs.map((x) => Object.assign({ scope: x.scope, weight: Number(x.weight) || 0, steps_done: (x.steps_done || []).slice(), progress: r1(x.progress) }, x.typed ? { typed: true } : {}));
+    const base = { project_id: p.id, week_end: we, packages, actual: r1(weightedPct(packages)), planned: pl == null ? null : r1(pl), plan_version: pv ? Number(pv.version) || null : null, imported: false, updated_by: u.id, updated_at: now };
+    const upd = async (ex) => { const fresh = (await reloadRow("progress_snapshots", ex.id)) || ex; await patch("progress_snapshots", ex.id, Object.assign({}, base, { history: (fresh.history || []).concat(hist || []) }), summary); return byId("progress_snapshots", ex.id); };
+    const ex = snapAt(p.id, we);
+    if (ex) return upd(ex);
+    try { return await save("progress_snapshots", Object.assign({ id, entered_by: u.id, entered_at: now }, base, { history: (hist || []).slice() }), summary); }
+    catch (e) {   // someone else saved this week's row first: update theirs instead
+      if (!isDupKey(e)) throw e;
+      const row = await reloadRow("progress_snapshots", id); if (!row) throw e;
+      return upd(row);
+    }
+  }
+  // the project's cached progress (projects.scopes[].progress and projects.progress) follows the newest progress row
+  async function syncProjectProgress(p, packages, summary) {
+    const u = me(), now = nowIso(), fresh = byId("projects", p.id) || p;
+    const out = scopesOf(fresh).map((o) => { const x = packages.find((y) => y.scope === o.scope); return x && Number(o.progress) !== r1(x.progress) ? Object.assign({}, o, { progress: r1(x.progress), by: u.id, at: now }) : o; });
+    await patch("projects", p.id, { scopes: out, progress: r1(weightedPct(packages)) }, summary);
+  }
+  // one week of progress for the weekly client report (week Mon–Sat ↔ progress row of the Sunday after that Monday)
+  function weekProgress(p, ws) {
+    const we = isoAdd(ws, 6), snap = snapAt(p.id, we), prev = snapBefore(p.id, we), any = snapsOf(p.id).length > 0, W = tradeWeights(p);
+    const prevRep = liveWeekly().filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    const recent = we >= sunOf(isoAdd(today(), -7));   // the last closed week or the open one
+    const pk = (s, sc) => s && (s.packages || []).find((y) => y.scope === sc);
+    const packages = W.map((x) => {
+      const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, a = pk(snap, x.scope), b = pk(prev, x.scope), r = prevRep && (prevRep.packages || []).find((y) => y.scope === x.scope);
+      // never today's progress for an older week: that week's row, else the row before it; old projects without any row use the project's progress only for a recent week
+      const progress = a ? Number(a.progress) || 0 : b ? Number(b.progress) || 0 : !any && recent ? Number(sc.progress) || 0 : r ? Number(r.progress) || 0 : 0;
+      const last = b ? Number(b.progress) || 0 : r ? Number(r.progress) || 0 : progress;
+      const pp = planPkgOf(p, x.scope), pl = pp ? tradePct(pp, we) : null;
+      return { scope: x.scope, weight: x.weight, last: r1(last), progress: r1(progress), planned: pl == null ? null : r1(pl) };
+    });
+    const pl = plannedFor(p, we);
+    return { we, snap, packages, actual: r1(weightedPct(packages)), planned: pl == null ? null : r1(pl) };
+  }
   // v59 (asked by Jack): a weekly report can be removed (kept in the database as Removed, hidden everywhere)
   const liveWeekly = () => db.weekly_reports.filter((w) => !w.removed_at);
   const canRemoveWeekly = (u, w, p) => !!(u && w && !w.removed_at && (boss(u) || (canWeekly(u, p) && w.status !== "Sent to client")));
@@ -1305,7 +1454,7 @@
       issues: wUniq(eods.flatMap((r) => wLines(r.issues))).slice(0, 8),
       prevIssues: prev ? (prev.issues || []).filter((x) => x.status !== "Closed") : [],
       prevScopes: prev ? (prev.packages || []) : [],
-      scopes, actual: overallProgress(scopes), planned: plannedProject(scopes, we),
+      scopes, actual: overallProgress(scopes), planned: (() => { const v = plannedFor(p, isoAdd(ws, 6)); return v == null ? null : r1(v); })(),
       toolbox: reps.filter((r) => r.session === "Morning" && String(r.safety_note || "").trim()).length + sat.filter((s) => s.rec_type === "Toolbox talk").length,
       incidents: sat.filter((s) => s.rec_type === "Incident").length, nearMiss: sat.filter((s) => s.rec_type === "Near miss").length,
       inspections: insp.length, inspPassed: insp.filter((i) => /pass/i.test(i.result || "")).length,
@@ -1314,8 +1463,8 @@
     };
   }
   function weeklyDraft(p, ws) {
-    const F = weeklyFacts(p, ws), prevBy = (s) => (F.prevScopes.find((x) => x.scope === s) || {}).progress;
-    const packages = F.scopes.map((x) => ({ scope: x.scope, weight: Number(x.weight) || 0, last: prevBy(x.scope) != null ? prevBy(x.scope) : Number(x.progress) || 0, progress: Number(x.progress) || 0, planned: plannedOf(x, F.weekEnd) }));
+    const F = weeklyFacts(p, ws), WP = weekProgress(p, ws);   // v93: progress and planned of THAT week (its progress row), never today's
+    const packages = WP.packages; F.actual = WP.actual; F.planned = WP.planned;
     const gap = F.planned == null ? ` Overall progress is ${F.actual}%.` : ` Overall progress is ${F.actual}% against a planned ${F.planned}%.`;
     const trim = (x) => x.replace(/[.;\s]+$/, ""), list = (arr) => arr.map(trim).join("; ");
     const summary = (F.works.length ? "Works progressed this week: " + list(F.works.slice(0, 3)) + "." : "Works continued on site this week.") + gap
@@ -1351,13 +1500,13 @@
     const S = p && p.id ? scurveData(p, weekEnd, actual) : null; if (!S) return "";
     const km = lang === "km", w = W || 700, h = H || 220;
     return `<div class="wr-sc"><div class="wr-sc-h"><b>${km ? "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង" : "S-curve: planned vs actual"}</b><span><i class="pl"></i>${km ? "ផែនការ" : "Planned"}</span><span><i class="ac"></i>${km ? "ជាក់ស្តែង" : "Actual"}</span></div>
-      <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(S, w, h, km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL)}</svg></div>`;
+      <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(S, w, h, km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL, { km })}</svg></div>`;
   }
   function weeklyBlocks(w, lang) {
     const L = WL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), km = lang === "km", T = (x) => (km && WKM[x]) || x;
     const pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {}, md = w.md_reviewed_by ? byId("staff", w.md_reviewed_by) : null;
     const tot = p.start_date && p.end_date ? dayIdx(p.end_date) - dayIdx(p.start_date) + 1 : 0, now = p.start_date ? Math.min(tot, dayIdx(F.weekEnd) - dayIdx(p.start_date) + 1) : 0;
-    const pkgs = w.packages || [], planned = w.planned, actual = w.actual, lastAct = overallProgress(pkgs.map((x) => ({ weight: x.weight, progress: x.last })));
+    const pkgs = w.packages || [], planned = w.planned, actual = w.actual, lastAct = r1(weightedPct(pkgs.map((x) => ({ weight: x.weight, progress: x.last }))));
     const stOf = (x) => x.progress >= 100 ? ["ok", L.st.done] : !x.progress ? ["", L.st.start] : x.planned != null && x.progress < x.planned - 5 ? ["wr", L.st.behind] : ["ok", L.st.ok];
     const kp = (k, v, cls) => `<div><small>${k}</small><b class="${cls || ""}">${v}</b></div>`;
     const info = `<div class="wr-info">${[[L.project, `${esc(p.name || "")} (${esc(p.code || "")})`], [L.client, esc(p.client || "")], [L.location, esc(p.location || "")],
@@ -1367,10 +1516,10 @@
       .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</div>`;
     const h = (n, t) => `<h2 class="wr-h"><i>${n}</i>${t}</h2>`;
     const blocks = [info, h(1, L.s1) + `<p class="wr-p">${esc(w.summary || "").replace(/\n/g, "<br>")}</p>`];
-    blocks.push(h(2, L.s2) + `<div class="wr-kp">${kp(L.planned, planned == null ? "—" : planned + "%")}${kp(L.actual, actual + "%")}${kp(L.variance, planned == null ? "—" : (actual - planned > 0 ? "+" : actual - planned < 0 ? "−" : "") + Math.abs(actual - planned) + "%", planned != null && actual < planned ? "wr-warn" : "")}${kp(L.thisWeek, (actual - lastAct >= 0 ? "+" : "−") + Math.abs(actual - lastAct) + "%")}</div>
+    blocks.push(h(2, L.s2) + `<div class="wr-kp">${kp(L.planned, planned == null ? "—" : planned + "%")}${kp(L.actual, actual + "%")}${kp(L.variance, planned == null ? "—" : sgn1(actual - planned), planned != null && actual < planned ? "wr-warn" : "")}${kp(L.thisWeek, (actual - lastAct >= 0 ? "+" : "−") + Math.abs(r1(actual - lastAct)) + "%")}</div>
       <div class="wr-bar"><i style="width:${Math.min(100, planned || 0)}%" class="pl"></i><i style="width:${Math.min(100, actual)}%" class="ac"></i></div><div class="wr-leg"><span>■ ${L.actual} ${actual}%</span><span>${planned == null ? L.noPlan : "□ " + L.planned + " " + planned + "%"}</span></div>
       ${pkgs.length ? `<table class="wr-t"><thead><tr><th>${L.pkg}</th><th>${L.weight}</th><th>${L.lastW}</th><th>${L.thisW}</th><th>${L.planned}</th><th>${L.status}</th></tr></thead><tbody>${pkgs.map((x) => { const s = stOf(x);
-        return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><b>${x.progress}%</b></td><td>${x.planned == null ? "—" : x.planned + "%"}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}${weeklyScurve(p, F.weekEnd, actual, lang)}`);
+        return `<tr><td><b>${esc(km ? kmText(x.scope) : x.scope)}</b></td><td>${wPc(x.weight)}</td><td>${wPc(x.last)}</td><td><b>${wPc(x.progress)}</b></td><td>${wPc(x.planned)}</td><td><span class="wr-st ${s[0]}">${s[1]}</span></td></tr>`; }).join("")}</tbody></table>` : ""}${weeklyScurve(p, F.weekEnd, actual, lang)}`);
     blocks.push(h(3, L.s3) + `<div class="wr-two"><table class="wr-t"><thead><tr><th>${L.dayH}</th><th>${L.workers}</th><th>${L.weather}</th></tr></thead><tbody>${F.days.map((d) => `<tr><td>${esc(lang === "km" ? wDate(d.date, lang) : wDate(d.date, lang).replace(/ \d{4}$/, ""))}</td><td>${d.workers || "—"}</td><td>${esc(km ? kmText(d.weather) : d.weather) || "—"}</td></tr>`).join("")}</tbody></table>
       <div class="wr-kp two">${kp(L.avg, F.avg + " " + L.perDay)}${kp(L.manDays, F.manDays)}${kp(L.ot, L.evenings(F.overtime))}</div></div>`);
     // a long list goes on in a second column on the right instead of running onto the next page
@@ -1414,12 +1563,18 @@
     const ws = rec ? rec.week_start : wsIn || weekMon(isoAdd(today(), -7)), base = rec ? JSON.parse(JSON.stringify(rec)) : weeklyDraft(p, ws);
     const f = Object.assign({}, base, { issues: (base.issues || []).map((x) => Object.assign({}, x)), packages: (base.packages || []).map((x) => Object.assign({}, x)), safety: Object.assign({ toolbox: 0, incidents: 0, near_miss: 0 }, base.safety || {}) });
     const F = weeklyFacts(p, ws), photos = F.photos;
+    // v93: the % of a week is its progress row (ticked in Progress this week). Typing here changes that row: allowed for the open
+    // week, or for a closed week by the PM / QS / MD (a correction, kept in the row's history).
+    const we = isoAdd(ws, 6), pctEdit = canFixLocked(u, p) || we >= curWeekEnd();
+    if (rec && snapAt(p.id, we)) { const WP0 = weekProgress(p, ws); f.packages = f.packages.map((x) => { const y = WP0.packages.find((z) => z.scope === x.scope); return y ? Object.assign({}, x, { progress: y.progress }) : x; }); }
+    const pct0 = new Map(f.packages.map((x) => [x.scope, r1(x.progress)]));   // only what is typed in this window is written back
+    let wkBusy = false, whyShown = false, whyVal = "", snapDone = "";   // one busy flag for Save draft and Save and preview
     const val = (k) => esc(f[k] == null ? "" : f[k]);
     const body = () => `<div class="wk-head"><b>${esc(p.code)} ${esc(p.name)}</b><span>Week ${f.week_no} · ${esc(fmtDate(ws))} – ${esc(fmtDate(F.weekEnd))} · ${F.reports} daily reports</span></div>
       <label class="field"><span>1. Executive summary *</span><textarea rows="4" data-f="summary">${val("summary")}</textarea><small>Written by the system from the daily reports. Change it as you like.</small></label>
-      <div class="field"><span>2. Progress this week</span>${f.packages.length ? `<div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Last week</th><th>This week %</th><th>Planned</th></tr></thead><tbody>${f.packages.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${x.weight}%</td><td>${x.last}%</td><td><input class="num wk-p" data-i="${i}" type="number" min="0" max="100" inputmode="numeric" value="${x.progress}" aria-label="Progress % ${esc(x.scope)}"></td><td>${x.planned == null ? "—" : x.planned + "%"}</td></tr>`).join("")}</tbody></table></div>
-        <small id="wk-tot"></small>${f.planned == null ? '<small class="warn-t">Planned progress is not set for this project yet. Tap “Set planned dates” to add the planned start and finish of each work package (once per project).</small>' : ""}` : '<small>No work packages yet. Tap “Set planned dates” to choose them.</small>'}
-        <button type="button" class="btn small" id="wk-plan">Set planned dates</button></div>
+      <div class="field"><span>2. Progress this week</span>${f.packages.length ? `<div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Last week</th><th>This week %</th><th>Planned</th></tr></thead><tbody>${f.packages.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${wPc(x.weight)}</td><td>${wPc(x.last)}</td><td><input class="num wk-p" data-i="${i}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(r1(x.progress))}" ${pctEdit ? "" : "readonly"} aria-label="Progress % ${esc(x.scope)}"></td><td>${wPc(x.planned)}</td></tr>`).join("")}</tbody></table></div>
+        <small id="wk-tot"></small><small class="muted">${pctEdit ? "From the progress ticked for this week (Progress this week). A change here corrects that week's progress." : "From the progress ticked for this week (Progress this week). Only the PM, QS or MD can correct a closed week."}</small>${f.planned == null ? '<small class="warn-t">Planned progress is not set for this project yet. Tap “Plan & weights” to add the planned start and finish of each trade (once per project).</small>' : ""}` : '<small>No work packages yet. Tap “Plan & weights” to choose them.</small>'}
+        ${canPlan(u, p) ? '<button type="button" class="btn small" id="wk-plan">Plan &amp; weights</button>' : ""}</div>
       <label class="field"><span>3. Works completed this week</span><textarea rows="5" data-f="works" placeholder="One line per item">${val("works")}</textarea></label>
       <label class="field"><span>4. Look-ahead: next week</span><textarea rows="3" data-f="lookahead" placeholder="One line per item">${val("lookahead")}</textarea></label>
       <div class="field"><span>5. Health and safety</span><div class="row3"><label><small>Toolbox talks</small><input type="number" min="0" data-s="toolbox" value="${esc(f.safety.toolbox)}"></label><label><small>Lost-time incidents</small><input type="number" min="0" data-s="incidents" value="${esc(f.safety.incidents)}"></label><label><small>Near misses</small><input type="number" min="0" data-s="near_miss" value="${esc(f.safety.near_miss)}"></label></div></div>
@@ -1428,13 +1583,15 @@
         <input type="date" class="wk-in" value="${esc(x.needed || "")}" aria-label="Needed by"><select class="wk-is" aria-label="Status">${["Open", "In progress", "Closed"].map((o) => `<option ${o === (x.status || "Open") ? "selected" : ""}>${o}</option>`).join("")}</select>
         <button type="button" class="btn small wk-ix" data-x="${i}" aria-label="Remove">×</button></div>`).join("")}</div><button type="button" class="btn small" id="wk-addi">+ Add issue</button></div>
       <div class="field"><span>7. Progress photos (the 6 newest photos of the week)</span><div class="wk-ph">${photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("") || '<small>No photos in this week\'s site reports.</small>'}</div></div>
+      ${whyShown ? `<label class="field wk-whyw"><span>Reason for the correction *</span><input id="wk-why" maxlength="160" value="${esc(whyVal)}" placeholder="Example: ticked by mistake, work redone"><small class="warn-t">The % of a closed week, or a % lower than last week, is a correction: the PM, QS or MD writes the reason.</small></label>` : ""}
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn" id="wk-save">Save draft</button><button type="button" class="btn primary" id="wk-ready">Save and preview</button></div>`;
     const read = (m) => {
+      { const w = m.querySelector("#wk-why"); if (w) whyVal = w.value; }
       m.querySelectorAll("[data-f]").forEach((el) => { f[el.dataset.f] = el.value; });
       m.querySelectorAll("[data-s]").forEach((el) => { f.safety[el.dataset.s] = Math.max(0, Number(el.value) || 0); });
-      m.querySelectorAll(".wk-p").forEach((el) => { f.packages[el.dataset.i].progress = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0))); });
+      if (pctEdit) m.querySelectorAll(".wk-p").forEach((el) => { f.packages[el.dataset.i].progress = Math.max(0, Math.min(100, r1(el.value))); });
       f.issues = [...m.querySelectorAll(".wk-ir")].map((r) => ({ desc: r.querySelector(".wk-id").value.trim(), by: r.querySelector(".wk-ib").value, needed: r.querySelector(".wk-in").value, status: r.querySelector(".wk-is").value }));
-      f.actual = overallProgress(f.packages.map((x) => ({ weight: x.weight, progress: x.progress }))) || (f.packages.length ? 0 : Number(p.progress) || 0);
+      f.actual = f.packages.length ? r1(weightedPct(f.packages)) : Number(p.progress) || 0;
     };
     const paint = (m) => {
       m.querySelector(".modal-body").innerHTML = body(); if (typeof translateNow === "function") translateNow(m);
@@ -1442,53 +1599,192 @@
       m.addEventListener("input", tot); tot();
       m.querySelector("#wk-addi").onclick = () => { read(m); f.issues.push({ desc: "", by: "GID", needed: "", status: "Open" }); paint(m); };
       m.querySelectorAll(".wk-ix").forEach((b) => b.onclick = () => { read(m); f.issues.splice(Number(b.dataset.x), 1); paint(m); });
-      m.querySelector("#wk-plan").onclick = () => { read(m); planDates(p, () => { const d = weeklyDraft(byId("projects", p.id), ws); f.packages = d.packages.map((x) => Object.assign(x, { progress: (f.packages.find((o) => o.scope === x.scope) || x).progress })); f.planned = d.planned; paint(m); }); };
+      { const pb = m.querySelector("#wk-plan"); if (pb) pb.onclick = () => { read(m); planWeights(p, () => { const d = weeklyDraft(byId("projects", p.id), ws); f.packages = d.packages.map((x) => Object.assign(x, { progress: (f.packages.find((o) => o.scope === x.scope) || x).progress })); f.planned = d.planned; paint(m); }); }; }
       const go = async (preview, btnEl) => {
+        if (wkBusy) return;
         read(m);
         if (!String(f.summary || "").trim()) { toast("Write the executive summary.", true); return; }
-        btnEl.disabled = true;
+        const fp = byId("projects", p.id) || p, me1 = me();
         const v = { project_id: p.id, week_start: ws, week_no: f.week_no, summary: f.summary.trim(), works: f.works.trim(), lookahead: f.lookahead.trim(), issues: f.issues.filter((x) => x.desc),
           packages: f.packages, planned: f.planned, actual: f.actual, safety: f.safety, photos: weeklyPhotos({ project_id: p.id, week_start: ws }), prepared_by: (rec && rec.prepared_by) || u.id, prepared_at: nowIso(),
           status: rec && rec.status !== "Draft" ? rec.status : preview ? "Ready" : "Draft" };
+        // v93 (bug fix): a % changed here goes into THAT week's progress row; the project's own progress follows only when no
+        // newer week has a row (before, an old report copied its old % onto the project)
+        const WP = weekProgress(fp, ws), was = (sc) => (WP.packages.find((y) => y.scope === sc) || {}).progress;
+        const changed = pctEdit ? f.packages.filter((x) => pct0.has(x.scope) && pct0.get(x.scope) !== r1(x.progress)) : [];
+        let pk = null, hist = [];
+        if (changed.length) {
+          const fixer = canFixLocked(me1, fp), closed = we < curWeekEnd();
+          if (closed && !fixer) { toast("Only the PM, QS or MD can correct a closed week.", true); return; }
+          const snap = snapAt(p.id, we), sp = (sc) => snap && (snap.packages || []).find((y) => y.scope === sc), prevS = snapBefore(p.id, we), pps = (sc) => prevS && (prevS.packages || []).find((y) => y.scope === sc);
+          pk = tradeWeights(fp).map((t) => { const x = f.packages.find((y) => y.scope === t.scope), o = sp(t.scope), prog = x ? r1(x.progress) : (o ? Number(o.progress) || 0 : was(t.scope) || 0);
+            const steps = o && stepsPct(t.scope, o.steps_done) === prog ? o.steps_done : stepsKeep(t.scope, prog, (pps(t.scope) || {}).steps_done);
+            return { scope: t.scope, weight: t.weight, steps_done: steps, progress: prog, typed: stepsPct(t.scope, steps) !== prog }; });
+          const low = v93Missing("progress_snapshots") ? [] : belowFloor(fp, we, pk.filter((x) => changed.some((c) => c.scope === x.scope)));
+          if (low.length && !fixer) { toast("Progress cannot go below last week's saved progress (" + low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ") + "). Ask the PM, QS or MD to correct it.", true); return; }
+          const why = String(whyVal || "").trim();
+          if ((closed || low.length) && !v93Missing("progress_snapshots") && !why) { whyShown = true; paint(m); const wi = m.querySelector("#wk-why"); if (wi) wi.focus(); toast("Write the reason for the correction.", true); return; }
+          const now = nowIso();
+          hist = changed.map((x) => ({ at: now, by: me1.id, scope: x.scope, step: "", from: r1(was(x.scope)), to: r1(x.progress), reason: why ? why.slice(0, 160) : "Typed in the weekly report " + weeklyNo({ project_id: p.id, week_start: ws, week_no: f.week_no }) }));
+        }
+        wkBusy = true; m.querySelectorAll("#wk-save, #wk-ready").forEach((x) => { x.disabled = true; });
         try {
-          // the progress typed here is the project's progress too (one number everywhere)
-          const old = scopesOf(p);
-          if (f.packages.length && f.packages.some((x) => { const o = old.find((y) => y.scope === x.scope); return o && Number(o.progress) !== x.progress; })) {
-            const now = nowIso(), out = old.map((o) => { const x = f.packages.find((y) => y.scope === o.scope); return x && Number(o.progress) !== x.progress ? Object.assign({}, o, { progress: x.progress, by: u.id, at: now }) : o; });
-            await patch("projects", p.id, { scopes: out, progress: overallProgress(out) }, p.code + " progress " + overallProgress(out) + "% (weekly report)");
+          if (pk) {
+            const key = JSON.stringify(pk);
+            if (snapDone !== key) {
+              await putSnapshot(fp, we, pk, hist, p.code + " progress week ending " + we + ": " + r1(weightedPct(pk)) + "% (weekly report)"); snapDone = key;
+              // the project follows only the newest week (before update-v93.sql: only when no newer weekly report exists)
+              const newer = v93Missing("progress_snapshots") ? liveWeekly().some((w) => w.project_id === p.id && w.week_start > ws) : snapsOf(p.id).some((x) => String(x.week_end).slice(0, 10) > we);
+              if (!newer) await syncProjectProgress(fp, pk, p.code + " progress " + r1(weightedPct(pk)) + "% (weekly report)");
+            }
           }
           let saved;
           if (rec) { await patch("weekly_reports", rec.id, v, weeklyNo(v) + " updated"); saved = byId("weekly_reports", rec.id); }
           else saved = await save("weekly_reports", v, weeklyNo(v) + " " + p.code + " week " + v.week_no);
           closeModal(); render(); toast(preview ? "Weekly report saved" : "Draft saved");
           if (preview && saved) openWeekly(saved);
-        } catch (e) { btnEl.disabled = false; toast(e.message, true); }
+        } catch (e) { wkBusy = false; m.querySelectorAll("#wk-save, #wk-ready").forEach((x) => { x.disabled = false; }); toast(e.message, true); }
       };
       m.querySelector("#wk-save").onclick = (e) => go(false, e.target);
       m.querySelector("#wk-ready").onclick = (e) => go(true, e.target);
     };
     openModal("Weekly report · " + p.code, "", (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); paint(m); });
   }
-  // planned start and finish of each work package (scope), set once per project by the PM or a site engineer
-  function planDates(p, after) {
-    const list = scopesOf(p).map((x) => Object.assign({}, x));
-    if (!list.length) { toast("Set the project's work packages first: Projects → Update progress.", true); return; }
-    openModal("Planned dates · " + p.code, `<p class="muted small">Planned start and finish of each work package. The planned progress of every week is worked out from these dates. Set them once; change them if the programme changes.</p>
-      <div class="tscroll"><table class="scopet edit"><thead><tr><th>Work package</th><th>Weight</th><th>Planned start</th><th>Planned finish</th></tr></thead><tbody>${list.map((x, i) => `<tr><td><b>${esc(x.scope)}</b></td><td>${esc(x.weight)}%</td>
-      <td><input type="date" class="pd-s" data-i="${i}" value="${esc(x.plan_start || p.start_date || "")}"></td><td><input type="date" class="pd-e" data-i="${i}" value="${esc(x.plan_end || p.end_date || "")}"></td></tr>`).join("")}</tbody></table></div>
-      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pd-go">Save planned dates</button></div>`, (m) => {
-      { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90 */
-      m.querySelector("#pd-go").onclick = async (e) => {
-        m.querySelectorAll(".pd-s").forEach((el) => { list[el.dataset.i].plan_start = el.value; });
-        m.querySelectorAll(".pd-e").forEach((el) => { list[el.dataset.i].plan_end = el.value; });
-        const bad = list.find((x) => !x.plan_start || !x.plan_end || x.plan_end < x.plan_start);
-        if (bad) { toast("Check the dates of " + bad.scope + ": the finish must be after the start.", true); return; }
-        e.target.disabled = true;
-        try { await patch("projects", p.id, { scopes: list }, p.code + " planned dates set"); closeModal(); render(); toast("Planned dates saved"); if (after) after(); }
-        catch (err) { e.target.disabled = false; toast(err.message, true); }
-      };
-    });
+  // v93 (asked by Jack): Plan & weights replaces "Planned dates". The app drafts each trade's weight from the project's BOQ
+  // (cost_lines: category = section, budget = amount) by GID.SCOPE_BOQ_MAP; a shared "MEP" section is split between the selected
+  // MEP trades without an own section by the usual ratios (SCOPE_SHARE); no BOQ yet = usual split. Preliminaries are not a trade.
+  // Weights: canSetShares (QS, PM of the project, MD / System Admin). Dates and curve shape: canEditProject or canSetShares.
+  // Save plan = a new plan_versions row (no approval), its weekly planned % frozen; the project's scopes get the same weights and dates.
+  function fix100(arr) {   // tenths that add up to exactly 100.0 (largest remainder)
+    const t = arr.reduce((a, b) => a + b, 0); if (!t) return arr.map(() => 0);
+    const raw = arr.map((x) => x * 1000 / t), fl = raw.map(Math.floor); let left = 1000 - fl.reduce((a, b) => a + b, 0);
+    raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { fl[i]++; left--; } });
+    return fl.map((x) => x / 10);
   }
+  function boqDraft(p, scopes) {
+    const M = (window.GID && GID.SCOPE_BOQ_MAP) || {}, sh = M.MEP_SHARED || null, rows = boqRows(p.id).filter((c) => Number(c.budget) > 0);
+    const share = (s) => SCOPE_SHARE[s] || 10, amt = {}, secs = {};
+    scopes.forEach((s) => { amt[s] = 0; secs[s] = []; });
+    const split = (list, b, name) => { const t = list.reduce((a, s) => a + share(s), 0); list.forEach((s) => { amt[s] += b * share(s) / t; secs[s].push(list.length > 1 ? name + " (shared)" : name); }); };
+    const prelim = [], other = [], mep = [];
+    rows.forEach((c) => {
+      const nm = String(c.category || ""), lc = nm.toLowerCase(), b = Number(c.budget) || 0;
+      if (/prelim/.test(lc)) { prelim.push({ name: nm, amount: b }); return; }
+      const hit = scopes.filter((s) => Array.isArray(M[s]) && M[s].some((k) => lc.includes(String(k).toLowerCase())));
+      if (hit.length) { split(hit, b, nm); return; }
+      if (sh && sh.keyword && lc.includes(String(sh.keyword).toLowerCase())) { mep.push({ name: nm, amount: b }); return; }
+      other.push({ name: nm, amount: b });
+    });
+    if (mep.length) {
+      const sel = scopes.filter((s) => (sh.scopes || []).includes(s)), free = sel.filter((s) => !secs[s].length);
+      mep.forEach((c) => { if (!sel.length) other.push(c); else split(free.length ? free : sel, c.amount, c.name); });
+    }
+    const total = scopes.reduce((a, s) => a + amt[s], 0), usual = !(total > 0);
+    const w = fix100(scopes.map((s) => (usual ? share(s) : amt[s])));
+    return { list: scopes.map((s, i) => ({ scope: s, amount: amt[s], sections: secs[s], weight: w[i] })), prelim, other, usual, total, boqTotal: rows.reduce((a, c) => a + (Number(c.budget) || 0), 0), n: rows.length };
+  }
+  const CURVE_NAMES = { s: "S-shape (slow · fast · slow)", even: "Even (straight)" };
+  function planWeights(p, after) {
+    const u = me();
+    if (!canPlan(u, p)) { toast("Only the PM of the project, QS or MD can change the plan.", true); return; }
+    const scopes = scopesOf(p).map((x) => x.scope);
+    if (!scopes.length) {
+      openModal("Plan & weights · " + p.code, `<p class="muted">Choose the trades of this project first. Then the app drafts each trade's weight from the BOQ.</p>
+        <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button>${canSetShares(u, p.id) ? `<button type="button" class="btn primary" data-act="${act(() => { closeModal(); updateProgress(p); })}">Choose trades</button>` : ""}</div>`);
+      return;
+    }
+    const shares = canSetShares(u, p.id), seeMoney = can(u, "cost", "view"), plans = livePlans(p.id), pv = plans.slice(-1)[0] || null;
+    const draft = boqDraft(p, scopes), pk = (s) => (pv && Array.isArray(pv.packages) ? pv.packages.find((x) => x.scope === s) : null);
+    const rows = scopes.map((s) => { const q = pk(s), o = scopesOf(p).find((x) => x.scope === s) || {}, d = draft.list.find((x) => x.scope === s);
+      return { scope: s, weight: q ? r1(q.weight) : d.weight, plan_start: (q && q.plan_start) || o.plan_start || "", plan_end: (q && q.plan_end) || o.plan_end || "", curve: (q && q.curve) || o.curve || "s", d }; });
+    const oldW = !pv && scopesOf(p).some((x) => Number(x.weight) > 0) ? scopesOf(p).map((x) => x.scope + " " + r1(x.weight) + "%").join(", ") : "";
+    let busy = false, savedVer = null;
+    const total = () => r1(rows.reduce((a, x) => a + (Number(x.weight) || 0), 0));
+    const sameAsProject = () => p.start_date && p.end_date && rows.every((x) => x.plan_start === p.start_date && x.plan_end === p.end_date);
+    const tile = (k, v, sub, cls) => `<div class="plw-tile"><small>${esc(k)}</small><b class="${cls || ""}">${v}</b><span class="${cls || ""}">${sub || "&nbsp;"}</span></div>`;
+    const totTile = () => { const t = total(); return tile("Weights total", t + "%", t === 100 ? "ready to save ✓" : "must be 100% to save", t === 100 ? "ok" : "bad"); };
+    const boqNote = !draft.n ? "No BOQ yet" : Math.abs(draft.boqTotal - (Number(p.contract_value) || 0)) < 1 ? "matches the project amount ✓" : "project amount " + money(p.contract_value);
+    const notIn = SCOPES.filter((s) => !scopes.includes(s) && draft.other.some((c) => (((window.GID && GID.SCOPE_BOQ_MAP) || {})[s] || []).some((k) => String(c.name).toLowerCase().includes(k))));
+    const rowHtml = (x, i) => `<div class="plw-row" data-i="${i}">
+        <div class="plw-tr"><b>${esc(x.scope)}</b>${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</div>
+        <div class="plw-boq"><small class="plw-lb">BOQ section(s)</small>${x.d.sections.length ? esc(x.d.sections.join(", ")) : `<span class="muted">${draft.usual ? "No BOQ yet" : "No BOQ section found"}</span>`}</div>
+        <div class="plw-amt"><small class="plw-lb">BOQ amount</small>${seeMoney && x.d.amount ? money(r1(x.d.amount * 100) / 100) : "—"}</div>
+        <div class="plw-w"><small class="plw-lb">Weight (QS)</small><span class="plw-wc"><button type="button" class="plw-pm" data-d="-0.5" aria-label="Less weight" ${shares ? "" : "disabled"}>−</button><input class="plw-wi${r1(x.weight) !== x.d.weight ? " chg" : ""}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${r1(x.weight)}" ${shares ? "" : "readonly"} aria-label="Weight % ${esc(x.scope)}"><button type="button" class="plw-pm" data-d="0.5" aria-label="More weight" ${shares ? "" : "disabled"}>+</button></span></div>
+        <label class="plw-d"><small class="plw-lb">Planned start</small><input type="date" class="pd-s" data-i="${i}" value="${esc(x.plan_start)}" aria-label="Planned start ${esc(x.scope)}"></label>
+        <label class="plw-d"><small class="plw-lb">Planned finish</small><input type="date" class="pd-e" data-i="${i}" value="${esc(x.plan_end)}" aria-label="Planned finish ${esc(x.scope)}"></label>
+        <label class="plw-c"><small class="plw-lb">Curve shape</small><select class="plw-cs" aria-label="Curve shape ${esc(x.scope)}">${Object.keys(CURVE_NAMES).map((k) => `<option value="${k}" ${x.curve === k ? "selected" : ""}>${esc(CURVE_NAMES[k])}</option>`).join("")}</select></label></div>`;
+    const ex = draft.list.filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount)[0];
+    const body = () => `<div class="plw">
+      <div class="plw-top"><p class="muted small">The app drafts each trade's weight from the BOQ. The QS checks it, the PM sets the dates. Saving keeps the old plan line.</p><span class="plw-ver">${pv ? "Plan version " + pv.version : "No plan saved yet"}</span></div>
+      <div class="plw-tiles">${tile("Project amount", seeMoney ? money(p.contract_value) : "—", "from project settings")}${tile("BOQ uploaded", seeMoney ? (draft.n ? money(draft.boqTotal) : "—") : "—", seeMoney || !draft.n ? boqNote : "", draft.n && /✓/.test(boqNote) ? "" : "wn")}
+        ${tile("Trades in the plan", String(scopes.length), notIn.length ? notIn.join(", ") + " not selected" : "selected on the project")}<div class="plw-tt">${totTile()}</div></div>
+      <section class="plw-card"><div class="plw-h"><h3>Trades, weights and planned dates</h3>${shares ? `<button type="button" class="btn small" id="plw-reset">Reset weights to BOQ</button>` : ""}</div>
+        ${draft.usual ? `<p class="warnline">No BOQ yet — usual split used. Upload the BOQ (Cost → Budget) and tap Reset weights to BOQ.</p>` : ""}
+        ${!draft.usual && draft.list.some((x) => !x.amount) ? `<p class="warnline">${esc(draft.list.filter((x) => !x.amount).map((x) => x.scope).join(", "))}: no BOQ section found, so the drafted weight is 0. Change the weights, or name the BOQ sections after the trades and tap Reset weights to BOQ.</p>` : ""}
+        ${oldW ? `<p class="muted small">First plan: the weights are drafted from the BOQ. The weights used before were: ${esc(oldW)}.</p>` : ""}
+        ${shares ? "" : `<p class="muted small">The weights are set by the QS or the PM.</p>`}
+        <div class="plw-head" aria-hidden="true"><span>Trade</span><span>BOQ section(s)</span><span class="r">BOQ amount</span><span class="c">Weight (QS)</span><span>Planned start</span><span>Planned finish</span><span>Curve shape</span></div>
+        <div class="plw-rows">${rows.map(rowHtml).join("")}</div>
+        <p class="warnline plw-same"${sameAsProject() ? "" : " hidden"}>All trades have the project's start and finish dates. Set each trade's own dates for a real plan.</p>
+        <div class="plw-notes">${draft.prelim.map((c) => `<span><b>${esc(c.name)}${seeMoney ? " " + money(c.amount) : ""}</b> · spread evenly over the whole project (not a trade)</span>`).join("")}
+          ${draft.other.map((c) => `<span><b>${esc(c.name)}${seeMoney ? " " + money(c.amount) : ""}</b> · in the BOQ but not matched to a selected trade, so not in the curve</span>`).join("")}</div></section>
+      <label class="field"><span>Reason for this version (optional)</span><input class="plw-why" maxlength="140" placeholder="Example: client changed the handover date"></label>
+      <div class="plw-info"><div><b>How the weight is drafted</b><p>Trade BOQ amount ÷ all selected trades.${ex && seeMoney && draft.total ? ` Example: ${esc(ex.scope)} ${money(r1(ex.amount * 100) / 100)} ÷ ${money(r1(draft.total * 100) / 100)} = ${r1(ex.amount * 100 / draft.total)}%.` : ""} Change the BOQ and the draft updates.</p></div>
+        <div><b>Working days</b><p>Every day counts, Saturday and Sunday too. Khmer New Year and Pchum Ben are skipped. The week closes Sunday 23:59.</p></div>
+        <div><b>Changing the plan</b><p>No approval needed. Each save makes a new version with its date and a short reason; old versions stay on the curve as faint lines.</p></div></div>
+      ${plans.length ? `<details class="plw-vers"><summary>Plan versions (${plans.length})</summary><ul>${plans.slice().reverse().map((v) => `<li><b>Version ${esc(v.version)}</b> · ${esc(fmtDate(dateInPP(v.created_at || nowIso())))} · ${esc(staffName(v.created_by))}${v.reason ? " · " + esc(v.reason) : ""}</li>`).join("")}</ul></details>` : ""}
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="pd-go">Save plan</button></div></div>`;
+    const read = (m) => {
+      m.querySelectorAll(".plw-row").forEach((el) => { const x = rows[el.dataset.i]; if (shares) x.weight = Math.max(0, Math.min(100, r1(el.querySelector(".plw-wi").value)));
+        x.plan_start = el.querySelector(".pd-s").value; x.plan_end = el.querySelector(".pd-e").value; x.curve = el.querySelector(".plw-cs").value === "even" ? "even" : "s"; });
+    };
+    const live = (m) => { read(m); const tt = m.querySelector(".plw-tt"); if (tt) tt.innerHTML = totTile();
+      m.querySelectorAll(".plw-row").forEach((el) => { const x = rows[el.dataset.i]; el.querySelector(".plw-wi").classList.toggle("chg", r1(x.weight) !== x.d.weight); });
+      const sm = m.querySelector(".plw-same"); if (sm) sm.hidden = !sameAsProject(); trNow(tt); };
+    const wire = (m) => {
+      const b = m.querySelector(".modal-body");
+      b.querySelectorAll(".plw-pm").forEach((btnEl) => btnEl.addEventListener("click", () => { if (!shares) return; const inp = btnEl.parentElement.querySelector(".plw-wi"); inp.value = Math.max(0, Math.min(100, r1(r1(inp.value) + Number(btnEl.dataset.d)))); m._dirty = true; live(m); }));
+      if (!b._plw) { b._plw = 1; b.addEventListener("input", () => live(m)); b.addEventListener("change", () => live(m)); }
+      const rs = b.querySelector("#plw-reset"); if (rs) rs.onclick = () => { read(m); rows.forEach((x) => { x.weight = x.d.weight; }); const keep = b.querySelector(".plw-why").value; b.innerHTML = body(); b.querySelector(".plw-why").value = keep; trNow(b); wire(m); m._dirty = true; };
+      b.querySelector("#pd-go").onclick = async (e) => {
+        if (busy) return; read(m);
+        const fresh = byId("projects", p.id) || p;
+        if (!canPlan(me(), fresh)) { toast("Only the PM of the project, QS or MD can change the plan.", true); return; }
+        if (!canSetShares(me(), p.id)) rows.forEach((x) => { const q = pk(x.scope); x.weight = q ? r1(q.weight) : x.d.weight; });   // weights only by QS / PM / MD: others keep the saved (or drafted) weights
+        if (total() !== 100) { toast("The weights must add up to 100% (now " + total() + "%).", true); return; }
+        const bad = rows.find((x) => Number(x.weight) > 0 && (!x.plan_start || !x.plan_end || x.plan_end < x.plan_start));
+        if (bad) { toast("Set the planned start and finish of " + bad.scope + " (the finish after the start).", true); return; }
+        busy = true; e.target.disabled = true;
+        try {
+          const packages = rows.map((x) => ({ scope: x.scope, weight: r1(x.weight), boq_sections: x.d.sections.slice(), boq_amount: Math.round((x.d.amount || 0) * 100) / 100, plan_start: x.plan_start || "", plan_end: x.plan_end || "", curve: x.curve }));
+          const why = String(b.querySelector(".plw-why").value || "").trim().slice(0, 140), key = JSON.stringify(packages) + why;
+          let ver = savedVer && savedVer.key === key ? savedVer.ver : null;
+          if (!ver && !v93Missing("plan_versions")) {
+            // the next version number; if someone saved the same number a moment ago, read the versions again and take the next one
+            for (let tries = 0; tries < 3 && !ver; tries++) {
+              const n = (db.plan_versions || []).filter((v) => v.project_id === p.id).reduce((a, v) => Math.max(a, Number(v.version) || 0), 0) + 1;
+              try {
+                await save("plan_versions", { id: "pv-" + p.id + "-" + n, project_id: p.id, version: n, reason: why, packages, weekly: planWeeklyOf(packages, fresh), created_by: u.id },
+                  p.code + " plan version " + n + " saved" + (why ? ": " + why : "") + " (" + packages.map((x) => x.scope + " " + x.weight + "%").join(", ") + ")");
+                ver = n; savedVer = { key, ver };
+              } catch (err) {
+                if (!isDupKey(err) || Store.mode !== "supabase" || !Store.client) throw err;
+                const { data } = await Store.client.from("plan_versions").select("*").eq("project_id", p.id);
+                (data || []).forEach((r) => { const i = db.plan_versions.findIndex((x) => x.id === r.id); if (i >= 0) db.plan_versions[i] = r; else db.plan_versions.push(r); });
+              }
+            }
+            if (!ver) throw new Error("The plan could not be saved. Try again.");
+          }
+          // the project's scopes keep the same weights and dates, so older screens show the same plan
+          const out = scopesOf(fresh).map((o) => { const x = packages.find((y) => y.scope === o.scope); return x ? Object.assign({}, o, { weight: x.weight, plan_start: x.plan_start, plan_end: x.plan_end, curve: x.curve }) : o; });
+          await patch("projects", p.id, { scopes: out }, p.code + (ver ? " weights and planned dates from plan version " + ver : " weights and planned dates saved"));
+          closeModal(); render(); toast(ver ? "Plan version " + ver + " saved. The S-curve now uses it." : "Plan saved on the project. Plan versions start after the database update."); if (after) after();
+        } catch (err) { busy = false; e.target.disabled = false; toast(err.message, true); }
+      };
+    };
+    openModal("Plan & weights · " + p.code, body(), (m) => { m.dataset.keep = "1"; const mw = m.querySelector(".modal"); if (mw) mw.classList.add("modal-wide", "plw-modal"); wire(m); });
+  }
+  const planDates = (p, after) => planWeights(p, after);   // v93: the old "Planned dates" window is now Plan & weights
   function openWeekly(w) {
     const u = me(), p = byId("projects", w.project_id) || {}, no = weeklyNo(w), edit = canWeekly(u, p), md = boss(u);
     const sheet = `<div class="wk-sheet rp-host-inline">${WR_CSS}${weeklyBlocks(w, "en").map((b) => `<div class="rp-blk">${b}</div>`).join("")}
@@ -1557,7 +1853,7 @@
     const out = saved.map((x) => Object.assign({}, x)); SLIDE_KEYS.forEach((k, i) => { if (out.some((x) => x.k === k)) return; const prev = i ? out.findIndex((x) => x.k === SLIDE_KEYS[i - 1]) : -1; out.splice(prev + 1, 0, { k, on: true }); }); return out; };
   function deckData(w, lang) {
     const L = WL[lang], S = SL[lang], p = byId("projects", w.project_id) || {}, F = weeklyFacts(p, w.week_start), pm = byId("staff", w.prepared_by) || byId("staff", p.pm_id) || {};
-    const pkgs = w.packages || [], lastAct = overallProgress(pkgs.map((x) => ({ weight: x.weight, progress: x.last })));
+    const pkgs = w.packages || [], lastAct = r1(weightedPct(pkgs.map((x) => ({ weight: x.weight, progress: x.last }))));
     const tot = p.start_date && p.end_date ? dayIdx(p.end_date) - dayIdx(p.start_date) + 1 : 0, now = p.start_date ? Math.min(tot, dayIdx(F.weekEnd) - dayIdx(p.start_date) + 1) : 0;
     const issues = (w.issues || []).filter((x) => String(x.desc || "").trim()), km = lang === "km";
     return { L, S, lang, km, p, w, F, pm, no: weeklyNo(w), pkgs, actual: Number(w.actual) || 0, planned: w.planned == null || w.planned === "" ? null : Number(w.planned), lastAct, tot, now,
@@ -1591,8 +1887,8 @@
         ${D.planned != null ? `<circle cx="150" cy="150" r="${r}" fill="none" stroke="#cfe0d3" stroke-width="28" stroke-dasharray="${(c * D.planned / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 150 150)"/>` : ""}
         <circle cx="150" cy="150" r="${r}" fill="none" stroke="#1f6b3a" stroke-width="28" stroke-linecap="round" stroke-dasharray="${(c * D.actual / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 150 150)"/>
         <text x="150" y="152" text-anchor="middle" font-weight="800" font-size="62" fill="#1f5133">${D.actual}%</text><text x="150" y="188" text-anchor="middle" font-size="16" fill="#5d6e63">${e(S.actualRing)}</text></svg></div>
-        <div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><small>${e(L.planned)}</small><b>${pct(D.planned)}</b><em class="w">${D.planned != null ? e(S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(D.actual - D.planned) + "%")) : "&nbsp;"}</em></div>
-        <div><small>${e(L.thisWeek)}</small><b>${D.actual - D.lastAct >= 0 ? "+" : "−"}${Math.abs(D.actual - D.lastAct)}%</b><em>${D.lastAct}% → ${D.actual}%</em></div><div><small>${e(L.elapsed)}</small><b>${pct(D.elapsed)}</b><em class="w">${D.tot ? e(S.days(D.now, D.tot)) : "&nbsp;"}</em></div>
+        <div class="kp" style="grid-template-columns:repeat(3,1fr)"><div><small>${e(L.planned)}</small><b>${pct(D.planned)}</b><em class="w">${D.planned != null ? e(S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(r1(D.actual - D.planned)) + "%")) : "&nbsp;"}</em></div>
+        <div><small>${e(L.thisWeek)}</small><b>${D.actual - D.lastAct >= 0 ? "+" : "−"}${Math.abs(r1(D.actual - D.lastAct))}%</b><em>${D.lastAct}% → ${D.actual}%</em></div><div><small>${e(L.elapsed)}</small><b>${pct(D.elapsed)}</b><em class="w">${D.tot ? e(S.days(D.now, D.tot)) : "&nbsp;"}</em></div>
         <div><small>${e(L.workers)}</small><b>${F.avg}</b><em>${e(S.workersDay)} · ${e(S.peak(Math.max(0, ...F.days.map((d) => d.workers))))}</em></div><div><small>${e(L.s8)}</small><b>${D.issues.filter((x) => x.status !== "Closed").length}</b><em class="w">${e(S.needsClient(D.issues.filter((x) => x.by === "Client" && x.status !== "Closed").length))}</em></div>
         <div><small>${e(L.s6)}</small><b>${Number(D.sf.incidents) || 0}</b><em>${e(S.ltis)}</em></div></div></div>${ft}</div>`; }
     if (s.k === "packages") return `<div class="gs">${top(S.kPk, S.packages)}<div class="body"><div style="display:grid;grid-template-columns:200px 80px 1fr 150px 150px;gap:14px;font-size:13px;font-weight:700;color:#5d6e63;letter-spacing:.05em;padding-bottom:6px;border-bottom:2px solid #1f6b3a"><span>${e(L.pkg.toUpperCase())}</span><span>${e(L.weight.toUpperCase())}</span><span>${e(S.barHelp)}</span><span>${e(S.actPlan)}</span><span>${e(L.status.toUpperCase())}</span></div>
@@ -1601,8 +1897,8 @@
         <div style="position:relative;height:22px;background:#eef3ee;border-radius:6px;overflow:hidden">${pl != null ? `<i style="position:absolute;left:0;top:0;bottom:0;width:${pl}%;background:#cfe0d3"></i>` : ""}<i style="position:absolute;left:0;top:5px;bottom:5px;width:${x.progress}%;background:#1f6b3a;border-radius:4px"></i>${pl != null ? `<i style="position:absolute;left:${pl}%;top:0;bottom:0;width:2px;background:#5d6e63"></i>` : ""}</div>
         <span style="font-size:18px"><b>${x.progress}%</b> <span style="color:#7b8b80;font-size:14px">/ ${pct(pl)}</span></span><span class="tag ${x.progress >= 100 ? "ok" : ok ? "ok" : "wr"}">${e(x.progress >= 100 ? L.st.done : !x.progress ? L.st.start : ok ? L.st.ok : L.st.behind)}</span></div>`; }).join("")}</div>${ft}</div>`;
     if (s.k === "scurve") { const SC = scurveData(p, F.weekEnd, D.actual);
-      return `<div class="gs">${top(S.kPk, S.scurve)}<div class="body">${SC ? `<div class="kp" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"><div style="padding:10px 18px"><small>${e(L.planned)}</small><b style="font-size:32px">${pct(SC.planNow)}</b></div><div style="padding:10px 18px"><small>${e(L.actual)}</small><b style="font-size:32px">${pct(SC.nowAct)}</b></div><div style="padding:10px 18px"><small>${e(L.variance || "Variance")}</small><b style="font-size:32px;color:${SC.planNow != null && SC.nowAct < SC.planNow ? "#a3302b" : "#1f5133"}">${SC.planNow == null ? "—" : (SC.nowAct - SC.planNow >= 0 ? "+" : "−") + Math.abs(SC.nowAct - SC.planNow) + "%"}</b></div></div>
-        <svg viewBox="0 0 1168 380" width="1168" height="380" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(SC, 1168, 380, D.km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL)}</svg>` : `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`; }
+      return `<div class="gs">${top(S.kPk, S.scurve)}<div class="body">${SC ? `<div class="kp" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px"><div style="padding:10px 18px"><small>${e(L.planned)}</small><b style="font-size:32px">${pct(SC.planNow)}</b></div><div style="padding:10px 18px"><small>${e(L.actual)}</small><b style="font-size:32px">${pct(SC.nowAct)}</b></div><div style="padding:10px 18px"><small>${e(L.variance || "Variance")}</small><b style="font-size:32px;color:${SC.planNow != null && SC.nowAct < SC.planNow ? "#a3302b" : "#1f5133"}">${SC.planNow == null ? "—" : sgn1(SC.nowAct - SC.planNow)}</b></div></div>
+        <svg viewBox="0 0 1168 380" width="1168" height="380" xmlns="http://www.w3.org/2000/svg" font-family="Plus Jakarta Sans, GID Khmer, sans-serif">${scurveSvg(SC, 1168, 380, D.km ? "សប្តាហ៍នេះ · W" : "This week · W", SC_COL, { km: D.km })}</svg>` : `<p style="font-size:20px">${e(L.none)}</p>`}</div>${ft}</div>`; }
     if (s.k === "summary") { const half = Math.ceil(D.works.length / 2), list = (a) => `<ul>${a.map((x) => `<li>${e(x)}</li>`).join("")}</ul>`, two = D.works.length > 7;
       return `<div class="gs">${top(S.kSum, S.summary)}<div class="body" style="display:grid;grid-template-columns:1fr 1.25fr;gap:40px"><div style="background:#f3f8f3;border-radius:18px;padding:24px 26px;overflow:hidden"><div class="k" style="margin-bottom:10px">${e(L.s1.toUpperCase())}</div><p style="font-size:${String(D.w.summary || "").length > 420 ? 15 : 18}px;line-height:1.5;margin:0">${e(D.w.summary || "")}</p></div>
         <div><div class="k">${e(L.s4.toUpperCase())}</div>${two ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">${list(D.works.slice(0, half))}${list(D.works.slice(half, 28))}</div>` : list(D.works)}</div></div>${ft}</div>`; }
@@ -1701,7 +1997,7 @@
           head(sl, S.kGlance, S.tGlance(D.wk));
           sl.addChart(P.ChartType.doughnut, [{ name: "Progress", labels: [L.actual, ""], values: [D.actual, Math.max(0, 100 - D.actual)] }], { x: 0.7, y: 1.6, w: 3.6, h: 3.6, holeSize: 70, chartColors: [G, "E8EEE9"], showLegend: false, showValue: false, showPercent: false, dataLabelColor: "FFFFFF" });
           sl.addText([{ text: D.actual + "%", options: { fontSize: 36, bold: true, color: "1F5133", breakLine: true } }, { text: S.actualRing, options: { fontSize: 11, color: MUTE } }], { x: 1.2, y: 2.85, w: 2.6, h: 1.1, fontFace: FONT, align: "center" });
-          const T6 = [[L.planned, pct(D.planned), D.planned != null ? S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(D.actual - D.planned) + "%") : "", true], [L.thisWeek, (D.actual - D.lastAct >= 0 ? "+" : "−") + Math.abs(D.actual - D.lastAct) + "%", D.lastAct + "% → " + D.actual + "%"],
+          const T6 = [[L.planned, pct(D.planned), D.planned != null ? S.variance((D.actual - D.planned >= 0 ? "+" : "−") + Math.abs(r1(D.actual - D.planned)) + "%") : "", true], [L.thisWeek, (D.actual - D.lastAct >= 0 ? "+" : "−") + Math.abs(r1(D.actual - D.lastAct)) + "%", D.lastAct + "% → " + D.actual + "%"],
             [L.elapsed, pct(D.elapsed), D.tot ? S.days(D.now, D.tot) : "", true], [L.workers, F.avg, S.workersDay + " · " + S.peak(Math.max(0, ...F.days.map((d) => d.workers)))],
             [L.s8, D.issues.filter((x) => x.status !== "Closed").length, S.needsClient(D.issues.filter((x) => x.by === "Client" && x.status !== "Closed").length), true], [L.s6, Number(D.sf.incidents) || 0, S.ltis]];
           T6.forEach((t, j) => tile(sl, 4.9 + (j % 3) * 2.65, 1.9 + Math.floor(j / 3) * 1.75, 2.45, 1.55, t[0], t[1], t[2], t[3])); foot(sl, n); return;
@@ -1719,11 +2015,11 @@
           head(sl, S.kPk, S.scurve); const SC = scurveData(p, F.weekEnd, D.actual);
           if (SC) {
             tile(sl, 0.6, 1.45, 3.9, 1.3, L.planned, pct(SC.planNow), ""); tile(sl, 4.7, 1.45, 3.9, 1.3, L.actual, pct(SC.nowAct), "");
-            tile(sl, 8.8, 1.45, 3.93, 1.3, L.variance || "Variance", SC.planNow == null ? "—" : (SC.nowAct - SC.planNow >= 0 ? "+" : "−") + Math.abs(SC.nowAct - SC.planNow) + "%", "", SC.planNow != null && SC.nowAct < SC.planNow);
+            tile(sl, 8.8, 1.45, 3.93, 1.3, L.variance || "Variance", SC.planNow == null ? "—" : sgn1(SC.nowAct - SC.planNow), "", SC.planNow != null && SC.nowAct < SC.planNow);
             const labs = SC.weeks.map((w) => "W" + w.n), last = SC.weeks.reduce((m, w, i) => w.act != null ? i : m, 0);
             // the actual line runs to this week; after it the points are left empty (a gap, not zero)
             sl.addChart(P.ChartType.line, [{ name: L.planned, labels: labs, values: SC.weeks.map((w) => w.plan == null ? null : w.plan) }, { name: L.actual, labels: labs, values: SC.weeks.map((w, i) => i <= last ? (w.act != null ? w.act : null) : null) }],
-              { x: 0.6, y: 2.9, w: 12.13, h: 3.9, chartColors: ["9FB3A5", G], lineSize: 2.5, lineDataSymbol: "none", valAxisMaxVal: 100, valAxisMinVal: 0, valAxisLabelFormatCode: '0"%"', displayBlanksAs: "span",
+              { x: 0.6, y: 2.9, w: 12.13, h: 3.9, chartColors: ["9FB3A5", G], lineSize: 2.5, lineDataSymbol: "none", valAxisMaxVal: 100, valAxisMinVal: 0, valAxisLabelFormatCode: '0"%"', displayBlanksAs: "gap",
                 catAxisLabelFontFace: FONT, valAxisLabelFontFace: FONT, catAxisLabelFontSize: 10, valAxisLabelFontSize: 10, valGridLine: { color: "E6EEE7", size: 0.5 }, showLegend: true, legendPos: "t", legendFontFace: FONT, legendFontSize: 11 });
           } else sl.addText(L.none, { x: 0.6, y: 1.6, w: 10, h: 0.5, fontFace: FONT, fontSize: 16, color: INK });
           foot(sl, n); return;
@@ -3081,6 +3377,7 @@
     // v91 (approved by Jack): site staff on a project get the "Today's reports" card with one big button instead of this quick button
     const trc = isSiteEng(u) ? todayReportsCard(u) : "";
     if (isSiteEng(u) && !trc) quick.push(btn("Site daily report", () => newSiteDaily(u)));
+    if (isSiteEng(u) && progressProjects(u).length) quick.push(btn("Progress this week", () => progressPick(u), trc ? "" : "primary"));   // v93
     if (isDesigner(u)) quick.push(btn("My daily work", () => newDesignDaily(u)));
     if (can(u, "stock", "view") || level(u, "stock") === "edit") quick.push(btn("Check stock", () => go("stock")));
     if (canRaiseQA(u)) quick.push(btn("Report a defect", () => newDefect(u)));
@@ -3464,9 +3761,10 @@
     return list.map((k, i) => { const w = i === list.length - 1 ? left : Math.round((SCOPE_SHARE[k] || 10) * 100 / tot); left -= w; return { scope: k, weight: w, progress: 0 }; });
   }
   const scopesOf = (p) => Array.isArray(p.scopes) ? p.scopes : [];
-  function overallProgress(list) { const tw = list.reduce((a, x) => a + (Number(x.weight) || 0), 0); return tw ? Math.round(list.reduce((a, x) => a + (Number(x.weight) || 0) * (Number(x.progress) || 0), 0) / tw) : 0; }
+  function overallProgress(list) { const tw = list.reduce((a, x) => a + (Number(x.weight) || 0), 0); return tw ? r1(list.reduce((a, x) => a + (Number(x.weight) || 0) * (Number(x.progress) || 0), 0) / tw) : 0; }   // v93: one decimal everywhere
   // Who may update progress: the boss, Project Managers, the project's site engineers and the QS team
   function canUpdateProgress(u, p) {
+    if (!p || p.archived_on || p.removed_at) return false;
     if (canManageProject(u, p.id) || isSysAdmin(u)) return true;
     const g = groupsOf(u), mine = db.project_members.some((m) => m.project_id === p.id && m.staff_id === u.id);
     if (g.includes("SITE")) return mine || hasTag(u, "SITEMGR");
@@ -3495,23 +3793,29 @@
       <tfoot><tr><td><b>Project</b></td><td class="r">${list.reduce((a, x) => a + (Number(x.weight) || 0), 0)}%</td><td>${bar(overallProgress(list))} <b class="pc">${overallProgress(list)}%</b></td></tr></tfoot></table><p class="muted small howcalc">${esc(HOW_CALC)}</p>`;
   }
   function updateProgress(p) {
-    const u = me(), shares = canSetShares(u, p.id), mgr = canManageProject(u, p.id);
-    let list = scopesOf(p).map((x) => Object.assign({}, x)), pickOpen = !list.length, fresh = new Set(), stNow = p.status; // v90: the Status choice survives a redraw
+    const u = me(), pvNow = curPlan(p.id), shares = canSetShares(u, p.id), wEdit = shares && !pvNow, mgr = canManageProject(u, p.id);   // v93: with a saved plan, weights come from Plan & weights
+    let busy = false, snapDone = "";
+    // v93: start from the newest progress row: this week's row if there is one, else never below last week's (the floor),
+    // so saving with no change is never refused
+    const we0 = curWeekEnd(), snap0 = v93Missing("progress_snapshots") ? null : snapAt(p.id, we0);
+    const start0 = (x) => { const q = snap0 && (snap0.packages || []).find((y) => y.scope === x.scope); if (q) return r1(q.progress); return v93Missing("progress_snapshots") ? x.progress : Math.max(r1(x.progress), floorOf(p, we0, x.scope)); };
+    let list = scopesOf(p).map((x) => Object.assign({}, x, { progress: start0(x) })), pickOpen = !list.length, fresh = new Set(), stNow = p.status; // v90: the Status choice survives a redraw
     const rowsHtml = () => list.map((x, i) => `<tr data-i="${i}" class="${fresh.has(x.scope) ? "sc-new" : ""}"><td><b>${esc(x.scope)}</b>${fresh.has(x.scope) ? ' <span class="tag info">New</span>' : ""}${SCOPE_INFO[x.scope] ? `<small>${esc(SCOPE_INFO[x.scope])}</small>` : ""}</td>
-        <td><input class="num sc-w" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.weight)}" ${shares ? "" : "readonly"} aria-label="Share of project % for ${esc(x.scope)}"></td>
-        <td><input class="num sc-p" type="number" min="0" max="100" step="1" inputmode="numeric" value="${esc(x.progress)}" aria-label="Progress % for ${esc(x.scope)}"></td></tr>`).join("");
+        <td><input class="num sc-w" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(x.weight)}" ${wEdit ? "" : "readonly"} aria-label="Share of project % for ${esc(x.scope)}"></td>
+        <td><input class="num sc-p" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${esc(x.progress)}" aria-label="Progress % for ${esc(x.scope)}"></td></tr>`).join("");
     const body = () => `<form id="pform">${shares ? `<details class="scdet"${pickOpen ? " open" : ""}><summary>Scopes in this project (${list.length})</summary>${scopePicker(list.map((x) => x.scope))}<p class="muted small">Tick or untick a scope: the table below changes at once. A new scope starts at 0% share: set its share, or tap Use usual shares.</p></details>` : ""}
       ${fresh.size ? `<p class="warnline sc-newnote">New scope added: ${esc([...fresh].join(", "))}. Set the shares so they add up to 100%, then Save progress.</p>` : ""}
       ${list.length ? `<table class="scopet edit"><thead><tr><th>Scope</th><th>Share of project %</th><th>Progress %</th></tr></thead><tbody>${rowsHtml()}</tbody>
       <tfoot><tr><td><b>Project progress</b></td><td><span class="sc-tw"></span></td><td><b class="sc-total"></b></td></tr></tfoot></table>
-      ${shares ? '<button type="button" class="btn small sc-even">Use usual shares</button>' : '<p class="muted small">Shares are set by the PM or QS.</p>'}
+      ${wEdit ? '<button type="button" class="btn small sc-even">Use usual shares</button>' : pvNow ? `<p class="muted small sc-pvnote">The shares come from Plan &amp; weights (plan version ${esc(pvNow.version)}). A new scope starts at 0%: set its weight there.</p>` : '<p class="muted small">Shares are set by the PM or QS.</p>'}
+      <p class="muted small">The % typed here becomes this week's progress (the same as Progress this week).</p>
       <p class="muted small howcalc">${esc(HOW_CALC)}</p>` : '<p class="muted">Choose the scopes of this project first.</p>'}
       ${mgr ? `<label class="field"><span>Status</span><select name="status">${["Active", "On hold", "Completed"].map((x) => `<option ${x === stNow ? "selected" : ""}>${x}</option>`).join("")}</select></label>` : ""}
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary" ${list.length ? "" : "disabled"}>Save progress</button></div></form>`;
     const wire = (m) => {
       const f = m.querySelector("#pform");
-      const read = () => f.querySelectorAll("tbody tr[data-i]").forEach((tr) => { const x = list[tr.dataset.i]; x.weight = Math.max(0, Math.min(100, Math.round(Number(tr.querySelector(".sc-w").value) || 0))); x.progress = Math.max(0, Math.min(100, Math.round(Number(tr.querySelector(".sc-p").value) || 0))); });
-      const calc = () => { read(); const tw = list.reduce((a, x) => a + x.weight, 0); const tEl = f.querySelector(".sc-tw"), oEl = f.querySelector(".sc-total");
+      const read = () => f.querySelectorAll("tbody tr[data-i]").forEach((tr) => { const x = list[tr.dataset.i]; x.weight = Math.max(0, Math.min(100, r1(tr.querySelector(".sc-w").value))); x.progress = Math.max(0, Math.min(100, r1(tr.querySelector(".sc-p").value))); });
+      const calc = () => { read(); const tw = r1(list.reduce((a, x) => a + x.weight, 0)); const tEl = f.querySelector(".sc-tw"), oEl = f.querySelector(".sc-total");
         if (tEl) { tEl.textContent = tw + "%"; tEl.className = "sc-tw " + (tw === 100 ? "ok" : "bad"); } if (oEl) oEl.textContent = overallProgress(list) + "%"; };
       const redraw = () => { const b = m.querySelector(".modal-body"); b.innerHTML = body(); wire(m); if (typeof translateNow === "function") translateNow(m); };
       wireScopePicker(m);
@@ -3527,19 +3831,136 @@
       const ev = f.querySelector(".sc-even"); if (ev) ev.addEventListener("click", () => { read(); const d = defaultShares(list.map((x) => x.scope)); list.forEach((x, i) => { x.weight = d[i].weight; }); pickOpen = false; redraw(); });
       f.addEventListener("submit", async (e) => {
         e.preventDefault(); read();
-        if (!canSetShares(me(), p.id)) { const o0 = scopesOf(p); list = list.filter((x) => o0.some((y) => y.scope === x.scope)); list.forEach((x) => { x.weight = (o0.find((y) => y.scope === x.scope) || {}).weight || 0; }); } // only progress for site engineers
+        if (busy) return;
+        if (!canUpdateProgress(me(), byId("projects", p.id) || p)) { toast("You cannot update progress on this project.", true); return; }
+        if (!canSetShares(me(), p.id) || curPlan(p.id)) { const o0 = scopesOf(byId("projects", p.id) || p).map((x) => Object.assign({}, x)); if (canSetShares(me(), p.id)) list.forEach((x) => { if (!o0.some((y) => y.scope === x.scope)) o0.push({ scope: x.scope, weight: 0 }); }); list = list.filter((x) => o0.some((y) => y.scope === x.scope)); list.forEach((x) => { x.weight = (o0.find((y) => y.scope === x.scope) || {}).weight || 0; }); } // only progress for site engineers
         if (!list.length) { toast("Choose at least one scope.", true); return; }
-        const tw = list.reduce((a, x) => a + x.weight, 0);
+        const tw = r1(list.reduce((a, x) => a + x.weight, 0));
         if (tw !== 100) { toast("The shares must add up to 100% (now " + tw + "%).", true); return; }
         const old = scopesOf(p), now = nowIso();
-        const out = list.map((x) => { const o = old.find((y) => y.scope === x.scope) || {}; const changed = o.progress !== x.progress || o.weight !== x.weight; return Object.assign({ scope: x.scope, weight: x.weight, progress: x.progress, by: changed ? u.id : (o.by || u.id), at: changed ? now : (o.at || now) }, o.plan_start ? { plan_start: o.plan_start, plan_end: o.plan_end } : {}); }); // v58: keep the planned dates
+        const out = list.map((x) => { const o = old.find((y) => y.scope === x.scope) || {}; const changed = o.progress !== x.progress || o.weight !== x.weight; return Object.assign({ scope: x.scope, weight: x.weight, progress: x.progress, by: changed ? u.id : (o.by || u.id), at: changed ? now : (o.at || now) }, o.plan_start ? { plan_start: o.plan_start, plan_end: o.plan_end } : {}, o.curve ? { curve: o.curve } : {}); }); // v58: keep the planned dates
         const v = { scopes: out, progress: overallProgress(out) }; const st = f.querySelector('select[name="status"]'); if (st) v.status = st.value;
-        const b = f.querySelector("button[type=submit]"); b.disabled = true;
-        try { await patch("projects", p.id, v, p.code + " progress " + v.progress + "% (" + out.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")"); closeModal(); render(); toast("Progress saved: " + v.progress + "%"); }
-        catch (err) { b.disabled = false; toast(err.message, true); }
+        // v93: the typed % is this week's progress row too (one source for the S-curve). Steps done last week stay ticked.
+        const we = curWeekEnd(), snap = snapAt(p.id, we), sp = (sc) => snap && (snap.packages || []).find((y) => y.scope === sc), prevS = snapBefore(p.id, we), pp = (sc) => prevS && (prevS.packages || []).find((y) => y.scope === sc);
+        const pk = out.map((x) => { const o = sp(x.scope), steps = o && stepsPct(x.scope, o.steps_done) === x.progress ? o.steps_done : stepsKeep(x.scope, x.progress, (pp(x.scope) || {}).steps_done); return { scope: x.scope, weight: x.weight, steps_done: steps, progress: x.progress, typed: stepsPct(x.scope, steps) !== x.progress }; });
+        // below last week's %: refused for site engineers; the PM / QS / MD type a reason (kept in the row's history)
+        const low = v93Missing("progress_snapshots") ? [] : belowFloor(p, we, pk);
+        let hist = [];
+        if (low.length) {
+          const lowTxt = low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ");
+          if (!canFixLocked(me(), p)) { toast("Progress cannot go below last week's saved progress (" + lowTxt + "). Ask the PM, QS or MD to correct it.", true); return; }
+          const w = f.querySelector(".sc-why"), why = w ? String(w.value || "").trim() : "";
+          if (!why) {
+            if (!w) f.querySelector(".form-actions").insertAdjacentHTML("beforebegin", `<div class="sc-whyw"><p class="warnline">Lower than last week: ${esc(lowTxt)}. This is a correction.</p><label class="field"><span>Reason for the correction *</span><input class="sc-why" maxlength="160" placeholder="Example: ticked by mistake, work redone"></label></div>`);
+            trNow(f); toast("Write the reason for the correction.", true); const wi = f.querySelector(".sc-why"); if (wi) wi.focus(); return;
+          }
+          const at = nowIso(); hist = low.map((x) => ({ at, by: me().id, scope: x.scope, step: "", from: x.from, to: x.to, reason: why.slice(0, 160) }));
+        }
+        const b = f.querySelector("button[type=submit]"); b.disabled = true; busy = true;
+        try {
+          // the progress row first, then the project (a retry after a failed project save does not write the row twice)
+          const key = JSON.stringify(pk);
+          if (snapDone !== key) { await putSnapshot(byId("projects", p.id) || p, we, pk, hist, p.code + " progress week ending " + we + ": " + r1(weightedPct(pk)) + "% (Update progress)"); snapDone = key; }
+          await patch("projects", p.id, v, p.code + " progress " + v.progress + "% (" + out.map((x) => x.scope + " " + x.progress + "%").join(", ") + ")");
+          closeModal(); render(); toast("Progress saved: " + v.progress + "%");
+        }
+        catch (err) { busy = false; b.disabled = false; toast(err.message, true); }
       });
     };
     openModal("Progress · " + p.code, body(), wire);
+  }
+
+  // ================= v93 (asked by Jack): Progress this week (phone first) =================
+  // Each trade has fixed steps (GID.PROGRESS_STEPS); ticking a step adds its % to the trade. One progress row per project and week
+  // (cut-off Sunday 23:59). Steps saved in an earlier (closed) week are locked; the PM / QS / MD may untick one with a reason.
+  function progressWeek(p) {
+    const u = me();
+    if (!p || !canUpdateProgress(u, p)) { toast("You cannot update progress on this project.", true); return; }
+    const W = tradeWeights(p);
+    if (!W.length) { toast("No trades set for this project yet. Ask the PM or QS to choose them (Update progress).", true); return; }
+    const we = curWeekEnd(), mon = isoAdd(we, -6), cur = snapAt(p.id, we), prev = snapBefore(p.id, we), any = snapsOf(p.id).length > 0, fixer = canFixLocked(u, p);
+    const S = scurveData(p), weekN = S && S.cur >= 0 ? S.cur + 1 : weekNo(mon), planWk = plannedFor(p, we);
+    const pkOf = (snap, sc) => snap && (snap.packages || []).find((y) => y.scope === sc);
+    const T = W.map((x, i) => {
+      const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, cp = pkOf(cur, x.scope), pp = pkOf(prev, x.scope);
+      let done, typed = null, old = new Set();
+      if (cp) { done = new Set(cp.steps_done || []); if (cp.typed) typed = Number(cp.progress) || 0; }
+      else if (pp) { done = new Set(pp.steps_done || []); if (pp.typed) typed = Number(pp.progress) || 0; }
+      else { const base = Number(sc.progress) || 0; done = new Set(stepsFor(x.scope, base)); old = new Set(done); if (base && stepsPct(x.scope, done) !== base) typed = base; }
+      const last = pp ? Number(pp.progress) || 0 : any ? 0 : Number(sc.progress) || 0;
+      return { scope: x.scope, weight: x.weight, steps: stepsOf(x.scope), done, locked: new Set(pp ? pp.steps_done || [] : []), old, typed, touched: false, last, open: i === 0, fix: "" };
+    });
+    let hist = [], gWhy = false, gWhyVal = "", snapDone = "";
+    const pctOf = (t) => (t.typed != null && !t.touched ? t.typed : stepsPct(t.scope, t.done));
+    const projPct = () => weightedPct(T.map((t) => ({ weight: t.weight, progress: pctOf(t) })));
+    const lastPct = prev ? Number(prev.actual) || 0 : any ? null : Number(p.progress) || 0;
+    let busy = false;
+    const card = (t, i) => { const pc = pctOf(t), ch = r1(pc - t.last);
+      return `<div class="prw-card${t.open ? " open" : ""}"><button type="button" class="prw-th" data-t="${i}" aria-expanded="${t.open}">
+          <span class="prw-tt"><b>${esc(t.scope)}</b><b class="prw-pc">${r1(pc)}%</b></span>
+          <small>weight ${r1(t.weight)}% · ${ch > 0 ? "+" + ch + "% this week" : ch < 0 ? "−" + Math.abs(ch) + "% this week" : "no change this week"}</small>
+          <span class="prw-bar"><i style="width:${Math.max(0, Math.min(100, pc))}%"></i></span></button>
+        ${t.open ? `<div class="prw-steps">${t.typed != null && !t.touched ? `<p class="prw-typed">Typed as ${r1(t.typed)}% before. Tick the steps to replace it.</p>` : ""}${t.steps.map((st) => { const on = t.done.has(st.key), lock = t.locked.has(st.key);
+          const note = lock && on ? "done in an earlier week (locked)" : lock && !on ? "unticked (correction)" : on && t.old.has(st.key) ? "from the progress saved before" : on ? "ticked this week" : "";
+          return `<button type="button" class="prw-step${on ? " on" : ""}${lock && on ? " lock" : ""}" data-t="${i}" data-k="${esc(st.key)}" aria-pressed="${on}"><span class="prw-box" aria-hidden="true">${on ? "✓" : ""}</span><span class="prw-sn">${esc(st.name)}${note ? `<small>${esc(note)}</small>` : ""}</span><b>${esc(st.pct)}%</b></button>
+            ${t.fix === st.key ? `<div class="prw-fix"><label class="field"><span>Reason for the correction *</span><input class="prw-why" maxlength="160" placeholder="Example: ticked by mistake, work redone"></label><div class="prw-fixb"><button type="button" class="btn small" data-fixno="${i}">Cancel</button><button type="button" class="btn small primary" data-fixok="${i}">Untick</button></div></div>` : ""}`; }).join("")}</div>` : ""}</div>`; };
+    const body = () => { const pp = projPct();
+      return `<div class="prw"><div class="prw-ban"><span>Project week ${weekN} · ${esc(fmtDate(mon))} – ${esc(fmtDate(we))}</span><b>Closes Sunday 23:59</b></div>
+        <div class="prw-sum"><div class="prw-ring" style="--p:${Math.max(0, Math.min(100, pp)) * 3.6}deg"><b>${r1(pp)}%</b></div>
+          <div><b>Project progress</b><small>Last week ${lastPct == null ? "—" : r1(lastPct) + "%"} · plan this week ${planWk == null ? "—" : r1(planWk) + "%"}</small></div></div>
+        <p class="muted small prw-help">Tick each step that is finished and checked. The % adds up by itself.</p>
+        ${T.map(card).join("")}
+        ${gWhy ? `<div class="prw-fix"><label class="field"><span>Reason for the correction *</span><input class="prw-gwhy" maxlength="160" value="${esc(gWhyVal)}" placeholder="Example: ticked by mistake, work redone"></label><small>Lower than last week's saved progress: this is a correction.</small></div>` : ""}
+        <div class="form-actions prw-acts"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="button" class="btn primary" id="prw-save">Save progress</button></div></div>`; };
+    const paint = (m) => { const b = m.querySelector(".modal-body"), top = b.scrollTop; { const gi = b.querySelector(".prw-gwhy"); if (gi) gWhyVal = gi.value; } b.innerHTML = body(); trNow(b); b.scrollTop = top; const fi = b.querySelector(".prw-why"); if (fi) fi.focus({ preventScroll: true }); };
+    const save1 = async (m, btnEl) => {
+      if (busy) return; busy = true; btnEl.disabled = true;
+      try {
+        const fresh = byId("projects", p.id) || p;
+        if (!canUpdateProgress(me(), fresh)) throw new Error("You cannot update progress on this project.");
+        if (curWeekEnd() !== we) { closeModal(); render(); toast("The week closed while this window was open. Open Progress this week again.", true); return; }
+        const pk = T.map((t) => ({ scope: t.scope, weight: t.weight, steps_done: t.steps.filter((st) => t.done.has(st.key)).map((st) => st.key), progress: pctOf(t), typed: t.typed != null && !t.touched && t.typed !== stepsPct(t.scope, t.done) }));
+        // below last week's % (for example last week was a typed %): site engineers cannot; PM / QS / MD write a reason
+        const low = v93Missing("progress_snapshots") ? [] : belowFloor(fresh, we, pk).filter((x) => !hist.some((h) => h.scope === x.scope));
+        if (low.length) {
+          const lowTxt = low.map((x) => x.scope + " " + x.from + "% → " + x.to + "%").join(", ");
+          if (!canFixLocked(me(), fresh)) throw new Error("Progress cannot go below last week's saved progress (" + lowTxt + "). Ask the PM, QS or MD to correct it.");
+          const gi = m.querySelector(".prw-gwhy"); if (gi) gWhyVal = gi.value;
+          const why = String(gWhyVal || "").trim();
+          if (!why) { gWhy = true; busy = false; btnEl.disabled = false; paint(m); const wi = m.querySelector(".prw-gwhy"); if (wi) wi.focus(); toast("Write the reason for the correction.", true); return; }
+          const at = nowIso(); low.forEach((x) => hist.push({ at, by: me().id, scope: x.scope, step: "", from: x.from, to: x.to, reason: why.slice(0, 160) }));
+        }
+        const a = r1(weightedPct(pk)), key = JSON.stringify(pk);
+        if (snapDone !== key) { await putSnapshot(fresh, we, pk, hist, p.code + " progress week ending " + we + ": " + a + "% (" + pk.map((x) => x.scope + " " + r1(x.progress) + "%").join(", ") + ")"); snapDone = key; hist = []; }   // history written once, a retry does not repeat it
+        await syncProjectProgress(fresh, pk, p.code + " progress " + a + "% (Progress this week)");
+        closeModal(); render(); toast("Progress saved: " + a + "% · counts in this week's curve");
+      } catch (err) { busy = false; btnEl.disabled = false; toast(err.message, true); }
+    };
+    openModal("Progress this week · " + p.code, body(), (m) => {
+      m.dataset.keep = "1"; const mw = m.querySelector(".modal"); if (mw) mw.classList.add("prw-modal");
+      m.querySelector(".modal-body").addEventListener("click", (e) => {
+        const el = e.target.closest("button"); if (!el || !m.contains(el)) return;
+        if (el.id === "prw-save") { save1(m, el); return; }
+        if (el.classList.contains("prw-th")) { const t = T[el.dataset.t]; t.open = !t.open; paint(m); return; }
+        if (el.dataset.fixno != null) { T[el.dataset.fixno].fix = ""; paint(m); return; }
+        if (el.dataset.fixok != null) { const t = T[el.dataset.fixok], why = String((m.querySelector(".prw-why") || {}).value || "").trim();
+          if (!why) { toast("Write the reason for the correction.", true); return; }
+          if (!canFixLocked(me(), p)) { toast("Only the PM, QS or MD can correct a step from an earlier week.", true); return; }
+          t.done.delete(t.fix); t.touched = true; hist.push({ at: nowIso(), by: u.id, scope: t.scope, step: t.fix, from: true, to: false, reason: why.slice(0, 160) }); t.fix = ""; m._dirty = true; paint(m); return; }
+        if (el.classList.contains("prw-step")) { const t = T[el.dataset.t], k = el.dataset.k;
+          if (t.locked.has(k) && t.done.has(k)) { if (!fixer) { toast("Done in an earlier week. Ask the PM or QS to correct it."); return; } t.fix = t.fix === k ? "" : k; paint(m); return; }
+          if (t.done.has(k)) t.done.delete(k); else t.done.add(k); t.touched = true; m._dirty = true;
+          if (t.locked.has(k) && t.done.has(k)) { const i = hist.findIndex((h) => h.scope === t.scope && h.step === k); if (i >= 0) hist.splice(i, 1); }
+          paint(m); }
+      });
+    });
+  }
+  // the projects where this person can tick progress (site engineers: their own projects)
+  const progressProjects = (u) => myProjects(u).filter((p) => !p.removed_at && ["Active", "On hold"].includes(p.status) && scopesOf(p).length && canUpdateProgress(u, p));
+  function progressPick(u) {
+    const list = progressProjects(u); if (!list.length) return;
+    if (list.length === 1) { progressWeek(list[0]); return; }
+    openModal("Progress this week", `<p class="muted small">Choose the project.</p><div class="prw-pick">${list.map((p) => `<button type="button" class="btn" data-act="${act(() => { const x = byId("projects", p.id); dropModal(); progressWeek(x); })}"><b>${esc(p.code)}</b> ${esc(p.name)}<small>${esc(pc1(p.progress))}</small></button>`).join("")}</div>`);
   }
 
   // Opening a project goes to its own page with tabs
@@ -3550,7 +3971,7 @@
   function openProjectModal(p) {
     const u = me();
     const canEdit = canManageProject(u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Planned dates", () => planDates(p)) : "")
+    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), canEdit ? "" : "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p)) : "") + (canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p)) : "")
       + (canEdit ? btn("Manage team", () => manageTeam(p), "primary") + btn("Project settings", () => projectSettings(p)) : btn("Org chart", () => openProjectOrg(p)));
     const li = (m) => `<li>${esc(staffName(m.staff_id))} · <small>${esc(m.role)}</small></li>`;
     const last = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date)))[0];
@@ -7799,9 +8220,9 @@
     return { requests: db.requests.filter((r) => r.project_id === pid && r.status === "Pending").length, qaqc: db.defects.filter((f) => f.project_id === pid && f.status !== "Closed").length,
       safety: db.safety.filter((s) => s.project_id === pid && s.status === "Open").length, vo: db.variations.filter((v) => v.project_id === pid && ["Raised", "Priced", "PM checked", "MD approved", "Sent to client"].includes(v.status)).length };
   }
-  function planPct(p) { if (!p.start_date || !p.end_date) return null; const a = new Date(p.start_date).getTime(), b = new Date(p.end_date).getTime(); return Math.max(0, Math.min(100, Math.round((Date.now() - a) * 100 / Math.max(1, b - a)))); }
+  function planPct(p) { const S = scurveData(p); return S ? S.planNow : null; }   // v93: one planned % everywhere (S-curve planNow)
   function projectOverview(u, p) {
-    const L = costLinesOf(p.id), cu = pct(sum(L, (l) => l.actual), sum(L, (l) => l.budget)), plan = planPct(p), gap = plan == null ? 0 : Number(p.progress) - plan;
+    const L = costLinesOf(p.id), cu = pct(sum(L, (l) => l.actual), sum(L, (l) => l.budget)), SC = scurveData(p), plan = SC ? SC.planNow : null, gap = plan == null ? 0 : r1(Number(p.progress) - plan);
     const odDef = db.defects.filter((f) => f.project_id === p.id && f.status === "Open"), openSafe = db.safety.filter((s) => s.project_id === p.id && s.status === "Open");
     const voWait = db.variations.filter((v) => v.project_id === p.id && ["Raised", "Priced", "PM checked", "MD approved", "Sent to client"].includes(v.status));
     const reqs = db.requests.filter((r) => r.project_id === p.id && r.status === "Pending"), failT = db.tests.filter((t) => t.project_id === p.id && t.result === "Fail");
@@ -7815,15 +8236,23 @@
       exp.map((x) => [chip("Report", "n"), x.s ? x.s.name : staffName(x.m.staff_id), "Morning report not sent yet", null]));
     const lastReps = db.daily_reports.filter((d) => d.kind !== "Design" && d.project_id === p.id).sort((a, b) => String(b.submitted_at || b.report_date).localeCompare(String(a.submitted_at || a.report_date))).slice(0, 3);
     const ks = db.sub_contracts.filter((k) => k.project_id === p.id);
-    return `${kpis5([["Progress", esc(p.progress) + "%", bar(p.progress)], plan == null ? null : ["Plan today", plan + "%", gap >= 0 ? "on or ahead of plan" : Math.abs(gap) + " points behind", gap < -15 ? "r" : gap < -5 ? "o" : "g"],
+    return `${kpis5([["Progress", esc(p.progress) + "%", bar(p.progress)], plan == null ? null : ["Plan today", pc1(plan), gap >= 0 ? "on or ahead of plan" : Math.abs(gap) + " points behind", gap < -15 ? "r" : gap < -5 ? "o" : "g"],
       can(u, "cost", "view") ? ["Cost used", cu + "%", "of " + money(sum(L, (l) => l.budget)) + " budget", cu > Number(p.progress) + 15 ? "r" : cu > Number(p.progress) + 5 ? "o" : ""] : null,
       can(u, "vo", "view") ? ["Variations", "+" + money(voApproved(p.id)), voWait.length + " in progress" + (can(u, "cost", "view") ? " · contract " + money(revisedContract(p)) : "")] : null,
       ["Open issues", String(odDef.length + openSafe.length + failT.length), odDef.length + " defects · " + openSafe.length + " safety · " + failT.length + " failed tests", odDef.length + openSafe.length + failT.length ? "r" : "g"]])}
       <div class="g3"><section class="card"><div class="card-head"><h2>Needs attention on this project</h2></div>${att.length ? `<ul class="mini-l">${att.slice(0, 8).map(([c, t, s, go]) => `<li ${go ? `data-act="${act(go)}" class="click"` : ""}>${c}<span><b>${esc(t)}</b><small>${esc(s)}</small></span>${go ? '<span class="rt btn small">Open</span>' : ""}</li>`).join("")}</ul>` : '<p class="muted">Nothing waiting. 👍</p>'}</section>
       <section class="card"><div class="card-head"><h2>Progress by scope</h2>${canUpdateProgress(u, p) ? `<button class="btn small" data-act="${act(() => updateProgress(p))}">Update</button>` : ""}</div>${scopeTable(p)}</section></div>
+      ${projScurve(u, p, SC)}
       <div class="g2"><section class="card"><div class="card-head"><h2>Latest site reports</h2><a class="link" href="#" data-act="${act(() => { state.tab["p:" + p.id] = "daily"; render(); })}">View all</a></div>${lastReps.length ? `<ul class="mini-l">${lastReps.map((d) => `<li data-act="${act(() => openDaily(d))}" class="click">${chip(d.report_date === today() ? "Today" : fmtDate(d.report_date), d.report_date === today() ? "g" : "n")}<span><b>${esc(d.session || "Report")} · ${esc(d.manpower || 0)} workers</b><small>${esc(staffName(d.author_id))}${d.submitted_at ? " · " + esc(timeOf(d.submitted_at)) : ""}${d.loc_status ? " · " + esc(d.loc_status) : ""} · ${reportPhotos(d).length} photos</small></span></li>`).join("")}</ul>${gallery(lastReps.flatMap(reportPhotos).slice(0, 4), "small")}` : '<p class="muted">No site report yet.</p>'}</section>
       ${can(u, "subs", "view") ? `<section class="card"><div class="card-head"><h2>Subcontractors on this job</h2></div>${ks.length ? `<ul class="mini-l">${ks.map((k) => { const s = byId("subcontractors", k.sub_id) || {}; const r = (k.ratings || []).length ? sum(k.ratings, (x) => (x.quality + x.time + x.safety) / 3) / k.ratings.length : 0;
         return `<li data-act="${act(() => openSub(s))}" class="click"><span><b>${esc(s.name)}</b><small>${esc(k.scope)} · ${money(k.contract_value)}${k.retention_pct ? " · retention " + esc(k.retention_pct) + "%" : " · no retention"}</small></span><span class="rt"><b>${pct(kPaid(k), k.contract_value)}% paid</b><br>${r ? stars(r) : ""}</span></li>`; }).join("")}</ul>` : '<p class="muted">None yet.</p>'}</section>` : ""}</div>`;
+  }
+  // v93: the project's S-curve on its page (same box as the dashboard)
+  function projScurve(u, p, S) {
+    const head = `<div class="card-head"><h2>S-curve · planned vs actual</h2><span class="grow"></span>${canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p), "small") : ""}${canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p), "small") : ""}</div>`;
+    if (!S) return `<section class="card scurve scv-proj">${head}<p class="muted">Set the project's start and finish dates to see the S-curve.</p></section>`;
+    AFTER.push(() => { const f = document.getElementById("pscfig"); if (f) scPanelWire(f.closest(".scv-proj"), S); });
+    return `<section class="card scurve scv-proj">${head}${scPanelHtml(p, S, "pscfig")}</section>`;
   }
   function projectTeam(u, p) {
     const mem = db.project_members.filter((m) => m.project_id === p.id).map((m) => [m, byId("staff", m.staff_id)]).filter(([, s]) => s && !s.left_on);
@@ -7843,7 +8272,9 @@
       body = (canAssignSubs(u, p.id) ? `<div class="sec-h"><span></span>${btn("Assign subcontractor", () => assignSub(u, p), "primary")}</div>` : "") + (list.length ? subTable(list, p.id) : empty("No subcontractors on this project yet.")) + `<div class="sec-h"><h2>Payment certificates</h2></div>` + payTable(pays.sort((a, b) => (a.status === "Paid") - (b.status === "Paid") || String(b.period_to).localeCompare(String(a.period_to)))); }
     else if (cur === "handover") body = handoverBody(u, new Set([p.id]), p.id);
     else body = embedScreen(cur, u, p.id);
-    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p), "primary") : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Planned dates", () => planDates(p)) : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
+    // v93: Progress this week (ticks) is the main button; Plan & weights replaces Planned dates
+    const acts = (canUpdateProgress(u, p) ? btn("Update progress", () => updateProgress(p)) : "") + (canUpdateProgress(u, p) && scopesOf(p).length ? btn("Progress this week", () => progressWeek(p), "primary") : "")
+      + (canPlan(u, p) && scopesOf(p).length ? btn("Plan & weights", () => planWeights(p)) : "") + (canEditProject(u, p) ? btn("Project settings", () => projectSettings(p)) : "")
       + schedBtn(u, "projects", p, { type: "Site visit", title: "Site visit · " + p.code, location: p.name });
     return `<h1>Projects</h1><p class="muted">${esc(p.code)} · everything about this job in one place</p>
       <a class="backlink" href="#projects">‹ All projects</a>
@@ -8335,30 +8766,94 @@
     };
     draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
   }
-  // ================= v62 S-curve: planned vs actual progress (asked by Jack) =================
-  // Planned: each work package's planned start/finish and weight (Update progress → Planned dates); without them, a standard
-  // S-curve over the project's start and finish dates. Actual: the progress saved in each weekly client report, and today's progress.
+  // ================= v62 S-curve: planned vs actual progress (asked by Jack); v93: plan versions + weekly progress rows =================
+  // Planned: the frozen weekly values of the current plan version (Plan & weights); else the trades' dates on the project; else a
+  // standard S over the project dates. Actual: one point per week (week_end = Sunday) from progress_snapshots; older weekly client
+  // reports count as imported points before the first row. A closed week without a row = hollow dot and the line breaks there.
   function scurveData(p, asOf, actAsOf) {
-    const sc = (p.scopes || []).filter((x) => Number(x.weight) > 0), s0 = p.start_date, e0 = p.end_date;
+    const s0 = p && p.start_date, e0 = p && p.end_date;
     if (!s0 || !e0 || dayIdx(e0) <= dayIdx(s0)) return null;
-    const hasPlan = sc.length && sc.every((x) => x.plan_start && x.plan_end);
-    const start = weekMon(hasPlan ? sc.map((x) => x.plan_start).concat([s0]).sort()[0] : s0), end = hasPlan ? sc.map((x) => x.plan_end).concat([e0]).sort().slice(-1)[0] : e0;
-    const weeks = []; for (let d = start, i = 1; d <= end && i <= 260; d = isoAdd(d, 7), i++) weeks.push({ n: i, mon: d, sat: isoAdd(d, 5) });
+    const src = planSource(p); if (!src) return null;
+    const t = asOf || today(), tWe = sunOf(t), openWe = curWeekEnd(), plans = livePlans(p.id), pv = src.pv;
+    const frozen = pv && Array.isArray(pv.weekly) && pv.weekly.length ? new Map(pv.weekly.filter((w) => w.planned != null).map((w) => [String(w.week_end).slice(0, 10), Number(w.planned)])) : null;
+    const fz = frozen ? [...frozen.keys()].sort() : [];
+    const dated = src.pkgs.filter((x) => Number(x.weight) > 0 && x.plan_start && x.plan_end);
+    const first = [s0].concat(dated.map((x) => x.plan_start)).sort()[0], planEnd = dated.length ? dated.map((x) => x.plan_end).sort().slice(-1)[0] : e0;
+    const snaps = snapsOf(p.id).filter((x) => String(x.week_end).slice(0, 10) <= tWe);
+    let last = [e0, planEnd].concat(fz.slice(-1)).concat(snaps.length ? [String(snaps[snaps.length - 1].week_end).slice(0, 10)] : []).sort().slice(-1)[0];
+    if (p.status !== "Completed" && tWe > last && tWe <= isoAdd(last, 7 * 104)) last = tWe;   // a late project: the axis runs on to this week
+    const weeks = []; for (let we = sunOf(first), i = 1; we <= sunOf(last) && i <= 260; we = isoAdd(we, 7), i++) weeks.push({ n: i, we, mon: isoAdd(we, -6), sat: isoAdd(we, -1) });
     if (!weeks.length) return null;
-    const std = (iso) => { const t = Math.max(0, Math.min(1, (dayIdx(iso) - dayIdx(s0)) / (dayIdx(e0) - dayIdx(s0)))); return Math.round(100 * t * t * (3 - 2 * t)); };
-    weeks.forEach((w) => { w.plan = hasPlan ? plannedProject(sc, w.sat) : std(w.sat); });
-    const t = asOf || today();
-    const reps = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && w.week_start <= t);
-    weeks.forEach((w) => { const r = reps.find((x) => x.week_start === w.mon); if (r) w.act = Number(r.actual) || 0; });
-    const cur = weeks.findIndex((w) => w.mon <= t && t <= isoAdd(w.mon, 6));
-    const nowAct = actAsOf != null ? Number(actAsOf) || 0 : overallProgress(p.scopes || []);
-    if (cur >= 0) weeks[cur].act = nowAct; else if (t > end) weeks[weeks.length - 1].act = nowAct;
-    // a line from 0 at the first week to every known point
-    if (weeks[0].act == null) weeks[0].act = 0;
-    const planNow = hasPlan ? plannedProject(sc, t) : std(t);
-    let behindWeeks = null;
-    if (planNow != null && nowAct < planNow) { const at = weeks.findIndex((w) => w.plan != null && w.plan >= nowAct); if (at >= 0 && cur >= 0) behindWeeks = Math.max(0, cur - at); }
-    return { weeks, hasPlan, cur, nowAct, planNow, behindWeeks, end };
+    const planOfWeek = (we) => { if (frozen) { if (frozen.has(we)) return frozen.get(we); if (fz.length && we < fz[0]) return 0; if (fz.length && we > fz[fz.length - 1]) return 100; } return planAt(src.pkgs, we); };
+    const prev = plans.length > 1 ? plans[plans.length - 2] : null, prevMap = prev && Array.isArray(prev.weekly) ? new Map(prev.weekly.filter((w) => w.planned != null).map((w) => [String(w.week_end).slice(0, 10), Number(w.planned)])) : null;
+    const pk = prevMap ? [...prevMap.keys()].sort() : [];
+    weeks.forEach((w) => {
+      const v = planOfWeek(w.we); w.plan = v == null ? null : r1(v);
+      if (prevMap) w.old = prevMap.has(w.we) ? r1(prevMap.get(w.we)) : pk.length && w.we < pk[0] ? 0 : pk.length && w.we > pk[pk.length - 1] ? 100 : null;
+      const h = holInRange(w.mon, w.we); if (h.length) w.hol = h.join(", ");
+    });
+    // actual
+    const byWe = new Map(snaps.map((x) => [String(x.week_end).slice(0, 10), x])), firstSnap = snaps.length ? String(snaps[0].week_end).slice(0, 10) : null;
+    const imp = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && isoAdd(w.week_start, 6) <= tWe);
+    weeks.forEach((w) => {
+      const x = byWe.get(w.we);
+      if (x) { w.act = r1(x.actual); w.imported = !!x.imported; w.by = x.updated_by || x.entered_by || ""; return; }
+      if (!firstSnap || w.we < firstSnap) { const r = imp.find((y) => isoAdd(y.week_start, 6) === w.we); if (r) { w.act = r1(r.actual); w.imported = true; w.by = r.prepared_by || ""; } }
+    });
+    const cur = weeks.findIndex((w) => w.we === tWe);
+    if (actAsOf != null && cur >= 0 && weeks[cur].act == null) weeks[cur].act = r1(actAsOf);
+    let firstAct = weeks.findIndex((w) => w.act != null);
+    // a project from before v93 with no row and no weekly report: its saved progress is shown as one point this week
+    if (firstAct < 0 && cur >= 0 && Number(p.progress) > 0 && tWe === openWe) { weeks[cur].act = r1(p.progress); weeks[cur].cache = true; firstAct = cur; }
+    // closed weeks without a row after the first point: hollow, the line breaks there (never drawn through)
+    const lastIdx = cur >= 0 ? cur : weeks.length - 1;
+    if (firstAct >= 0) for (let i = firstAct + 1; i <= lastIdx; i++) { const w = weeks[i]; if (w.act == null && w.we < openWe) w.miss = true; }
+    let nowIdx = -1; for (let i = 0; i <= lastIdx; i++) if (weeks[i].act != null) nowIdx = i;
+    const nowAct = nowIdx >= 0 ? weeks[nowIdx].act : r1(p.progress);
+    const pn = plannedFor(p, t), planNow = pn == null ? null : r1(pn);
+    let behindWeeks = null, aheadWeeks = null;
+    const ref = cur >= 0 ? cur : lastIdx;
+    if (planNow != null && nowAct < planNow) { const at = weeks.findIndex((w) => w.plan != null && w.plan >= nowAct); if (at >= 0) behindWeeks = Math.max(0, ref - at); }
+    if (planNow != null && nowAct > planNow) { const at = weeks.findIndex((w) => w.plan != null && w.plan >= nowAct); if (at >= 0) aheadWeeks = Math.max(0, at - ref); }
+    const v1 = plans[0], v1Finish = v1 && Array.isArray(v1.packages) && v1.packages.some((x) => x.plan_end) ? v1.packages.map((x) => x.plan_end).filter(Boolean).sort().slice(-1)[0] : null;
+    return { weeks, hasPlan: src.src !== "std", src: src.src, ver: pv ? pv.version : null, verAt: pv ? pv.created_at : null, prevVer: prev ? prev.version : null, prevAt: prev ? prev.created_at : null,
+      cur, nowIdx, nowAct, planNow, diff: planNow == null ? null : r1(nowAct - planNow), behindWeeks, aheadWeeks, end: last, finish: planEnd, v1Finish, openWe, tWe };
+  }
+  const wkWord = (n) => (n === 1 ? "1 week" : n + " weeks");
+  // "about N weeks behind" / "ahead" / "on plan"
+  function scNoteOf(S) {
+    if (!S || S.diff == null) return "";
+    if (S.diff < 0) return S.behindWeeks ? "about " + wkWord(S.behindWeeks) + " behind" : "behind plan";
+    if (S.diff > 0) return S.aheadWeeks ? "about " + wkWord(S.aheadWeeks) + " ahead" : "ahead of plan";
+    return "on plan";
+  }
+  let SC_OLD = true;   // Show / Hide old plan (the previous plan version as a faint dotted line)
+  // the S-curve box (dashboard tab and project page): 4 numbers, legend, chart, the line under it for a tapped week
+  function scPanelHtml(p, S, figId) {
+    const kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
+    const v = S.diff, nw = S.nowIdx >= 0 ? S.weeks[S.nowIdx] : null;
+    const actSub = !nw ? "" : nw.cache ? "progress saved before weekly ticks" : nw.we === S.openWe ? "week " + nw.n + " · closes Sun " + fmtDate(nw.we) : "week " + nw.n + " (closed)";
+    const finSub = S.v1Finish && S.ver > 1 && S.v1Finish !== S.finish ? "version 1 said " + fmtDate(S.v1Finish) : S.cur >= 0 ? "week " + (S.cur + 1) + " of " + S.weeks.length : "";
+    const plSub = S.src === "plan" ? "plan version " + esc(S.ver) : S.src === "scopes" ? "from the trades' dates" : "standard S (no plan yet)";
+    const hasOld = S.weeks.some((w) => w.old != null), hasHol = S.weeks.some((w) => w.hol), hasMiss = S.weeks.some((w) => w.miss);
+    return `<div class="apks sc4">${kp("Planned to date", pc1(S.planNow), plSub)}${kp("Actual (ticked)", pc1(S.nowAct), actSub, "ok")}
+        ${kp("Difference", v == null ? "—" : sgn1(v), v == null ? "" : v >= 0 ? esc(scNoteOf(S)) : `<span class="dn">${esc(scNoteOf(S))}</span>`, v == null ? "" : v >= 0 ? "ok" : "bad")}
+        ${kp("Planned finish", fmtDate(S.finish), finSub)}</div>
+      <div class="legend-row scv-leg"><span><i class="scv-k pl"></i>${S.src === "plan" ? "Planned (version " + esc(S.ver) + ", saved " + esc(fmtDate(dateInPP(S.verAt || nowIso()))) + ")" : "Planned"}</span>
+        ${hasOld ? `<span class="scv-oldk"${SC_OLD ? "" : " hidden"}><i class="scv-k old"></i>Old plan (version ${esc(S.prevVer)})</span>` : ""}
+        <span><i class="scv-k ac"></i>Actual (one point each Sunday)</span>${hasMiss ? `<span><i class="scv-k miss"></i>Week with no progress saved</span>` : ""}
+        ${hasHol ? `<span><i class="scv-k hol"></i>Holiday, not counted</span>` : ""}<span><i class="scv-k now"></i>This week</span>
+        ${hasOld ? `<button type="button" class="btn small scv-oldb">${SC_OLD ? "Hide old plan" : "Show old plan"}</button>` : ""}</div>
+      <div class="fig" id="${figId}"><svg role="img" aria-label="${esc(trTxt("S-curve"))}"></svg><div class="tip"></div></div>
+      <p class="scv-info" aria-live="polite"></p>
+      <p class="muted small">${S.src === "plan" ? "Planned line from Plan & weights (weights from the BOQ, each trade's dates)." : S.src === "scopes" ? "Planned line from each trade's planned dates and weight. Save it in Plan & weights to keep it fixed." : "Standard S-curve from the project dates. Set the plan in Plan & weights on the project page."} Every day counts except Khmer New Year and Pchum Ben. The week closes Sunday 23:59.</p>`;
+  }
+  // after the panel is on the page: draw the chart and wire Show / Hide old plan
+  function scPanelWire(root, S) {
+    if (!root) return; const f = root.querySelector(".fig"); if (!f) return;
+    scurveChart(f, S);
+    const ob = root.querySelector(".scv-oldb");
+    if (ob) ob.onclick = () => { SC_OLD = !SC_OLD; ob.textContent = trTxt(SC_OLD ? "Hide old plan" : "Show old plan"); const k = root.querySelector(".scv-oldk"); if (k) k.hidden = !SC_OLD; if (f._scDraw) f._scDraw(); };
   }
   function scurveBox(u, projs) {
     const list = projs.filter((p) => ["Active", "On hold"].includes(p.status) && p.start_date && p.end_date);
@@ -8366,53 +8861,81 @@
     const pid = list.some((p) => p.id === state.tab.scurveP) ? state.tab.scurveP : list[0].id, p = byId("projects", pid), S = scurveData(p);
     const sel = `<select class="sc-p" aria-label="Project" data-change-tab="scurveP">${list.map((x) => `<option value="${esc(x.id)}" ${x.id === pid ? "selected" : ""}>${esc(projLabel(x.id))}</option>`).join("")}</select>`;
     if (!S) return `<section class="card c12 scurve"><div class="card-head"><h2>S-curve</h2>${sel}</div><p class="muted">Set the project's start and finish dates to see the S-curve.</p></section>`;
-    const v = S.planNow == null ? null : S.nowAct - S.planNow, wkNow = S.cur >= 0 ? S.cur + 1 : null;
-    const kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
-    AFTER.push(() => { const el = $("#scfig"); if (el) scurveChart(el, S); });
-    return `<section class="card c12 scurve"><div class="card-head"><h2>S-curve · planned vs actual</h2>${sel}</div>
-      <div class="apks sc4">${kp("Planned to date", S.planNow == null ? "—" : S.planNow + "%")}${kp("Actual to date", S.nowAct + "%", "", "ok")}
-        ${kp("Variance", v == null ? "—" : (v >= 0 ? "+" : "−") + Math.abs(v) + "%", v == null ? "" : v >= 0 ? "on or ahead of plan" : `<span class="dn">${S.behindWeeks ? "about " + S.behindWeeks + (S.behindWeeks === 1 ? " week" : " weeks") + " behind" : "behind plan"}</span>`, v == null ? "" : v >= 0 ? "ok" : "bad")}
-        ${kp("Planned finish", fmtDate(p.end_date), wkNow ? "week " + wkNow + " of " + S.weeks.length : "")}</div>
-      <div class="legend-row"><span><i style="background:#9fb3a5"></i>Planned</span><span><i style="background:var(--good)"></i>Actual</span><span><i style="background:var(--bad)"></i>Today</span></div>
-      <div class="fig" id="scfig"><svg role="img" aria-label="S-curve"></svg><div class="tip"></div></div>
-      <p class="muted small">${S.hasPlan ? "Planned line from each work package's planned dates and weight." : "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan."} Actual from the weekly client reports and today's progress.</p></section>`;
+    AFTER.push(() => { const el = $("#scfig"); if (el) scPanelWire(el.closest(".scurve"), S); });
+    return `<section class="card c12 scurve"><div class="card-head"><h2>S-curve · planned vs actual</h2>${sel}</div>${scPanelHtml(p, S, "scfig")}</section>`;
   }
   function scurveGeo(S, W, H) {
     const pad = { l: 42, r: 12, t: 14, b: 28 }, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, n = S.weeks.length;
     return { pad, iw, ih, n, X: (i) => pad.l + (n < 2 ? iw / 2 : (i / (n - 1)) * iw), Y: (v) => pad.t + ih - (v / 100) * ih };
   }
-  // the S-curve drawing itself (dashboard, weekly PDF and slides); colours as plain values so it also works outside the app page
-  function scurveSvg(S, W, H, todayLabel, col) {
-    const C = Object.assign({ line: "var(--line)", muted: "var(--muted)", good: "var(--good)", bad: "var(--bad)" }, col || {});
-    const { pad, iw, ih, n, X, Y } = scurveGeo(S, W, H), W8 = S.weeks;
+  // the S-curve drawing itself (dashboard, project page, weekly PDF and slides); colours as plain values so it also works outside the app page
+  function scurveSvg(S, W, H, todayLabel, col, opt) {
+    const C = Object.assign({ line: "var(--line)", muted: "var(--muted)", good: "var(--good)", bad: "var(--bad)", plan: "#8fa597", old: "#b9c9bd", hol: "#fff3dc", holInk: "#9a5800", dotIn: "#ffffff" }, col || {});
+    const o = Object.assign({ old: true, sel: -1, km: !!(window.I18N && I18N.lang === "km") }, opt || {});
+    // holiday names in Khmer: the Khmer name kept with the holiday (HR list), else the translator
+    const holName = (nm) => !o.km ? nm : String(nm).split(", ").map((x) => { const h = (db.holidays || []).find((y) => y.name === x && y.name_km); return h ? h.name_km : trTxt(x); }).join(", ");
+    const { pad, iw, ih, n, X, Y } = scurveGeo(S, W, H), W8 = S.weeks, step = n < 2 ? iw : iw / (n - 1);
     const every = Math.max(1, Math.ceil(n / (W < 480 ? 5 : 10)));
-    const pl = W8.map((w, i) => w.plan == null ? null : [X(i), Y(w.plan)]).filter(Boolean), ac = W8.map((w, i) => w.act == null ? null : [X(i), Y(w.act)]).filter(Boolean);
     const path = (pts) => pts.map((q, i) => (i ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1)).join("");
-    return [0, 25, 50, 75, 100].map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${C.line}"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${t}%</text>`).join("")
+    // holiday weeks shaded (the week up to that Sunday), name once per run on wide charts
+    const hol = W8.map((w, i) => { if (!w.hol) return ""; const x0 = Math.max(pad.l, X(i) - step), x1 = X(i), lab = W >= 480 && (!W8[i - 1] || W8[i - 1].hol !== w.hol);
+      return `<rect x="${x0.toFixed(1)}" y="${pad.t}" width="${Math.max(2, x1 - x0).toFixed(1)}" height="${ih}" fill="${C.hol}"/>` + (lab ? `<text x="${x1.toFixed(1)}" y="${pad.t + ih - 5}" text-anchor="end" font-size="10" font-weight="700" fill="${C.holInk}">${esc(holName(w.hol))}</text>` : ""); }).join("");
+    const pl = W8.map((w, i) => w.plan == null ? null : [X(i), Y(w.plan)]).filter(Boolean), old = o.old ? W8.map((w, i) => w.old == null ? null : [X(i), Y(w.old)]).filter(Boolean) : [];
+    // actual: one path per run of weeks with a point (a missed week breaks the line)
+    const runs = []; let run = [];
+    W8.forEach((w, i) => { if (w.act != null) run.push([X(i), Y(w.act)]); else { if (run.length) runs.push(run); run = []; } }); if (run.length) runs.push(run);
+    const missY = (i) => { let a = null, b = null; for (let j = i - 1; j >= 0; j--) if (W8[j].act != null) { a = W8[j].act; break; } for (let j = i + 1; j < n; j++) if (W8[j].act != null) { b = W8[j].act; break; } return Y(a != null && b != null ? (a + b) / 2 : a != null ? a : b != null ? b : 0); };
+    const dots = W8.map((w, i) => { const sel = i === o.sel;
+      if (w.act != null) return `<circle class="scv-dot" data-i="${i}" cx="${X(i).toFixed(1)}" cy="${Y(w.act).toFixed(1)}" r="${sel ? 6.5 : 4}" fill="${C.good}" fill-opacity="${w.imported ? 0.55 : 1}" stroke="${C.dotIn}" stroke-width="1.5"/>`;
+      if (w.miss) return `<circle class="scv-dot" data-i="${i}" cx="${X(i).toFixed(1)}" cy="${missY(i).toFixed(1)}" r="${sel ? 6.5 : 4.5}" fill="${C.dotIn}" stroke="${C.good}" stroke-width="2"/>`;
+      return ""; }).join("");
+    return hol + [0, 25, 50, 75, 100].map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="${C.line}"/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="${C.muted}">${t}%</text>`).join("")
         + W8.map((w, i) => (i % every === 0 || i === n - 1) ? `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="${C.muted}">W${w.n}</text>` : "").join("")
-        + (ac.length > 1 ? `<path d="${path(ac)} L${ac[ac.length - 1][0]} ${Y(0)} L${ac[0][0]} ${Y(0)} Z" fill="${C.good}" opacity=".08"/>` : "")
-        + `<path d="${path(pl)}" fill="none" stroke="#9fb3a5" stroke-width="2.5" stroke-dasharray="7 6"/>`
-        + `<path d="${path(ac)}" fill="none" stroke="${C.good}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`
-        + ac.map((q) => `<circle cx="${q[0]}" cy="${q[1]}" r="3.5" fill="${C.good}" stroke="#fff" stroke-width="1.5"/>`).join("")
-
-        + (S.cur >= 0 ? `<line x1="${X(S.cur)}" x2="${X(S.cur)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${C.bad}" stroke-dasharray="3 4"/><text x="${X(S.cur) + (X(S.cur) > W - 90 ? -6 : 6)}" y="${pad.t + 12}" text-anchor="${X(S.cur) > W - 90 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${C.bad}">${esc(todayLabel)}${S.cur + 1}</text>` : "");
+        + (old.length > 1 ? `<path d="${path(old)}" fill="none" stroke="${C.old}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>` : "")
+        + (pl.length ? `<path d="${path(pl)}" fill="none" stroke="${C.plan}" stroke-width="2.5" stroke-dasharray="8 6"/>` : "")
+        + runs.filter((r) => r.length > 1).map((r) => `<path d="${path(r)}" fill="none" stroke="${C.good}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join("")
+        + (S.cur >= 0 ? `<line x1="${X(S.cur)}" x2="${X(S.cur)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="${C.bad}" stroke-dasharray="3 4"/><text x="${X(S.cur) + (X(S.cur) > W - 90 ? -6 : 6)}" y="${pad.t + 12}" text-anchor="${X(S.cur) > W - 90 ? "end" : "start"}" font-size="11.5" font-weight="700" fill="${C.bad}">${esc(todayLabel)}${S.cur + 1}</text>` : "")
+        + dots;
+  }
+  // the line under the chart for one week (pieces in their own spans so each can be put into Khmer)
+  function scWeekInfo(S, i) {
+    const w = S.weeks[i]; if (!w) return "";
+    const sp = (x) => `<span>${esc(x)}</span>`, parts = [];
+    if (w.miss) return `<b>${esc("Week " + w.n)}</b> · ${sp("no progress saved before Sunday")} · ${sp("the line is not drawn through this week")}`;
+    const open = w.we === S.openWe, head = open ? "Week " + w.n : w.we < S.openWe ? "Week " + w.n + " (closed Sunday)" : "Week " + w.n;
+    if (w.act != null) parts.push(sp("actual " + r1(w.act) + "%"));
+    if (w.plan != null) parts.push(sp("planned " + r1(w.plan) + "%"));
+    if (w.act != null && w.by && !w.cache) parts.push(sp((w.imported ? "from the weekly report by " : "ticked by ") + staffName(w.by)));
+    if (w.cache) parts.push(sp("progress saved before weekly ticks"));
+    if (w.hol) parts.push(sp(w.hol + " (not counted)"));
+    if (open) parts.push(sp("still open until Sunday 23:59"));
+    return `<b>${esc(head)}</b>${parts.length ? " · " + parts.join(" · ") : ""}`;
   }
   function scurveChart(el, S) {
     const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), W8 = S.weeks;
+    const info = el.parentElement ? el.parentElement.querySelector(".scv-info") : null;
+    let sel = S.nowIdx >= 0 ? S.nowIdx : S.cur;
+    const setInfo = () => { if (!info) return; info.innerHTML = sel >= 0 ? scWeekInfo(S, sel) : ""; trNow(info); };
     const draw = () => {
       const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
-      const G = scurveGeo(S, W, H), { pad, iw, ih, n, X } = G;
-      svg.innerHTML = scurveSvg(S, W, H, (window.I18N && I18N.lang === "km" ? "ថ្ងៃនេះ" : "Today") + " · W")
+      const G = scurveGeo(S, W, H), { pad, iw, ih, n, X } = G, dark = document.documentElement.dataset.theme === "dark";
+      svg.innerHTML = scurveSvg(S, W, H, (window.I18N && I18N.lang === "km" ? "សប្តាហ៍នេះ" : "This week") + " · W", dark ? { hol: "rgba(255,198,107,.14)", holInk: "#ffc66b", dotIn: "#142018", plan: "#9fb3a5", old: "#4f6556" } : null, { old: SC_OLD, sel })
         + `<line class="xh" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--ink-2)" stroke-dasharray="3 3" opacity="0"/><rect class="hit" x="${pad.l - 10}" y="0" width="${iw + 20}" height="${H}" fill="transparent"/>`;
+      const idxAt = (e) => { const rr = svg.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.round(((e.clientX - rr.left - pad.l) / iw) * (n - 1)))); };
       const show = (e) => {
-        const rr = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - rr.left - pad.l) / iw) * (n - 1)))), w = W8[i];
+        const i = idxAt(e), w = W8[i];
         const xh = svg.querySelector(".xh"); xh.setAttribute("x1", X(i)); xh.setAttribute("x2", X(i)); xh.setAttribute("opacity", 1);
-        tip.innerHTML = `<b>Week ${w.n} · ${esc(fmtDate(w.mon))}</b><span><span><i style="background:#9fb3a5"></i>Planned</span>${w.plan == null ? "—" : w.plan + "%"}</span><span><span><i style="background:var(--good)"></i>Actual</span>${w.act == null ? "—" : w.act + "%"}</span>${w.act != null && w.plan != null ? `<span><span>Gap</span>${w.act - w.plan >= 0 ? "+" : "−"}${Math.abs(w.act - w.plan)}%</span>` : ""}`;
+        tip.innerHTML = `<b>Week ${w.n} · ${esc(fmtDate(w.we))}</b><span><span><i style="background:#9fb3a5"></i>Planned</span>${w.plan == null ? "—" : r1(w.plan) + "%"}</span><span><span><i style="background:var(--good)"></i>Actual</span>${w.act == null ? (w.miss ? "not saved" : "—") : r1(w.act) + "%"}</span>${w.act != null && w.plan != null ? `<span><span>Gap</span>${sgn1(w.act - w.plan)}</span>` : ""}`;
+        trNow(tip);
         let left = X(i) + 14; if (left + tip.offsetWidth > W) left = X(i) - tip.offsetWidth - 14; tip.style.left = Math.max(0, left) + "px"; tip.style.top = pad.t + "px"; tip.style.opacity = 1;
       };
-      const hit = svg.querySelector(".hit"); hit.addEventListener("pointermove", show); hit.addEventListener("pointerdown", show); hit.addEventListener("pointerleave", () => { tip.style.opacity = 0; svg.querySelector(".xh").setAttribute("opacity", 0); });
+      // tap a week: its line under the chart (the nearest week with a point or a hollow dot, else the week itself)
+      const pick = (e) => { let i = idxAt(e); const near = [0, -1, 1, -2, 2].map((d) => i + d).find((j) => W8[j] && (W8[j].act != null || W8[j].miss)); if (near != null) i = near; sel = i; draw(); setInfo(); };
+      const hit = svg.querySelector(".hit"); hit.addEventListener("pointermove", show); hit.addEventListener("pointerdown", (e) => { show(e); pick(e); }); hit.addEventListener("pointerleave", () => { tip.style.opacity = 0; const xh = svg.querySelector(".xh"); if (xh) xh.setAttribute("opacity", 0); });
     };
-    draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
+    el._scDraw = draw;
+    draw(); setInfo();
+    if (window.ResizeObserver && !el._scRO) { el._scRO = new ResizeObserver(() => el._scDraw && el._scDraw()); el._scRO.observe(svg); }
   }
   function lineChart(el, labels, series, fmt) {
     const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
@@ -8455,9 +8978,8 @@
   const CITIES = [["Phnom Penh", 11.556, 104.928], ["Siem Reap", 13.362, 103.86], ["Battambang", 13.095, 103.202], ["Sihanoukville", 10.627, 103.522], ["Kampot", 10.594, 104.164],
     ["Kampong Cham", 11.993, 105.465], ["Kratie", 12.488, 106.019], ["Stung Treng", 13.525, 105.969], ["Poipet", 13.659, 102.564], ["Koh Kong", 11.616, 102.984], ["Banlung", 13.739, 106.987], ["Takeo", 10.99, 104.785]];
   function projHealth(p) {
-    const st = Date.parse(p.start_date), en = Date.parse(p.end_date), now = Date.now();
-    const plan = isFinite(st) && isFinite(en) && en > st ? Math.max(0, Math.min(100, (now - st) / (en - st) * 100)) : null;
-    const gap = plan == null ? 0 : (Number(p.progress) || 0) - plan;
+    const S = scurveData(p), plan = S ? S.planNow : null;   // v93: the same planned % as the S-curve and the project page
+    const gap = plan == null ? 0 : r1((Number(p.progress) || 0) - plan);
     if (p.status === "Completed") return { key: "done", label: "Completed", plan, gap };
     if (p.status === "On hold") return { key: "hold", label: "On hold", plan, gap };
     return gap >= -5 ? { key: "ok", label: "On track", plan, gap } : gap >= -15 ? { key: "risk", label: "At risk", plan, gap } : { key: "late", label: "Behind", plan, gap };
@@ -8837,9 +9359,7 @@
     // S-curve numbers for each running project (used by the chip "behind plan" and the S-curve tab)
     const scInfo = projs.filter((p) => ["Active", "On hold"].includes(p.status) && p.start_date && p.end_date).map((p) => {
       const S = scurveData(p); if (!S) return { p, S: null, v: null };
-      const v = S.planNow == null ? null : S.nowAct - S.planNow; let ahead = null;
-      if (v != null && v > 0 && S.cur >= 0) { const at = S.weeks.findIndex((w) => w.plan != null && w.plan >= S.nowAct); if (at >= 0) ahead = Math.max(0, at - S.cur); }
-      return { p, S, v, ahead };
+      return { p, S, v: S.diff, ahead: S.aheadWeeks };   // v93: the same planned % as the project page and the map
     });
     const behind = scInfo.filter((x) => x.v != null && x.v < -5);
     const wk7 = isoAdd(T0, 7), AD = arapData(u, pids, ""), billsDue = AD.ap.filter((x) => x.due && x.due <= wk7).sort((a, b) => String(a.due).localeCompare(String(b.due)));
@@ -8855,7 +9375,7 @@
       { id: "draw", n: drawLate.length, label: drawLate.length === 1 ? "1 drawing with the client over 7 days" : drawLate.length + " drawings with the client over 7 days", route: "docs", open: () => goTab("docs", "docs", "register"),
         items: drawLate.map((d) => ({ a: d.doc_no + " rev " + d.revision, b: projLabel(d.project_id) + " · " + docDaysWithClient(d) + " days", go: () => openDoc(d) })) },
       { id: "plan", n: behind.length, label: behind.length === 1 ? "1 project behind plan" : behind.length + " projects behind plan", route: "projects", open: () => goTab("projects", "projects", "projects"),
-        items: behind.map((x) => ({ a: x.p.code + " " + x.p.name, b: x.S.nowAct + "% vs plan " + x.S.planNow + "%" + (x.S.behindWeeks ? " · about " + wkTxt(x.S.behindWeeks) + " behind" : ""), go: () => openProject(x.p) })) },
+        items: behind.map((x) => ({ a: x.p.code + " " + x.p.name, b: pc1(x.S.nowAct) + " vs plan " + pc1(x.S.planNow) + (x.S.behindWeeks ? " · about " + wkTxt(x.S.behindWeeks) + " behind" : ""), go: () => openProject(x.p) })) },
       { id: "bills", n: billsDue.length, label: money(sum(billsDue, (x) => x.bal)) + " bills due in 7 days", route: "finance", open: () => go("finance"),
         items: billsDue.map((x) => ({ a: (x.party || "") + (x.no ? " · " + x.no : ""), b: money(x.bal) + " · due " + fmtDate(x.due), go: x.go || (canGo("finance") ? () => go("finance") : null) })) },
       { id: "stock", n: lowItems.length, label: lowItems.length === 1 ? "1 stock item below minimum" : lowItems.length + " stock items below minimum", route: "stock", open: () => goTab("stock", "stock", "list"),
@@ -8914,29 +9434,25 @@
     }
 
     // S-curve: a list of projects; tap one to open its chart under the row (one at a time)
-    const scVar = (x) => x.v == null ? "—" : (x.v >= 0 ? "+" : "−") + Math.abs(x.v) + "%";
+    const scVar = (x) => x.v == null ? "—" : sgn1(x.v);
     const scNote = (x) => !x.S ? "no dates" : x.v == null ? "" : x.v < 0 ? (x.S.behindWeeks ? "about " + wkTxt(x.S.behindWeeks) + " behind" : "behind plan") : x.v > 0 ? (x.ahead ? "about " + wkTxt(x.ahead) + " ahead" : "ahead of plan") : "on plan";
     const scCls = (x) => x.v == null ? "" : x.v < -5 ? "bad" : x.v < 0 ? "warn" : "ok";
     const scPanel = (x) => { const S = x.S, p = x.p;
       if (!S) return `<div class="dz-scx scurve"><p class="muted">Set the project's start and finish dates to see the S-curve.</p></div>`;
-      const wkNow = S.cur >= 0 ? S.cur + 1 : null, kp = (l, val, sub, cls) => `<div class="apk ${cls || ""}"><small>${esc(l)}</small><b>${val}</b><span>${sub || "&nbsp;"}</span></div>`;
       return `<div class="dz-scx scurve"><div class="dz-sch"><b>${esc(p.code)} · S-curve</b><button type="button" class="btn small dz-scclose" data-act="${act((e, el) => scToggle(el.closest(".dz-scrow"), x))}">Close</button></div>
-        <div class="apks sc4">${kp("Planned to date", S.planNow == null ? "—" : S.planNow + "%")}${kp("Actual to date", S.nowAct + "%", "", "ok")}${kp("Variance", scVar(x), x.v == null ? "" : x.v >= 0 ? "on or ahead of plan" : `<span class="dn">${esc(scNote(x))}</span>`, x.v == null ? "" : x.v >= 0 ? "ok" : "bad")}${kp("Planned finish", fmtDate(p.end_date), wkNow ? "week " + wkNow + " of " + S.weeks.length : "")}</div>
-        <div class="legend-row"><span><i style="background:#9fb3a5"></i>Planned</span><span><i style="background:var(--good)"></i>Actual</span><span><i style="background:var(--bad)"></i>Today</span></div>
-        <div class="fig" id="scfig"><svg role="img" aria-label="S-curve"></svg><div class="tip"></div></div>
-        <p class="muted small">${S.hasPlan ? "Planned line from each work package's planned dates and weight." : "Standard S-curve from the project dates. Set planned dates for each work package (Projects → Update progress → Planned dates) for the real plan."} Actual from the weekly client reports and today's progress.</p>
+        ${scPanelHtml(p, S, "scfig")}
         <div class="tlink"><button type="button" class="link dz-linkb" data-act="${act(() => openProject(p))}">Open project ›</button></div></div>`; };
     const scToggle = (row, x) => {
       if (!row) return; const list = row.parentElement, was = row.classList.contains("on");
       list.querySelectorAll(".dz-scx").forEach((e) => e.remove()); list.querySelectorAll(".dz-scrow").forEach((r) => { r.classList.remove("on"); const b = r.querySelector(".dz-scbtn"); if (b) b.setAttribute("aria-expanded", "false"); });
       DZ.sc = was ? "" : x.p.id; if (was) return;
       row.classList.add("on"); row.querySelector(".dz-scbtn").setAttribute("aria-expanded", "true"); row.insertAdjacentHTML("beforeend", scPanel(x));
-      const pnl = row.querySelector(".dz-scx"); trNow(pnl); const f = pnl.querySelector("#scfig"); if (f && x.S) scurveChart(f, x.S);
+      const pnl = row.querySelector(".dz-scx"); trNow(pnl); if (x.S) scPanelWire(pnl, x.S);
     };
     const scOpen = scInfo.find((x) => x.p.id === DZ.sc);
-    if (scOpen && scOpen.S) AFTER.push(() => { const f = $("#scfig"); if (f) scurveChart(f, scOpen.S); });
+    if (scOpen && scOpen.S) AFTER.push(() => { const f = $("#scfig"); if (f) scPanelWire(f.closest(".dz-scx"), scOpen.S); });
     const scHtml = scInfo.length ? `<p class="muted small dz-hint">Tap a project to see its S-curve.</p><div class="dz-sclist">${scInfo.map((x) => `<div class="dz-scrow${scOpen === x ? " on" : ""}" data-sc="${esc(x.p.id)}">
-        <button type="button" class="dz-scbtn" aria-expanded="${scOpen === x}" data-act="${act((e, el) => scToggle(el.closest(".dz-scrow"), x))}"><span class="dz-scn"><b>${esc(x.p.code)} ${esc(x.p.name)}</b><small>${x.S ? `planned ${x.S.planNow == null ? "—" : x.S.planNow + "%"} · actual ${x.S.nowAct}%` : "Set the project's start and finish dates to see the S-curve."}</small></span>
+        <button type="button" class="dz-scbtn" aria-expanded="${scOpen === x}" data-act="${act((e, el) => scToggle(el.closest(".dz-scrow"), x))}"><span class="dz-scn"><b>${esc(x.p.code)} ${esc(x.p.name)}</b><small>${x.S ? `planned ${pc1(x.S.planNow)} · actual ${pc1(x.S.nowAct)}` : "Set the project's start and finish dates to see the S-curve."}</small></span>
           <span class="dz-scbar">${x.S ? bar(x.S.nowAct, x.v != null && x.v < -5) : ""}</span><span class="dz-scv ${scCls(x)}"><b>${scVar(x)}</b><small>${esc(scNote(x))}</small></span><span class="dz-chev" aria-hidden="true">›</span></button>${scOpen === x ? scPanel(x) : ""}</div>`).join("")}</div>`
       : '<p class="muted">No running project with start and finish dates yet.</p>';
 

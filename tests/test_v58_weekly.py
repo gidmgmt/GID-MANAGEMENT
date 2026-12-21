@@ -22,7 +22,7 @@ async def main():
         b = await p.chromium.launch()
         ctx = await new_context(b, viewport={"width": 1280, "height": 900}); await ctx.add_init_script(HOOK); await ctx.add_init_script(TEXTS); pg = await ctx.new_page()
         pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
-        await login(pg, "s03", "daily"); await pg.wait_for_timeout(400)
+        await login(pg, "s03", "daily"); await pg.wait_for_timeout(2000)   # let the start-up saves (document reminders, alerts, ~1.5 s) finish first, or they overwrite the photos written below
         # give last week's DEMO-101 site reports 9 photos at different times (the sheet must take the newest 6)
         await pg.evaluate(f"""(() => {{ const d = {DB}; const pp = (x) => x.toLocaleDateString('en-CA', {{ timeZone: 'Asia/Phnom_Penh' }});
           const t = new Date(pp(new Date()) + 'T12:00:00+07:00'); const dow = (t.getUTCDay() + 6) % 7; const mon = new Date(t); mon.setUTCDate(t.getUTCDate() - dow - 7);
@@ -57,7 +57,11 @@ async def main():
         check(all(x.get("plan_start") == "2026-08-01" for x in sc), "planned dates saved on the project")
         check(await pg.locator("#modal .warn-t").count() == 0, "planned progress is now worked out")
         await pg.locator("#modal .wk-p").first.fill("66")
-        await pg.click("#wk-ready"); await pg.wait_for_timeout(1200)
+        await pg.click("#wk-ready"); await pg.wait_for_timeout(600)
+        # v93: last week is closed, so changing its % is a correction: the PM types a reason
+        if await pg.locator("#modal #wk-why").count():
+            await pg.fill("#modal #wk-why", "Corrected after site walk"); await pg.click("#wk-ready")
+        await pg.wait_for_timeout(1200)
         w = await pg.evaluate(f"{DB}.weekly_reports")
         check(len(w) == 1 and w[0]["status"] == "Ready" and w[0]["planned"] is not None, f"weekly report saved ({w[0]['status'] if w else '-'}, planned {w[0].get('planned') if w else '-'})")
         sc2 = await pg.evaluate(f"{DB}.projects.find(p => p.id === 'p1').scopes")

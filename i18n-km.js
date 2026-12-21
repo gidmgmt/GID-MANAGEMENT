@@ -1519,3 +1519,120 @@ Object.assign(window.GID_KM, { "LIVE": "ផ្ទាល់", "Needs your attenti
 })();
 // v92 S-curve note: the plan sentence and the "Actual from…" sentence arrive as one piece of text
 window.GID_KM_PATTERNS.unshift([/^(.+?\.) (Actual from the weekly client reports and today's progress\.)$/, (m, tr) => { const a = window.GID_KM[m[1]], b = window.GID_KM[m[2]]; return a && b ? a + " " + b : null; }]);
+// v93 S-curve: Plan & weights (QS / PM), Progress this week (site engineers, phone), the new S-curve panel, weekly editor notes
+Object.assign(window.GID_KM, {
+  // Plan & weights
+  "Plan & weights": "ផែនការ និងទម្ងន់", "Save plan": "រក្សាទុកផែនការ", "Reset weights to BOQ": "យកទម្ងន់តាម BOQ ឡើងវិញ", "Choose trades": "ជ្រើសជំនាញ",
+  "Only the PM of the project, QS or MD can change the plan.": "មានតែ PM នៃគម្រោង QS ឬ MD ប៉ុណ្ណោះដែលអាចប្តូរផែនការបាន។",
+  "Choose the trades of this project first. Then the app drafts each trade's weight from the BOQ.": "សូមជ្រើសជំនាញនៃគម្រោងនេះជាមុនសិន។ បន្ទាប់មក កម្មវិធីនឹងគណនាទម្ងន់ជំនាញនីមួយៗពី BOQ ជាព្រាង។",
+  "The app drafts each trade's weight from the BOQ. The QS checks it, the PM sets the dates. Saving keeps the old plan line.": "កម្មវិធីគណនាទម្ងន់ជំនាញនីមួយៗពី BOQ ជាព្រាង។ QS ពិនិត្យ PM កំណត់កាលបរិច្ឆេទ។ ពេលរក្សាទុក ខ្សែផែនការចាស់នៅដដែល។",
+  "No plan saved yet": "មិនទាន់រក្សាទុកផែនការ", "Project amount": "ទឹកប្រាក់គម្រោង", "from project settings": "ពីការកំណត់គម្រោង", "BOQ uploaded": "BOQ បានដាក់ចូល",
+  "No BOQ yet": "មិនទាន់មាន BOQ", "matches the project amount ✓": "ត្រូវនឹងទឹកប្រាក់គម្រោង ✓", "Trades in the plan": "ជំនាញក្នុងផែនការ", "selected on the project": "បានជ្រើសលើគម្រោង",
+  "Weights total": "ទម្ងន់សរុប", "ready to save ✓": "អាចរក្សាទុកបាន ✓", "must be 100% to save": "ត្រូវតែ 100% ទើបរក្សាទុកបាន",
+  "Trades, weights and planned dates": "ជំនាញ ទម្ងន់ និងកាលបរិច្ឆេទផែនការ", "BOQ section(s)": "ផ្នែក BOQ", "No BOQ section found": "រកមិនឃើញផ្នែក BOQ", "BOQ amount": "ទឹកប្រាក់ BOQ",
+  "Weight (QS)": "ទម្ងន់ (QS)", "Less weight": "បន្ថយទម្ងន់", "More weight": "បង្កើនទម្ងន់", "Curve shape": "រាងខ្សែកោង",
+  "S-shape (slow · fast · slow)": "រាង S (យឺត · លឿន · យឺត)", "Even (straight)": "ស្មើ (បន្ទាត់ត្រង់)",
+  "No BOQ yet — usual split used. Upload the BOQ (Cost → Budget) and tap Reset weights to BOQ.": "មិនទាន់មាន BOQ — ប្រើការបែងចែកធម្មតា។ សូមដាក់ BOQ (ចំណាយ → ថវិកា) រួចចុច យកទម្ងន់តាម BOQ ឡើងវិញ។",
+  "The weights are set by the QS or the PM.": "ទម្ងន់កំណត់ដោយ QS ឬ PM។",
+  "All trades have the project's start and finish dates. Set each trade's own dates for a real plan.": "ជំនាញទាំងអស់មានថ្ងៃចាប់ផ្តើម និងបញ្ចប់ដូចគម្រោង។ សូមកំណត់ថ្ងៃផ្ទាល់របស់ជំនាញនីមួយៗ ដើម្បីបានផែនការពិត។",
+  "· spread evenly over the whole project (not a trade)": "· ចែកស្មើពេញរយៈពេលគម្រោង (មិនមែនជំនាញ)",
+  "· in the BOQ but not matched to a selected trade, so not in the curve": "· មានក្នុង BOQ តែមិនត្រូវនឹងជំនាញដែលបានជ្រើស ដូច្នេះមិននៅក្នុងខ្សែកោង",
+  "Reason for this version (optional)": "ហេតុផលនៃកំណែនេះ (មិនចាំបាច់)", "Example: client changed the handover date": "ឧទាហរណ៍៖ ម្ចាស់គម្រោងប្តូរថ្ងៃប្រគល់",
+  "How the weight is drafted": "របៀបគណនាទម្ងន់", "Working days": "ថ្ងៃធ្វើការ", "Changing the plan": "ការប្តូរផែនការ",
+  "Every day counts, Saturday and Sunday too. Khmer New Year and Pchum Ben are skipped. The week closes Sunday 23:59.": "គ្រប់ថ្ងៃគិតទាំងអស់ រួមទាំងថ្ងៃសៅរ៍ និងអាទិត្យ។ មិនគិតបុណ្យចូលឆ្នាំខ្មែរ និងភ្ជុំបិណ្ឌ។ សប្តាហ៍បិទថ្ងៃអាទិត្យ ម៉ោង 23:59។",
+  "Every day counts, Saturday and Sunday too. Khmer New Year and Pchum Ben are skipped. The week closes on Sunday evening.": "គ្រប់ថ្ងៃគិតទាំងអស់ រួមទាំងថ្ងៃសៅរ៍ និងអាទិត្យ។ មិនគិតបុណ្យចូលឆ្នាំខ្មែរ និងភ្ជុំបិណ្ឌ។ សប្តាហ៍បិទនៅល្ងាចថ្ងៃអាទិត្យ។",
+  "No approval needed. Each save makes a new version with its date and a short reason; old versions stay on the curve as faint lines.": "មិនត្រូវការអនុម័តទេ។ ការរក្សាទុកម្តងៗ បង្កើតកំណែថ្មីមួយ មានកាលបរិច្ឆេទ និងហេតុផលខ្លី។ កំណែចាស់នៅលើខ្សែកោងជាបន្ទាត់ស្រាលៗ។",
+  // Progress this week (site engineers: short and simple)
+  "Progress this week": "វឌ្ឍនភាពសប្តាហ៍នេះ", "Choose the project.": "ជ្រើសគម្រោង។", "Closes Sunday 23:59": "បិទថ្ងៃអាទិត្យ ម៉ោង 23:59",
+  "Tick each step that is finished and checked. The % adds up by itself.": "ធីកជំហាននីមួយៗដែលធ្វើរួច និងពិនិត្យរួច។ % បូកចូលដោយខ្លួនឯង។",
+  "no change this week": "សប្តាហ៍នេះមិនប្រែប្រួល", "done in an earlier week (locked)": "ធ្វើរួចសប្តាហ៍មុន (ចាក់សោ)", "unticked (correction)": "ដកធីកវិញ (កែតម្រូវ)",
+  "from the progress saved before": "ពីវឌ្ឍនភាពដែលរក្សាទុកពីមុន", "ticked this week": "ធីកសប្តាហ៍នេះ", "Reason for the correction *": "ហេតុផលនៃការកែ *",
+  "Example: ticked by mistake, work redone": "ឧទាហរណ៍៖ ធីកខុស ការងារធ្វើឡើងវិញ", "Untick": "ដកធីក",
+  "You cannot update progress on this project.": "អ្នកមិនអាចបញ្ចូលវឌ្ឍនភាពលើគម្រោងនេះទេ។",
+  "No trades set for this project yet. Ask the PM or QS to choose them (Update progress).": "គម្រោងនេះមិនទាន់មានជំនាញទេ។ សូមប្រាប់ PM ឬ QS ឱ្យជ្រើស (បញ្ចូលវឌ្ឍនភាព)។",
+  "The week closed while this window was open. Open Progress this week again.": "សប្តាហ៍បានបិទ ពេលអ្នកកំពុងបើកផ្ទាំងនេះ។ សូមបើក វឌ្ឍនភាពសប្តាហ៍នេះ ម្តងទៀត។",
+  "Write the reason for the correction.": "សូមសរសេរហេតុផលនៃការកែ។",
+  "Only the PM, QS or MD can correct a step from an earlier week.": "មានតែ PM, QS ឬ MD ប៉ុណ្ណោះដែលអាចកែជំហានពីសប្តាហ៍មុនបាន។",
+  "Done in an earlier week. Ask the PM or QS to correct it.": "បានធ្វើរួចសប្តាហ៍មុន។ សូមប្រាប់ PM ឬ QS ឱ្យកែ។",
+  // steps of each trade (GID.PROGRESS_STEPS)
+  "Setting out and excavation": "វាស់ប្លង់ និងជីកដី", "Foundation": "គ្រឹះ", "Frame (columns, beams, slabs)": "គ្រោងបេតុង (សសរ ធ្នឹម កម្រាល)", "Walls": "ជញ្ជាំង",
+  "Roof and handover": "ដំបូល និងប្រគល់ការងារ", "Partitions": "ជញ្ជាំងខណ្ឌ", "Ceiling": "ពិដាន", "Finishes": "ការងារតុបតែងបញ្ចប់", "Doors and ironmongery": "ទ្វារ និងគ្រឿងដែកទ្វារ",
+  "Snag and clean": "កែចំណុចខ្វះខាត និងសម្អាត", "Earthworks": "ការងារដី", "Hardscape": "ការងារផ្ទៃរឹង (ផ្លូវដើរ ថ្មក្រាល)", "Planting": "ដាំដើមឈើ", "Irrigation": "ប្រព័ន្ធស្រោចទឹក",
+  "Handover": "ប្រគល់ការងារ", "First fix (conduit, boxes)": "ដំណាក់កាលទី១ (បំពង់ខ្សែ ប្រអប់)", "Wiring and cabling": "ទាញខ្សែភ្លើង និងខ្សែកាប",
+  "Second fix (devices, panels)": "ដំណាក់កាលទី២ (ឧបករណ៍ តាប្លូ)", "Testing and commissioning": "តេស្ត និងដាក់ដំណើរការ", "Rough-in and sleeves": "កប់បំពង់ និងស្លីវ",
+  "Pipe install": "ដំឡើងបំពង់ទឹក", "Duct install": "ដំឡើងបំពង់ខ្យល់ (Duct)", "Equipment set": "ដំឡើងម៉ាស៊ីន និងឧបករណ៍", "Pressure test": "តេស្តសម្ពាធ",
+  "Cabling": "ទាញខ្សែ", "Testing": "តេស្ត", "Started": "បានចាប់ផ្តើម", "About half done": "ធ្វើបានប្រហែលពាក់កណ្តាល", "Mostly done": "ជិតរួច",
+  "Finished and checked": "រួចរាល់ និងពិនិត្យរួច",
+  // S-curve panel
+  "Actual (ticked)": "ជាក់ស្តែង (បានធីក)", "Difference": "ភាពខុសគ្នា", "progress saved before weekly ticks": "វឌ្ឍនភាពរក្សាទុកមុនការធីកប្រចាំសប្តាហ៍",
+  "from the trades' dates": "ពីកាលបរិច្ឆេទរបស់ជំនាញ", "standard S (no plan yet)": "S ស្តង់ដារ (មិនទាន់មានផែនការ)",
+  "Actual (one point each Sunday)": "ជាក់ស្តែង (មួយចំណុចរៀងរាល់ថ្ងៃអាទិត្យ)", "Week with no progress saved": "សប្តាហ៍មិនបានរក្សាទុកវឌ្ឍនភាព",
+  "Holiday, not counted": "ថ្ងៃបុណ្យ មិនគិត", "Hide old plan": "លាក់ផែនការចាស់", "Show old plan": "បង្ហាញផែនការចាស់", "not saved": "មិនបានរក្សាទុក",
+  "no progress saved before Sunday": "មិនបានរក្សាទុកវឌ្ឍនភាពមុនថ្ងៃអាទិត្យ", "the line is not drawn through this week": "ខ្សែមិនគូសកាត់សប្តាហ៍នេះ",
+  "still open until Sunday 23:59": "នៅបើករហូតដល់ថ្ងៃអាទិត្យ ម៉ោង 23:59",
+  "Planned line from Plan & weights (weights from the BOQ, each trade's dates).": "ខ្សែផែនការពី ផែនការ និងទម្ងន់ (ទម្ងន់ពី BOQ និងកាលបរិច្ឆេទរបស់ជំនាញនីមួយៗ)។",
+  "Planned line from each trade's planned dates and weight. Save it in Plan & weights to keep it fixed.": "ខ្សែផែនការពីកាលបរិច្ឆេទផែនការ និងទម្ងន់របស់ជំនាញនីមួយៗ។ សូមរក្សាទុកក្នុង ផែនការ និងទម្ងន់ ដើម្បីកុំឱ្យវាប្រែប្រួល។",
+  "Standard S-curve from the project dates. Set the plan in Plan & weights on the project page.": "ខ្សែកោង S ស្តង់ដារពីកាលបរិច្ឆេទគម្រោង។ សូមកំណត់ផែនការក្នុង ផែនការ និងទម្ងន់ នៅទំព័រគម្រោង។",
+  "Every day counts except Khmer New Year and Pchum Ben. The week closes Sunday 23:59.": "គ្រប់ថ្ងៃគិតទាំងអស់ លើកលែងបុណ្យចូលឆ្នាំខ្មែរ និងភ្ជុំបិណ្ឌ។ សប្តាហ៍បិទថ្ងៃអាទិត្យ ម៉ោង 23:59។",
+  "Pchum Ben": "ពិធីបុណ្យភ្ជុំបិណ្ឌ", "Khmer New Year": "ពិធីបុណ្យចូលឆ្នាំខ្មែរ",
+  // weekly editor and Update progress notes
+  "From the progress ticked for this week (Progress this week). A change here corrects that week's progress.": "ពីវឌ្ឍនភាពដែលបានធីកសម្រាប់សប្តាហ៍នេះ (វឌ្ឍនភាពសប្តាហ៍នេះ)។ ការប្តូរនៅទីនេះ នឹងកែវឌ្ឍនភាពនៃសប្តាហ៍នោះ។",
+  "From the progress ticked for this week (Progress this week). Only the PM, QS or MD can correct a closed week.": "ពីវឌ្ឍនភាពដែលបានធីកសម្រាប់សប្តាហ៍នេះ (វឌ្ឍនភាពសប្តាហ៍នេះ)។ មានតែ PM, QS ឬ MD ប៉ុណ្ណោះដែលអាចកែសប្តាហ៍ដែលបានបិទ។",
+  "Planned progress is not set for this project yet. Tap “Plan & weights” to add the planned start and finish of each trade (once per project).": "មិនទាន់កំណត់វឌ្ឍនភាពតាមផែនការសម្រាប់គម្រោងនេះទេ។ ចុច “ផែនការ និងទម្ងន់” ដើម្បីបញ្ចូលថ្ងៃចាប់ផ្តើម និងបញ្ចប់តាមផែនការរបស់ជំនាញនីមួយៗ (ម្តងក្នុងមួយគម្រោង)។",
+  "No work packages yet. Tap “Plan & weights” to choose them.": "មិនទាន់មានផ្នែកការងារ។ ចុច “ផែនការ និងទម្ងន់” ដើម្បីជ្រើស។",
+  "Only the PM, QS or MD can correct a closed week.": "មានតែ PM, QS ឬ MD ប៉ុណ្ណោះដែលអាចកែសប្តាហ៍ដែលបានបិទ។",
+  "The % typed here becomes this week's progress (the same as Progress this week).": "% ដែលវាយនៅទីនេះ ក្លាយជាវឌ្ឍនភាពសប្តាហ៍នេះ (ដូច វឌ្ឍនភាពសប្តាហ៍នេះ)។",
+  "Morning report not sent yet": "មិនទាន់ផ្ញើរបាយការណ៍ពេលព្រឹក", "Action by": "អ្នកទទួលបន្ទុក", "Needed by": "ត្រូវការត្រឹម"
+});
+(function () {
+  const MON = { Jan: "មករា", Feb: "កុម្ភៈ", Mar: "មីនា", Apr: "មេសា", May: "ឧសភា", Jun: "មិថុនា", Jul: "កក្កដា", Aug: "សីហា", Sep: "កញ្ញា", Sept: "កញ្ញា", Oct: "តុលា", Nov: "វិច្ឆិកា", Dec: "ធ្នូ" };
+  const date = (s) => String(s).replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b/g, (_, d, m) => d + " " + MON[m]);
+  const N = "(\\d+(?:\\.\\d+)?)", P = "(—|\\d+(?:\\.\\d+)?%)";
+  const R = (s) => new RegExp("^" + s + "$");
+  const scopes = (list, tr) => list.split(", ").map((k) => tr(k) || k).join(", ");
+  const wk = (n) => n + " សប្តាហ៍";
+  const tail = { "Planned line from Plan & weights (weights from the BOQ, each trade's dates).": 1, "Planned line from each trade's planned dates and weight. Save it in Plan & weights to keep it fixed.": 1, "Standard S-curve from the project dates. Set the plan in Plan & weights on the project page.": 1 };
+  window.GID_KM_PATTERNS.unshift(
+    // window titles
+    [/^Weekly report · (.+)$/, (m) => "របាយការណ៍ប្រចាំសប្តាហ៍ · " + m[1]], [/^Plan & weights · (.+)$/, (m) => "ផែនការ និងទម្ងន់ · " + m[1]], [/^Progress this week · (.+)$/, (m) => "វឌ្ឍនភាពសប្តាហ៍នេះ · " + m[1]],
+    // Plan & weights
+    [/^project amount (-?\$[\d,.]+)$/, (m) => "ទឹកប្រាក់គម្រោង " + m[1]], [/^([A-Z][\w &/-]*(?:, [A-Z][\w &/-]*)*) not selected$/, (m, tr) => scopes(m[1], tr) + " មិនបានជ្រើស"],
+    [/^Plan version (\d+)$/, (m) => "ផែនការកំណែ " + m[1]], [/^plan version (\d+)$/, (m) => "ផែនការកំណែ " + m[1]], [/^Version (\d+)$/, (m) => "កំណែ " + m[1]],
+    [/^Plan versions \((\d+)\)$/, (m) => "កំណែផែនការ (" + m[1] + ")"],
+    [/^Weight % (.+)$/, (m, tr) => "ទម្ងន់ % " + (tr(m[1]) || m[1])], [/^Planned start (.+)$/, (m, tr) => "ថ្ងៃចាប់ផ្តើមតាមផែនការ " + (tr(m[1]) || m[1])],
+    [/^Planned finish (.+)$/, (m, tr) => "ថ្ងៃបញ្ចប់តាមផែនការ " + (tr(m[1]) || m[1])], [/^Curve shape (.+)$/, (m, tr) => "រាងខ្សែកោង " + (tr(m[1]) || m[1])],
+    [/^Progress % (?:for )?(.+)$/, (m, tr) => "វឌ្ឍនភាព % " + (tr(m[1]) || m[1])], [/^Share of project % for (.+)$/, (m, tr) => "ចំណែកនៃគម្រោង % " + (tr(m[1]) || m[1])],
+    [/^(.+): no BOQ section found, so the drafted weight is 0\. Change the weights, or name the BOQ sections after the trades and tap Reset weights to BOQ\.$/,
+      (m, tr) => scopes(m[1], tr) + "៖ រកមិនឃើញផ្នែក BOQ ដូច្នេះទម្ងន់ព្រាងគឺ 0។ សូមប្តូរទម្ងន់ ឬដាក់ឈ្មោះផ្នែក BOQ តាមឈ្មោះជំនាញ រួចចុច យកទម្ងន់តាម BOQ ឡើងវិញ។"],
+    [/^First plan: the weights are drafted from the BOQ\. The weights used before were: (.+)\.$/,
+      (m, tr) => "ផែនការដំបូង៖ ទម្ងន់គណនាពី BOQ ជាព្រាង។ ទម្ងន់ដែលប្រើពីមុន៖ " + m[1].replace(/(\s*)([^,]+?) (\d+(?:\.\d+)?%)/g, (_, sp, s, v) => sp + (tr(s) || s) + " " + v) + "។"],
+    [/^Trade BOQ amount ÷ all selected trades\.(?: Example: (.+) (-?\$[\d,.]+) ÷ (-?\$[\d,.]+) = (\d+(?:\.\d+)?)%\.)? Change the BOQ and the draft updates\.$/,
+      (m, tr) => "ទឹកប្រាក់ BOQ របស់ជំនាញ ÷ ជំនាញទាំងអស់ដែលបានជ្រើស។" + (m[1] ? " ឧទាហរណ៍៖ " + (tr(m[1]) || m[1]) + " " + m[2] + " ÷ " + m[3] + " = " + m[4] + "%។" : "") + " ពេលប្តូរ BOQ ព្រាងនឹងប្តូរតាម។"],
+    [/^The weights must add up to 100% \(now (-?\d+(?:\.\d+)?)%\)\.$/, (m) => "ទម្ងន់ត្រូវតែសរុបបាន 100% (ឥឡូវ " + m[1] + "%)។"],
+    [/^Set the planned start and finish of (.+) \(the finish after the start\)\.$/, (m, tr) => "សូមកំណត់ថ្ងៃចាប់ផ្តើម និងបញ្ចប់តាមផែនការរបស់ " + (tr(m[1]) || m[1]) + " (ថ្ងៃបញ្ចប់ក្រោយថ្ងៃចាប់ផ្តើម)។"],
+    [/^Plan version (\d+) saved\. The S-curve now uses it\.$/, (m) => "បានរក្សាទុកផែនការកំណែ " + m[1] + "។ ខ្សែកោង S ប្រើវាឥឡូវនេះ។"],
+    // Progress this week
+    [R("Project week (\\d+) · (.+) – (.+)"), (m) => "សប្តាហ៍គម្រោងទី " + m[1] + " · " + date(m[2]) + " – " + date(m[3])],
+    [R("Last week " + P + " · plan this week " + P), (m) => "សប្តាហ៍មុន " + m[1] + " · ផែនការសប្តាហ៍នេះ " + m[2]],
+    [R("weight " + N + "% · (?:\\+" + N + "% this week|−" + N + "% this week|no change this week)"),
+      (m) => "ទម្ងន់ " + m[1] + "% · " + (m[2] ? "+" + m[2] + "% សប្តាហ៍នេះ" : m[3] ? "−" + m[3] + "% សប្តាហ៍នេះ" : "សប្តាហ៍នេះមិនប្រែប្រួល")],
+    [R("Typed as " + N + "% before\\. Tick the steps to replace it\\."), (m) => "ពីមុនវាយ " + m[1] + "%។ ធីកជំហានដើម្បីជំនួសវា។"],
+    [R("Progress saved: " + N + "% · counts in this week's curve"), (m) => "បានរក្សាទុកវឌ្ឍនភាព៖ " + m[1] + "% · គិតក្នុងខ្សែកោងសប្តាហ៍នេះ"],
+    // S-curve panel
+    [R("week (\\d+) · closes Sun (.+)"), (m) => "សប្តាហ៍ទី " + m[1] + " · បិទថ្ងៃអាទិត្យ " + date(m[2])], [/^week (\d+) \(closed\)$/, (m) => "សប្តាហ៍ទី " + m[1] + " (បានបិទ)"],
+    [/^version 1 said (.+)$/, (m) => "កំណែ 1 គ្រោងថា " + date(m[1])],
+    [/^about (\d+) weeks? ahead$/, (m) => "លឿនប្រហែល " + wk(m[1])], [/^about (\d+) weeks? behind$/, (m) => "យឺតប្រហែល " + wk(m[1])],
+    [/^Planned \(version (\d+), saved (.+)\)$/, (m) => "ផែនការ (កំណែ " + m[1] + " រក្សាទុក " + date(m[2]) + ")"], [/^Old plan \(version (\d+)\)$/, (m) => "ផែនការចាស់ (កំណែ " + m[1] + ")"],
+    [/^(.+?\.) (Every day counts except Khmer New Year and Pchum Ben\. The week closes Sunday 23:59\.)$/, (m) => tail[m[1]] ? window.GID_KM[m[1]] + " " + window.GID_KM[m[2]] : null],
+    [R(N + " points behind"), (m) => "យឺត " + m[1] + "%"], [R(N + " points ahead"), (m) => "លឿន " + m[1] + "%"],
+    [/^Week (\d+) · (.+) – (.+) · (\d+) daily reports?$/, (m) => "សប្តាហ៍ទី " + m[1] + " · " + date(m[2]) + " – " + date(m[3]) + " · របាយការណ៍ប្រចាំថ្ងៃ " + m[4]],
+    [/^Week (\d+) · (\d{1,2} \w{3,4} \d{2,4})$/, (m) => "សប្តាហ៍ទី " + m[1] + " · " + date(m[2])],
+    [/^Week (\d+)$/, (m) => "សប្តាហ៍ទី " + m[1]], [/^Week (\d+) \(closed Sunday\)$/, (m) => "សប្តាហ៍ទី " + m[1] + " (បិទថ្ងៃអាទិត្យ)"],
+    [R("actual " + N + "%"), (m) => "ជាក់ស្តែង " + m[1] + "%"], [R("planned " + N + "%"), (m) => "ផែនការ " + m[1] + "%"],
+    [/^ticked by (.+)$/, (m) => "ធីកដោយ " + m[1]], [/^from the weekly report by (.+)$/, (m) => "ពីរបាយការណ៍ប្រចាំសប្តាហ៍ ដោយ " + m[1]],
+    [/^(.+) \(not counted\)$/, (m, tr) => (tr(m[1]) || m[1]) + " (មិនគិត)"],
+    // weekly editor / Update progress
+    [R("Overall: " + N + "%(?: · planned " + N + "%)?"), (m) => "សរុប៖ " + m[1] + "%" + (m[2] ? " · ផែនការ " + m[2] + "%" : "")],
+    [/^The shares come from Plan & weights \(plan version (\d+)\)\. A new scope starts at 0%: set its weight there\.$/, (m) => "ចំណែកមកពី ផែនការ និងទម្ងន់ (ផែនការកំណែ " + m[1] + ")។ ផ្នែកការងារថ្មីចាប់ផ្តើមពី 0%៖ សូមកំណត់ទម្ងន់របស់វានៅទីនោះ។"]
+  );
+})();
