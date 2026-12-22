@@ -1,9 +1,16 @@
 plugins { id 'com.android.application' }
-dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0' }
+// GID 3.0: Firebase (pop-ups) is switched on when app/google-services.json is in the project
+if (file('google-services.json').exists()) { apply plugin: 'com.google.gms.google-services' }
+dependencies {
+  implementation platform('com.google.firebase:firebase-bom:33.7.0')
+  implementation 'com.google.firebase:firebase-messaging'
+  implementation 'androidx.core:core:1.13.1'
+  implementation 'androidx.webkit:webkit:1.12.1'
+}
 android {
   namespace 'com.greenindesign.gid'
   compileSdk 34
-  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 9; versionName '2.6' }
+  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 10; versionName '3.0' }
   // GID's own permanent key (keystore/gid.p12, locked with the GitHub secret GID_KEY_PASS)
   signingConfigs { gid {
     storeFile file('../keystore/gid.p12'); storeType 'pkcs12'

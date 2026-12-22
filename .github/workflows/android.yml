@@ -1,7 +1,7 @@
 name: Build Android APK
 on:
   push:
-    branches: [android-build]
+    branches: [android-build, android-native]
     paths-ignore: ['apk/**']
   workflow_dispatch:
 permissions:

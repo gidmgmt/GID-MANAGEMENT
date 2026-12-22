@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1087126701629",
+    "project_id": "gid-management-6233e",
+    "storage_bucket": "gid-management-6233e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1087126701629:android:ce71696ec65ae049c0cc54",
+        "android_client_info": {
+          "package_name": "com.greenindesign.gid"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjSImWgSDaQVMcennn3qEq_eda9zub5ec"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

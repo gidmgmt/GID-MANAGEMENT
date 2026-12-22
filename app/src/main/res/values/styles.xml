@@ -3,10 +3,7 @@
   <color name="white">#FFFFFF</color>
   <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
     <item name="android:statusBarColor">@color/gid_green</item>
+    <item name="android:navigationBarColor">@color/white</item>
     <item name="android:windowBackground">@color/white</item>
   </style>
-  <style name="LaunchTheme" parent="android:Theme.Translucent.NoTitleBar">
-    <item name="android:statusBarColor">@color/gid_green</item>
-  </style>
-  <string name="asset_statements">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://gidmgmt.github.io\"}}]</string>
 </resources>
