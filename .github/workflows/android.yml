@@ -15,13 +15,24 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
+      - name: GID signing key (made once, then kept)
+        env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
+        run: |
+          test -n "$GID_KEY_PASS" || { echo "secret GID_KEY_PASS missing"; exit 1; }
+          if [ ! -f keystore/gid.p12 ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/gid.p12 -storetype PKCS12 -alias gid -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$GID_KEY_PASS" -keypass "$GID_KEY_PASS" -dname "CN=Green In Design, O=GID, L=Phnom Penh, C=KH"
+          fi
       - run: gradle :app:assembleRelease --no-daemon
+        env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
       - name: Save APK to this branch
+        env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
         run: |
           mkdir -p apk
           cp app/build/outputs/apk/release/app-release.apk apk/GID.apk
           git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
-          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep 'SHA256:' | sed 's/.*SHA256: //' > apk/SHA256.txt || true
-          git add apk/GID.apk apk/SHA256.txt
+          keytool -list -v -keystore keystore/gid.p12 -storetype PKCS12 -storepass "$GID_KEY_PASS" -alias gid | grep 'SHA256:' | sed 's/.*SHA256: //' > apk/SHA256.txt
+          git add apk/GID.apk apk/SHA256.txt keystore/gid.p12
           git commit -m "APK build [skip ci]" || true
           git push

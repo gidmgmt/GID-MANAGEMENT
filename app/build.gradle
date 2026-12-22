@@ -3,7 +3,12 @@ dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhel
 android {
   namespace 'com.greenindesign.gid'
   compileSdk 34
-  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 3; versionName '2.0' }
-  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
+  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 4; versionName '2.1' }
+  // GID's own permanent key (keystore/gid.p12, locked with the GitHub secret GID_KEY_PASS)
+  signingConfigs { gid {
+    storeFile file('../keystore/gid.p12'); storeType 'pkcs12'
+    storePassword System.getenv('GID_KEY_PASS') ?: ''; keyAlias 'gid'; keyPassword System.getenv('GID_KEY_PASS') ?: ''
+  } }
+  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.gid } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
