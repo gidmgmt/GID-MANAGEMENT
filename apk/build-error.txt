@@ -1,5 +1,0 @@
-> Task :app:checkReleaseAarMetadata FAILED
-FAILURE: Build failed with an exception.
-* What went wrong:
-Execution failed for task ':app:checkReleaseAarMetadata'.
-BUILD FAILED in 30s
