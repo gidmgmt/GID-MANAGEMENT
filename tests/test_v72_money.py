@@ -21,9 +21,13 @@ async def main():
         check(out == ["$0", "$9,750", "$9,749.50", "$1,234.56", "-$9,749.50", "$0.10", "$1,000,000"], f"money format {out}")
         txt = await pg.locator(".arap").first.inner_text()
         check("$10,984.06" in txt, f"payable total keeps cents ({[l for l in txt.splitlines() if '$' in l][:4]})")
-        bars = await pg.evaluate("() => [...document.querySelectorAll('.arap svg text')].map(t => t.textContent)")
-        vals = [t for t in bars if t.startswith("$") and not t.endswith("k") and t != "$0"]
-        check("$10,984.06" in vals, f"bar label shows the exact amount {vals}")
+        # v110: one chart (Billed / Received / Spent per month); the bars carry the exact amount, the tooltip shows it with cents
+        spent = await pg.evaluate("() => [...document.querySelectorAll('.arap .bk[data-j=\"2\"]')].reduce((a, g) => a + Number(g.dataset.v), 0)")
+        check(abs(spent - 10984.06) < 0.001, f"Spent bars keep the exact amount ({spent})")
+        i = await pg.evaluate("() => [...document.querySelectorAll('.arap .bk[data-j=\"2\"]')].find(g => Number(g.dataset.v) > 0).dataset.i")
+        await pg.locator(f'.arap .mcol[data-i="{i}"] > rect').first.hover(force=True); await pg.wait_for_timeout(300)
+        tip = await pg.locator(".arap .tip").inner_text()
+        check("$10,984.06" in tip or "$9,749.50" in tip, f"tooltip shows exact money ({tip[:80]})")
         check(not errs, f"no errors {errs[:3]}")
         await b.close()
     print(f"\n{passes} passed, {len(fails)} failed"); sys.exit(1 if fails else 0)

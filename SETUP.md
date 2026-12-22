@@ -185,6 +185,15 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 110
+
+- Dashboard money panel: cards in this order: Client owe us → Total spent → Total paid → We owe → Net balance.
+- "Client owe us" now counts everything billed to clients (paid and not paid), with "received" and "not received" underneath, so a claim marked Paid by Finance stays visible. Net balance = Client owe us − Total spent.
+- Total spent now also counts app bills Finance already marked paid (before, they dropped out), so the number goes up.
+- New chart: billed, received and spent for the last 6 months, plus a net balance line; tap a bar to see the invoices or bills.
+- New claim: the Milestone box is gone; the name is made automatically (e.g. "Milestone 2 · 30%").
+- No database change. No Reset demo needed.
+
 ## Version 109
 
 - GID Chat is faster: your own messages, stickers and reactions show the moment you tap (a small clock until the server confirms; Retry / Remove if sending fails); new messages from others arrive faster (checks every 2 s while the chat is busy); only new messages are drawn, so photos and voice messages no longer reload and the chat no longer jumps.

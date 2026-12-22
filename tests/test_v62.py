@@ -57,15 +57,15 @@ async def main():
         await login(pg, "s01", "dashboard"); await pg.wait_for_timeout(1500)
         await pg.locator(".dz-tabs button", has_text="Money").click(); await pg.wait_for_timeout(600)  # v92: money is a tab in More details
         check(await pg.locator(".arap").count() == 1 and "Spent vs billed" not in await pg.locator(".main").inner_text(), "Receivable and payable box replaces Spent vs billed")
-        check(await pg.locator(".arap .bk").count() == 10, "bars for 5 ages × 2")
+        check(await pg.locator(".arap .bk").count() == 18, "v110: 6 months × 3 bars (Billed, Received, Spent)")
         txt = await pg.evaluate("[...document.querySelectorAll('.main svg text')].map(t => t.textContent).join(' ')")
         check("0000" not in txt, "no broken axis numbers like $0.6000001")
         await pg.select_option(".arap select", "all"); await pg.wait_for_timeout(800)  # v63: one project at a time; All projects for the full list
-        await pg.locator(".arap .bk").nth(1).click(); await pg.wait_for_timeout(500)
-        check("We owe · Before deadline" in await pg.locator("#modal").inner_text() and await pg.locator("#modal tbody tr").count() >= 2, "tap a bar: list of bills (sheet rows and app bills)")
+        i = await pg.evaluate("() => [...document.querySelectorAll('.arap .bk[data-j=\"2\"]')].filter(g => Number(g.dataset.v) > 0).pop().dataset.i")
+        await pg.locator(f'.arap .bk[data-i="{i}"][data-j="2"] rect').first.click(force=True); await pg.wait_for_timeout(500)
+        check("Spent · " in await pg.locator("#modal").inner_text() and await pg.locator("#modal tbody tr").count() >= 1, "tap a Spent bar: list of bills (sheet rows and app bills)")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
-        await pg.locator(".arap .seg button", has_text="Monthly").click(); await pg.wait_for_timeout(700)
-        check(await pg.locator(".arap #arapfig circle").count() >= 12, "Monthly view draws the two lines")
+        check(await pg.locator(".arap #arapfig circle.nl").count() == 6, "v110: Net balance so far line on the bars")
         # 5. S-curve
         # v92 (asked by Jack): the S-curve tab lists the projects; tapping one opens its chart under the row
         await pg.locator(".dz-tabs button", has_text="S-curve").click(); await pg.wait_for_timeout(400)

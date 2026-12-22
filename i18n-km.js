@@ -1764,3 +1764,17 @@ window.GID_KM_PATTERNS.unshift(
     [/^(.+) · [Dd]eadline (\d.*)$/, (m, tr) => ((tr && tr(m[1])) || m[1]) + " · ថ្ងៃផុតកំណត់ " + date(m[2])]
   );
 })();
+
+// v110 (asked by Jack): money panel (Client owe us · Total spent · Total paid · We owe · Net balance) and the 6-month chart; milestone names
+Object.assign(window.GID_KM, {
+  "Client owe us": "ម្ចាស់គម្រោងជំពាក់យើង", "Net balance": "សមតុល្យសុទ្ធ", "Client owe us − Total spent": "ម្ចាស់គម្រោងជំពាក់យើង − ចំណាយសរុប",
+  "billed": "បានចេញវិក្កយបត្រ", "Billed": "បានចេញវិក្កយបត្រ", "Received": "បានទទួល", "Spent": "ចំណាយ", "Net balance so far": "សមតុល្យសុទ្ធរហូតមកដល់ពេលនេះ",
+  "Last 6 months. Tap a bar to see the invoices and bills.": "6 ខែចុងក្រោយ។ ចុចលើរបារ ដើម្បីមើលវិក្កយបត្រ។",
+  "· milestones claimed so far": "· ដំណាក់កាលបានទាមទាររួច", "· left": "· នៅសល់", "Saved as:": "រក្សាទុកជា៖"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\$[\d,.]+) received$/, (m) => m[1] + " បានទទួល"], [/^(-?\$[\d,.]+) not received$/, (m) => m[1] + " មិនទាន់ទទួល"],
+  [/^(Billed|Received|Spent) · (.+)$/, (m, tr) => tr(m[1]) + " · " + m[2]],
+  [/^Milestone (\d+) · ([\d.]+)% of contract$/, (m) => "ដំណាក់កាល " + m[1] + " · " + m[2] + "% នៃកិច្ចសន្យា"],
+  [/^Milestone (\d+) · ([\d.]+)%$/, (m) => "ដំណាក់កាល " + m[1] + " · " + m[2] + "%"]
+);

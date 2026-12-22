@@ -6719,7 +6719,9 @@
   const isMilestone = (c) => c && c.claim_type === "Milestone";
   const claimRef = (c) => (isMilestone(c) ? "Milestone " : "IPC ") + ((c && c.ipc_no) || "");
   const claimRefKm = (c) => (isMilestone(c) ? "ដំណាក់កាល " : "IPC ") + ((c && c.ipc_no) || "");
-  const claimWhat = (c) => isMilestone(c) ? [c.milestone, c.pct != null && c.pct !== "" ? Number(c.pct) + "% of contract" : ""].filter(Boolean).join(" · ") : c.period || "";
+  // v110 (asked by Jack): new milestone claims have no typed name; milestone = "Milestone N · P%" (shown as "Milestone N · P% of contract")
+  const MS_AUTO = /^Milestone \d+ · [\d.]+%$/;
+  const claimWhat = (c) => isMilestone(c) ? (MS_AUTO.test(String(c.milestone || "")) ? c.milestone + " of contract" : [c.milestone, c.pct != null && c.pct !== "" ? Number(c.pct) + "% of contract" : ""].filter(Boolean).join(" · ")) : c.period || "";
   const milestonePctUsed = (pid, exceptId) => sum(db.claims.filter((c) => c.project_id === pid && isMilestone(c) && c.id !== exceptId && c.status !== "Cancelled"), (c) => Number(c.pct) || 0);
   function claimActionsFor(u, c) {
     const s = c.status;
@@ -6734,13 +6736,11 @@
       { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project },
       { name: "claim_type", label: "Payment term", type: "select", options: [["IPC", "Progress claim (IPC)"], ["Milestone", "Milestone claim (% of contract)"]], value: "IPC" },
       { name: "period", label: "Period", value: new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" }) },
-      { name: "milestone", label: "Milestone", placeholder: "Example: Advance payment / Structure complete / Handover" },
       { name: "pct", label: "Percentage of the contract value (%)", type: "number" },
       { name: "claimed", label: "Amount claimed (USD)", type: "number" }
     ], async (v) => {
       const ms = v.claim_type === "Milestone", p = byId("projects", v.project_id) || {}, cv = Number(p.contract_value) || 0;
       if (ms) {
-        if (!String(v.milestone || "").trim()) throw new Error("Type the milestone name.");
         const pct = Number(v.pct); if (!(pct > 0 && pct <= 100)) throw new Error("Type a percentage between 0 and 100.");
         if (!cv) throw new Error("This project has no contract value. Set it first in the project's settings.");
         const used = milestonePctUsed(v.project_id); if (used + pct > 100.0001) throw new Error("Milestones would pass 100% of the contract (already " + used + "%).");
@@ -6752,6 +6752,7 @@
       }
       const send = !!(document.getElementById("nc-send") || {}).checked, kind = ms ? "Milestone" : "IPC";
       const n = Math.max(0, ...db.claims.filter((c) => c.project_id === v.project_id && (c.claim_type || "IPC") === kind).map((c) => Number(c.ipc_no) || 0)) + 1;
+      if (ms) v.milestone = "Milestone " + n + " · " + Number(v.pct) + "%";   // v110: no Milestone box; the name is made from the number and the %
       const hist = [{ at: nowIso(), by: u.id, action: "Created", note: "" }].concat(send ? [{ at: nowIso(), by: u.id, action: "Sent to Finance", note: "" }] : []);
       await save("claims", Object.assign(v, { claim_type: kind, ipc_no: n, certified: 0, status: send ? "Sent to Finance" : "Draft", history: hist }), "New " + claimRef({ claim_type: kind, ipc_no: n }) + " " + projLabel(v.project_id));
       toast(send ? "Claim sent to Finance" : "Claim saved as draft");
@@ -6760,11 +6761,12 @@
       const info = m.querySelector("#nc-info");
       const upd = () => {
         const ms = f("claim_type").value === "Milestone", p = byId("projects", f("project_id").value) || {}, cv = Number(p.contract_value) || 0;
-        box("period").style.display = ms ? "none" : ""; box("milestone").style.display = ms ? "" : "none"; box("pct").style.display = ms ? "" : "none";
+        box("period").style.display = ms ? "none" : ""; box("pct").style.display = ms ? "" : "none";
         f("claimed").readOnly = ms;
         if (ms) { const used = milestonePctUsed(p.id), pct = Number(f("pct").value) || 0;
           f("claimed").value = cv && pct ? Math.round(cv * pct) / 100 : "";
-          info.innerHTML = cv ? `Contract value <b>${money(cv)}</b> · milestones claimed so far <b>${used}%</b> · left <b>${Math.max(0, 100 - used)}%</b>` : '<span style="color:var(--bad)">This project has no contract value yet. Set it in the project\'s settings.</span>'; }
+          const nx = Math.max(0, ...db.claims.filter((c) => c.project_id === p.id && isMilestone(c)).map((c) => Number(c.ipc_no) || 0)) + 1;
+          info.innerHTML = cv ? `Contract value <b>${money(cv)}</b> · milestones claimed so far <b>${used}%</b> · left <b>${Math.max(0, 100 - used)}%</b><br><span class="nc-ms">Saved as: <b>Milestone ${nx}${pct ? " · " + pct + "%" : ""}</b></span>` : '<span style="color:var(--bad)">This project has no contract value yet. Set it in the project\'s settings.</span>'; }
         else info.innerHTML = cv ? `Contract value <b>${money(cv)}</b>` : "";
         if (typeof translateNow === "function") translateNow(info);
       };
@@ -9853,58 +9855,78 @@
   }
   const apAge = (due) => { if (!due || due >= today()) return 0; const d = Math.round((dOf(today()) - dOf(due)) / 864e5); return d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4; };
   const AGE_CATS = ["Before deadline", "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late"];
+  // v110 (asked by Jack): the receivable side counts EVERY client invoice (billed), paid or not. Before v110 only unpaid invoices
+  // were counted, so a claim marked received by Finance vanished from the panel. ar = still unpaid (Finance's own lists are unchanged);
+  // arAll = all billed (Client owe us), each with paid / bal; a cancelled or removed invoice never counts.
+  const arLive = (i) => i.direction === "Receivable" && !i.removed_at && !["Cancelled", "Removed", "Void"].includes(i.status);
+  const invDate = (i) => i.created_at ? dateInPP(i.created_at) : i.due_date ? isoAdd(String(i.due_date).slice(0, 10), -30) : i.paid_at ? dateInPP(i.paid_at) : "";
   function arapData(u, pids, only) {
     const scoped = !!projectScope(u), inP = (pid) => only ? pid === only : !pid ? !scoped : pids.has(pid);
-    const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status !== "Paid" && inP(i.project_id))
-      .map((i) => ({ kind: "ar", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
+    const arAll = db.invoices.filter((i) => arLive(i) && inP(i.project_id))
+      .map((i) => { const amount = Number(i.amount) || 0, paid = i.status === "Paid" ? amount : 0;
+        const pOn = i.status === "Paid" && i.paid_at ? dateInPP(i.paid_at) : "", d0 = invDate(i);
+        return { kind: "ar", party: i.party, no: i.inv_no, pid: i.project_id, date: pOn && pOn < d0 ? pOn : d0, paidOn: i.status === "Paid" && i.paid_at ? dateInPP(i.paid_at) : "", due: i.due_date, amount, paid, bal: amount - paid, go: () => openInvoice ? openInvoice(i) : go("finance") }; });
+    const ar = arAll.filter((x) => x.bal > 0);
     const sheet = (AP.rows || []).map((r) => { const p = r.project ? db.projects.find((x) => String(x.code || "").toLowerCase() === r.project.toLowerCase()) : null;
-      return { kind: "ap", src: "sheet", party: r.party, no: r.no, pid: p ? p.id : "", pname: p ? "" : r.project, date: r.date, due: r.due, amount: r.amount, paid: r.paid, line: r.line, tab: r.tab || "", note: r.note }; })
+      return { kind: "ap", src: "sheet", party: r.party, no: r.no, pid: p ? p.id : "", pname: p ? "" : r.project, date: r.date, due: r.due, amount: Number(r.amount) || 0, paid: Number(r.paid) || 0, line: r.line, tab: r.tab || "", note: r.note }; })
       .filter((x) => x.pid ? inP(x.pid) : !scoped && !only); // v101 (bug, Jack): a row whose project code matches no project counts only under All projects
     const nos = new Set(sheet.map((x) => String(x.no || "").toLowerCase()).filter(Boolean));
-    const app = db.invoices.filter((i) => i.direction === "Payable" && i.status !== "Paid" && inP(i.project_id) && !nos.has(String(i.inv_no || "").toLowerCase()))
-      .map((i) => ({ kind: "ap", src: "app", party: i.party, no: i.inv_no, pid: i.project_id, date: i.created_at ? dateInPP(i.created_at) : "", due: i.due_date, amount: Number(i.amount) || 0, paid: 0, go: () => openInvoice ? openInvoice(i) : go("finance") }));
-    const ap = sheet.concat(app).map((x) => Object.assign(x, { bal: Math.max(0, x.amount - x.paid) })).filter((x) => x.bal > 0);
-    ar.forEach((x) => { x.bal = x.amount; });
-    return { ar, ap, apAll: sheet.concat(app) };
+    // app bills: all of them (paid ones count in Total spent / Total paid); a sheet row with the same bill no. replaces the app bill
+    const app = db.invoices.filter((i) => i.direction === "Payable" && !i.removed_at && !["Cancelled", "Removed", "Void"].includes(i.status) && inP(i.project_id) && !nos.has(String(i.inv_no || "").toLowerCase()))
+      .map((i) => { const amount = Number(i.amount) || 0; return { kind: "ap", src: "app", party: i.party, no: i.inv_no, pid: i.project_id, date: invDate(i), due: i.due_date, amount, paid: i.status === "Paid" ? amount : 0, go: () => openInvoice ? openInvoice(i) : go("finance") }; });
+    const apAll = sheet.concat(app).map((x) => Object.assign(x, { bal: Math.max(0, x.amount - x.paid) }));
+    return { ar, arAll, ap: apAll.filter((x) => x.bal > 0), apAll };
   }
+  const MONEY_C = { billed: "#2E8B3A", received: "#97C459", spent: "#e0a100", net: "#185FA5" };
+  const monShort = (k) => ((window.I18N && I18N.lang === "km") ? KM_MONTHS : EN_MONTHS)[Number(String(k).slice(5, 7)) - 1] || k;
   function arapBox(u, pids) {
     if (!AP.asked) setTimeout(() => apLoad(false), 0);
     // v63 (asked by Jack): one project at a time, picked like the S-curve; "All projects" adds everything you may see
     const plist = db.projects.filter((p) => pids.has(p.id) && p.status !== "Removed").sort((a, b) => (a.status === "Active" ? 0 : 1) - (b.status === "Active" ? 0 : 1) || String(a.code).localeCompare(String(b.code)));
     const only = plist.some((p) => p.id === state.tab.arapP) ? state.tab.arapP : ""; // v101 (asked by Jack): All projects by default
     const psel = `<select class="sc-p" aria-label="Project" data-change-tab="arapP">${plist.map((x) => `<option value="${esc(x.id)}" ${x.id === only ? "selected" : ""}>${esc(projLabel(x.id))}</option>`).join("")}<option value="all" ${!only ? "selected" : ""}>All projects</option></select>`;
-    const D = arapData(u, pids, only), v = state.tab.arap || "age", wk = isoAdd(today(), 7);
-    const arT = sum(D.ar, (x) => x.bal), apT = sum(D.ap, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
-    const apWeek = sum(D.ap.filter((x) => x.due && x.due <= wk), (x) => x.bal), net = arT - apT;
+    const D = arapData(u, pids, only), wk = isoAdd(today(), 7);
+    // v110 (approved by Jack): Client owe us = everything billed to the client; received / not received underneath
+    const biT = sum(D.arAll, (x) => x.amount), rcT = sum(D.arAll, (x) => x.paid), nrT = sum(D.arAll, (x) => x.bal), arOver = sum(D.ar.filter((x) => apAge(x.due) > 0), (x) => x.bal);
+    const apT = sum(D.ap, (x) => x.bal), apWeek = sum(D.ap.filter((x) => x.due && x.due <= wk), (x) => x.bal);
     // v100 (asked by Jack): spending totals = payables sheet column F (Amount) and G (Paid) + app bills, for the project picked (or all)
     const spT = sum(D.apAll, (x) => Number(x.amount) || 0), pdT = sum(D.apAll, (x) => Math.min(Number(x.paid) || 0, Number(x.amount) || 0)), nB = D.apAll.length;
-    const seg = (k, l) => `<button class="${v === k ? "on" : ""}" data-act="${act(() => { state.tab.arap = k; render(); })}">${esc(l)}</button>`;
+    const net = biT - spT;   // v110: Net balance = Client owe us (billed) − Total spent
     const fm = isFinanceMgr(u), sh = AP.sheet;
     const tabsBtn = !fm || !sh || !sh.url ? "" : !sh.tabbed && sh.single ? `<button class="btn small primary" data-act="${act(() => apTabs(false))}">Make one tab per project</button>`
       : sh.tabbed && apMissingTabs().length ? `<button class="btn small" data-act="${act(() => apTabs(false))}">Add missing project tabs (${apMissingTabs().length})</button>` : "";
     const tools = sh && sh.demo ? `<span class="muted small">Demo: sample sheet rows</span>`
       : sh && sh.url ? `${fm ? `<a class="btn small" href="${esc(sh.url)}" target="_blank" rel="noopener">Open payables sheet</a>` : ""}${tabsBtn}<button class="btn small" data-act="${act(() => apLoad(true))}">${AP.busy ? "Reading…" : "Refresh"}</button>`
       : AP.canMake ? `<button class="btn small primary" data-act="${act(apMakeSheet)}">Make the payables Google Sheet</button>` : "";
-    const kp = (label, val, sub, cls) => `<div class="apk ${cls}"><small>${esc(label)}</small><b>${val < 0 ? "−" + money(-val) : money(val)}</b><span>${sub}</span></div>`;
+    const kp = (k, label, val, sub, cls) => `<div class="apk ${cls}" data-k="${k}"><small>${esc(label)}</small><b>${val < 0 ? "−" + money(-val) : money(val)}</b><span>${sub}</span></div>`;
+    const arSub = `<span>billed</span> · <span class="up">${money(rcT)} received</span> · ${nrT > 0 ? `<span class="dn">${money(nrT)} not received</span>${arOver ? ` (<span class="dn">${money(arOver)} overdue</span>)` : ""}` : `<span>${money(0)} not received</span>`}`;
+    const cards = kp("ar", "Client owe us", biT, arSub, "ar")
+      + kp("sp", "Total spent", spT, nB + (nB === 1 ? " bill" : " bills") + (only ? "" : " · all projects"), "sp")
+      + kp("pd", "Total paid", pdT, spT > 0 ? Math.round(pdT / spT * 1000) / 10 + "% of spent · " + money(Math.max(0, spT - pdT)) + " not paid" : "—", "pd")
+      + kp("ap", "We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} deadline within 7 days</span>` : "no deadline this week", "ap")
+      + kp("net", "Net balance", net, "Client owe us − Total spent", "net " + (net >= 0 ? "ok" : "bad"));
+    // v110 chart (option B, approved by Jack): last 6 months, bars Billed / Received / Spent + line "Net balance so far"
+    const ks = Array.from({ length: 6 }, (_, i) => isoAddMonths(today().slice(0, 7) + "-01", i - 5).slice(0, 7));
+    const inM = (d, k) => String(d || "").slice(0, 7) === k;
+    const lists = ks.map((k) => ({ billed: D.arAll.filter((x) => inM(x.date, k)), received: D.arAll.filter((x) => inM(x.paidOn, k)), spent: D.apAll.filter((x) => inM(x.date, k)) }));
+    const first = ks[0], before = (d) => String(d || "").slice(0, 7) < first && String(d || "") !== "";
+    let run = sum(D.arAll.filter((x) => before(x.date)), (x) => x.amount) - sum(D.apAll.filter((x) => before(x.date)), (x) => x.amount);
+    const bars = [{ key: "billed", name: "Billed", color: MONEY_C.billed }, { key: "received", name: "Received", color: MONEY_C.received }, { key: "spent", name: "Spent", color: MONEY_C.spent }]
+      .map((s) => Object.assign(s, { values: lists.map((L) => Math.round(sum(L[s.key], (x) => s.key === "received" ? x.paid : x.amount) * 100) / 100) }));
+    const netLine = { name: "Net balance so far", color: MONEY_C.net, values: lists.map((L, i) => (run = Math.round((run + bars[0].values[i] - bars[2].values[i]) * 100) / 100)) };
     AFTER.push(() => {
       const el = $("#arapfig"); if (!el) return;
-      if (v === "age") {
-        const bk = (list) => AGE_CATS.map((_, i) => sum(list.filter((x) => apAge(x.due) === i), (x) => x.bal));
-        barChart(el, AGE_CATS, [{ name: "Clients owe us", color: "var(--s2)", values: bk(D.ar) }, { name: "We owe", color: "#e0a100", values: bk(D.ap) }], money,
-          (ci, si) => apList(si === 0 ? "Clients owe us · " + AGE_CATS[ci] : "We owe · " + AGE_CATS[ci], (si === 0 ? D.ar : D.ap).filter((x) => apAge(x.due) === ci)));
-      } else {
-        const ks = Array.from({ length: 6 }, (_, i) => isoAddMonths(today().slice(0, 7) + "-01", i - 5).slice(0, 7));
-        const per = (list) => ks.map((k) => sum(list.filter((x) => String(x.date || "").slice(0, 7) === k), (x) => x.amount));
-        const arAll = db.invoices.filter((i) => i.direction === "Receivable" && (only ? i.project_id === only : !projectScope(u) || pids.has(i.project_id))).map((i) => ({ date: i.created_at ? dateInPP(i.created_at) : i.due_date, amount: Number(i.amount) || 0 }));
-        lineChart(el, ks.map(monthLabel), [{ name: "Billed to clients", color: "var(--s2)", values: per(arAll) }, { name: "Bills received", color: "#e0a100", values: per(D.apAll) }], money);
-      }
+      comboChart(el, ks.map(monShort), bars, netLine, money, (i, j) => {
+        const s = bars[j], lab = monShort(ks[i]) + " " + ks[i].slice(0, 4);
+        apList(s.name + " · " + lab, lists[i][s.key]);
+      });
     });
-    return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="arap-h">${psel}<div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div></div>
-      <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} deadline within 7 days</span>` : "no deadline this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
-      <div class="apks apks2">${kp("Total spent", spT, nB + (nB === 1 ? " bill" : " bills") + (only ? "" : " · all projects"), "sp")}${kp("Total paid", pdT, spT > 0 ? Math.round(pdT / spT * 1000) / 10 + "% of spent · " + money(Math.max(0, spT - pdT)) + " not paid" : "—", "pd")}</div>
-      <div class="legend-row"><span><i style="background:var(--s2)"></i>${v === "age" ? "Clients owe us" : "Billed to clients"}</span><span><i style="background:#e0a100"></i>${v === "age" ? "We owe" : "Bills received"}</span><span class="aptools">${tools}</span></div>
+    const sq = (c) => `<i style="background:${c};height:10px;width:10px;border-radius:3px"></i>`;
+    return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="arap-h">${psel}</div></div>
+      <div class="apks">${cards}</div>
+      <div class="legend-row"><span>${sq(MONEY_C.billed)}Billed</span><span>${sq(MONEY_C.received)}Received</span><span>${sq(MONEY_C.spent)}Spent</span><span><i style="background:${MONEY_C.net}"></i>Net balance so far</span><span class="aptools">${tools}</span></div>
       <div class="fig" id="arapfig"><svg role="img" aria-label="Receivable and payable"></svg><div class="tip"></div></div>
-      ${AP.err ? `<p class="muted small">Payables sheet: ${esc(AP.err)}</p>` : AP.readAt && sh && !sh.demo ? `<p class="muted small">Payables sheet read ${esc(new Date(AP.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))}${v === "age" ? " · tap a bar to see the bills" : ""}</p>` : v === "age" ? '<p class="muted small">Tap a bar to see the bills.</p>' : ""}</section>`;
+      ${AP.err ? `<p class="muted small">Payables sheet: ${esc(AP.err)}</p>` : AP.readAt && sh && !sh.demo ? `<p class="muted small">Payables sheet read ${esc(new Date(AP.readAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))} · tap a bar to see the bills</p>` : '<p class="muted small">Last 6 months. Tap a bar to see the invoices and bills.</p>'}</section>`;
   }
   function apList(title, list) {
     const rows = list.slice().sort((a, b) => String(a.due || "").localeCompare(String(b.due || "")));
@@ -9963,6 +9985,41 @@
         g.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
         if (onPick) g.addEventListener("click", () => onPick(i, j));
       });
+    };
+    draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
+  }
+  // v110: grouped bars per month + one line (can go below 0); onPick(monthIndex, barSeriesIndex) when a bar is tapped
+  function comboChart(el, labels, bars, line, fmt, onPick) {
+    const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+    const draw = () => {
+      const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+      const small = W < 480, pad = { l: small ? 50 : 58, r: 10, t: 16, b: 28 }, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+      const vals = bars.flatMap((s) => s.values).concat(line ? line.values : []);
+      const hi = Math.max(1000, ...vals), lo = Math.min(0, ...vals), span = hi - lo, mag = Math.pow(10, Math.floor(Math.log10(span)));
+      const step = [0.2, 0.25, 0.5, 1, 2].map((f) => f * mag).find((st) => span / st <= 5) || mag;
+      const max = Math.ceil(hi / step) * step, min = Math.floor(lo / step) * step;
+      const Y = (v) => pad.t + ih - ((v - min) / (max - min)) * ih, gw = iw / labels.length;
+      const bw = Math.max(5, Math.min(24, (gw - (small ? 8 : 18)) / bars.length - 3));
+      const k = (v) => { const a = Math.abs(v), s = v < 0 ? "-" : ""; return a >= 1000 ? s + "$" + +(a / 1000).toFixed(2) + "k" : s + "$" + +a.toFixed(2); };
+      const ticks = []; for (let t = min; t <= max + step / 2; t += step) ticks.push(Math.round(t * 100) / 100);
+      const cx = (i) => pad.l + gw * i + gw / 2;
+      svg.innerHTML = ticks.map((t) => `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"${t === 0 && min < 0 ? ' stroke-width="1.6"' : ""}/><text x="${pad.l - 8}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${t ? k(t) : "0"}</text>`).join("")
+        + labels.map((l, i) => { const x0 = cx(i) - (bars.length * (bw + 3) - 3) / 2;
+          return `<g class="mcol" data-i="${i}"><rect x="${pad.l + gw * i}" y="${pad.t}" width="${gw}" height="${ih}" fill="transparent"/>`
+            + bars.map((s, j) => { const v = s.values[i] || 0, x = x0 + j * (bw + 3), y = Y(Math.max(0, v)), h = Math.max(v ? 2 : 0, Y(0) - y);
+              return `<g class="bk" data-i="${i}" data-j="${j}" data-v="${v}" style="cursor:pointer"><rect x="${x - 1}" y="${pad.t}" width="${bw + 2}" height="${ih}" fill="transparent"/><rect x="${x}" y="${Y(0) - h}" width="${bw}" height="${h}" rx="3" fill="${s.color}"/></g>`; }).join("")
+            + `<text x="${cx(i)}" y="${H - 9}" text-anchor="middle" font-size="${small ? 10.5 : 11.5}" fill="var(--muted)">${esc(l)}</text></g>`; }).join("")
+        + (line ? `<path d="${line.values.map((v, i) => (i ? "L" : "M") + cx(i).toFixed(1) + " " + Y(v).toFixed(1)).join("")}" fill="none" stroke="${line.color}" stroke-width="2.5" stroke-linejoin="round" pointer-events="none"/>`
+          + line.values.map((v, i) => `<circle class="nl" data-v="${v}" cx="${cx(i)}" cy="${Y(v)}" r="4" fill="${line.color}" stroke="#fff" stroke-width="2" pointer-events="none"/>`).join("") : "");
+      const row = (c, n, v) => `<span><span><i style="background:${c}"></i>${esc(tr(n))}</span>${esc(fmt(v))}</span>`;
+      svg.querySelectorAll(".mcol").forEach((g) => {
+        const i = +g.dataset.i;
+        g.addEventListener("pointerenter", () => {
+          tip.innerHTML = `<b>${esc(labels[i])}</b>` + bars.map((s) => row(s.color, s.name, s.values[i] || 0)).join("") + (line ? row(line.color, line.name, line.values[i] || 0) : "");
+          const tw = tip.offsetWidth; let left = cx(i) + gw / 2 + 4; if (left + tw > W) left = cx(i) - gw / 2 - tw - 4; tip.style.left = Math.max(0, left) + "px"; tip.style.top = pad.t + "px"; tip.style.opacity = 1; });
+        g.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
+      });
+      if (onPick) svg.querySelectorAll(".bk").forEach((g) => g.addEventListener("click", () => onPick(+g.dataset.i, +g.dataset.j)));
     };
     draw(); if (window.ResizeObserver) { const ro = new ResizeObserver(() => draw()); ro.observe(svg); }
   }
