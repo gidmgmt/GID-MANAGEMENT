@@ -35,8 +35,28 @@ jobs:
           mkdir -p apk; grep -iE "error|what went wrong|failed|exception" build.log | tail -60 > apk/build-error.txt || true
           git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
           git add apk/build-error.txt; git commit -m "APK build error [skip ci]" || true; git push || true
-      - name: Check the GID start screen is in the app
-        run: unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | grep -a -c GidStart
+      - name: Check the notification icon is a PNG picture (a vector icon crashes pop-ups)
+        run: |
+          A=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2
+          $A dump resources app/build/outputs/apk/release/app-release.apk | grep -A8 "drawable/ic_notification" | tee icon.txt
+          grep -q "\.png" icon.txt && ! grep -q "\.xml" icon.txt
+      - name: Enable KVM for the test phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Test on an Android 14 phone with Chrome (install, Allow question, opens in Chrome, no crash)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis_playstore
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/android-test.sh
+      - name: Keep test pictures and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: android-test, path: test-out, if-no-files-found: ignore }
       - name: Save APK to this branch
         env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
         run: |

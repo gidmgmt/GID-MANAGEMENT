@@ -11,12 +11,9 @@
   </queries>
   <application android:label="GID" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/AppTheme">
     <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>
-    <!-- GID 2.3: start screen asks Android 13+ for notification permission once, then opens LauncherActivity -->
-    <activity android:name=".GidStart" android:exported="true" android:theme="@style/LaunchTheme" android:label="GID">
-      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-    </activity>
     <activity android:name=".GidLauncher" android:exported="true"
         android:theme="@style/LaunchTheme" android:label="GID">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="https://gidmgmt.github.io/GID-MANAGEMENT/"/>
       <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR" android:resource="@color/gid_green"/>
       <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR" android:resource="@color/white"/>
