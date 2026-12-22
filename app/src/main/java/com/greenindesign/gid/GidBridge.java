@@ -9,7 +9,6 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
-import android.webkit.JavascriptInterface;
 
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
@@ -20,7 +19,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
-/** window.GIDNative for the GID page (only the GID site is ever loaded in the app). */
+/** What the GID page may ask the app to do. Messages arrive only from the GID site's main frame
+ *  (MainActivity: WebViewCompat.addWebMessageListener with the origin https://gidmgmt.github.io), never from other sites or frames. */
 public class GidBridge {
   private final MainActivity a;
   GidBridge(MainActivity a) { this.a = a; }
@@ -36,7 +36,7 @@ public class GidBridge {
     return "granted";
   }
 
-  @JavascriptInterface public String info() {
+  public String info() {
     try {
       JSONObject o = new JSONObject();
       o.put("app", "gid"); o.put("v", "3.0"); o.put("push", GidMessaging.available(a));
@@ -44,24 +44,29 @@ public class GidBridge {
     } catch (Exception e) { return "{}"; }
   }
 
-  @JavascriptInterface public String notifyState() { return notifyState(a); }
+  public String notifyState() { return notifyState(a); }
 
-  @JavascriptInterface public void askNotify() {
+  public void askNotify() {
     a.getSharedPreferences("gid", Context.MODE_PRIVATE).edit().putBoolean("asked_notify", true).apply();
     a.runOnUiThread(a::askNotify);
   }
 
   /** the Firebase address of this phone ("" until Google has given one; then GIDNativeEvent("token", t) follows) */
-  @JavascriptInterface public String pushToken() {
+  public String pushToken() {
     GidMessaging.refreshToken(a);
     return a.getSharedPreferences("gid", Context.MODE_PRIVATE).getString("fcm_token", "");
   }
 
-  @JavascriptInterface public void setBadge(int n) { GidBadge.set(a, n); }
+  public void setBadge(int n) { GidBadge.set(a, n); }
 
   /** a file made by GID (PDF, Excel, ZIP...) → Downloads, then opened */
-  @JavascriptInterface public boolean saveFile(String b64, String name, String mime) {
+  public boolean saveFile(String b64, String name, String mime) {
     try {
+      if (b64 == null || b64.length() > 60_000_000) return false;           // about 45 MB at most
+      String m = mime == null ? "" : mime.toLowerCase();
+      if (!(m.equals("application/pdf") || m.startsWith("image/") || m.equals("application/zip") || m.equals("text/csv")
+          || m.equals("application/json") || m.startsWith("application/vnd.openxmlformats") || m.equals("application/vnd.ms-excel")
+          || m.startsWith("text/plain"))) return false;                      // never an app or a script
       byte[] data = Base64.decode(b64, Base64.DEFAULT);
       String safe = (name == null ? "GID-file" : name).replaceAll("[\\\\/:*?\"<>|\\n\\r]+", "_");
       if (safe.length() > 120) safe = safe.substring(safe.length() - 120);
@@ -94,7 +99,7 @@ public class GidBridge {
   }
   private static String safeTitle() { return "Open with"; }
 
-  @JavascriptInterface public void openExternal(String url) {
+  public void openExternal(String url) {
     try { Uri u = Uri.parse(url); a.runOnUiThread(() -> a.openOutside(u)); } catch (Exception e) { }
   }
 }

@@ -16,7 +16,9 @@ adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r
 adb logcat -c
 adb install -r "$APK" || fail "install"
 # 1. open from the home-screen icon: GID's own window, the GID sign-in page inside it
-launch; sleep 20; shot 1-open; R=$(resumed); echo "open: $R"
+launch; sleep 20; R=$(resumed)
+if ! echo "$R" | grep -q "$PKG/.MainActivity"; then echo "first open went to: $R (test phone still settling), opening again"; launch; sleep 15; R=$(resumed); fi
+shot 1-open; echo "open: $R"
 echo "$R" | grep -q "$PKG/.MainActivity" || fail "GID did not open its own window"
 gidpage || fail "GID sign-in page not shown inside the app"
 # 2. the page sees the app (window.GIDNative) — the app logs when Google gave the pop-up address

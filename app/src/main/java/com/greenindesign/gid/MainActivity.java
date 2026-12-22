@@ -21,6 +21,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.core.content.FileProvider;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.json.JSONObject;
+
+import java.util.Collections;
+import java.util.Set;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -61,7 +70,7 @@ public class MainActivity extends Activity {
     s.setUserAgentString(s.getUserAgentString() + " GIDApp/3.0");
     CookieManager.getInstance().setAcceptCookie(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-    web.addJavascriptInterface(new GidBridge(this), "GIDNative");
+    setupBridge();
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl()); }
     });
@@ -71,6 +80,55 @@ public class MainActivity extends Activity {
     GidMessaging.ensureChannel(this);
     GidMessaging.refreshToken(this);
   }
+
+  // ---- window.GIDNative: only for https://gidmgmt.github.io, only its main frame ----
+  static final Set<String> ORIGINS = Collections.singleton("https://" + HOST);
+  private GidBridge bridge;
+  private JavaScriptReplyProxy reply;   // the GID page that said hello last
+  /** the page side: a small script the app adds to GID pages only (same calls as before, answered from a copy kept here) */
+  static final String SHIM = "(function(){if(window.GIDNative||window.top!==window)return;var M=window.GIDNativeMsg;if(!M)return;"
+    + "var c={info:{app:'gid',v:'3.0',push:false},notify:'default',token:''};"
+    + "function post(o){try{M.postMessage(JSON.stringify(o));}catch(e){}}"
+    + "M.onmessage=function(e){var d;try{d=JSON.parse(e.data);}catch(x){return;}"
+    + "if(d.state){for(var k in d.state)c[k]=d.state[k];}"
+    + "if(d.ev){if(d.ev==='notify')c.notify=d.val;if(d.ev==='token')c.token=d.val;try{window.GIDNativeEvent&&window.GIDNativeEvent(d.ev,d.val);}catch(x){}}};"
+    + "window.GIDNative={info:function(){return JSON.stringify(c.info);},notifyState:function(){return c.notify;},"
+    + "pushToken:function(){post({op:'token'});return c.token;},askNotify:function(){post({op:'askNotify'});},"
+    + "setBadge:function(n){post({op:'badge',n:n|0});},saveFile:function(b,n,m){post({op:'save',b:b,n:n,m:m});return true;},"
+    + "openExternal:function(u){post({op:'open',u:String(u)});}};post({op:'hello'});})();";
+
+  private void setupBridge() {
+    bridge = new GidBridge(this);
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return; // old WebView: GID works, without app extras
+    WebViewCompat.addWebMessageListener(web, "GIDNativeMsg", ORIGINS, (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+      if (!isMainFrame || !("https://" + HOST).equals(originStr(sourceOrigin))) return;
+      try { onPageMessage(new JSONObject(message.getData() == null ? "{}" : message.getData()), replyProxy); } catch (Exception e) { }
+    });
+    WebViewCompat.addDocumentStartJavaScript(web, SHIM, ORIGINS);
+  }
+  private static String originStr(Object o) { return o == null ? "" : o.toString().replaceAll("/+$", ""); }
+
+  private void onPageMessage(JSONObject m, JavaScriptReplyProxy r) {
+    switch (m.optString("op")) {
+      case "hello": reply = r; sendState(); break;
+      case "token": bridge.pushToken(); sendState(); break;
+      case "askNotify": bridge.askNotify(); break;
+      case "badge": bridge.setBadge(m.optInt("n")); break;
+      case "save": if (!bridge.saveFile(m.optString("b"), m.optString("n"), m.optString("m"))) toPage("save-failed", m.optString("n")); break;
+      case "open": bridge.openExternal(m.optString("u")); break;
+    }
+  }
+  private void sendState() {
+    try {
+      JSONObject st = new JSONObject();
+      st.put("info", new JSONObject(bridge.info()));
+      st.put("notify", GidBridge.notifyState(this));
+      st.put("token", getSharedPreferences("gid", MODE_PRIVATE).getString("fcm_token", ""));
+      post(new JSONObject().put("state", st));
+    } catch (Exception e) { }
+  }
+  private void post(JSONObject o) { runOnUiThread(() -> { try { if (reply != null) reply.postMessage(o.toString()); } catch (Exception e) { } }); }
+  private void toPage(String ev, String val) { try { post(new JSONObject().put("ev", ev).put("val", val == null ? "" : val)); } catch (Exception e) { } }
 
   /** a pop-up tap opens GID on its page: only "#..." links inside GID */
   private static String hashOf(Intent i) {
@@ -99,7 +157,10 @@ public class MainActivity extends Activity {
     try { startActivity(new Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (ActivityNotFoundException e) { }
   }
 
-  static boolean gidOrigin(String origin) { return origin != null && origin.startsWith("https://" + HOST); }
+  static boolean gidOrigin(String origin) {
+    try { Uri u = Uri.parse(origin); return "https".equals(u.getScheme()) && HOST.equals(u.getHost()) && (u.getPort() == -1 || u.getPort() == 443); }
+    catch (Exception e) { return false; }
+  }
 
   class Chrome extends WebChromeClient {
     @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
@@ -189,9 +250,7 @@ public class MainActivity extends Activity {
   }
 
   /** tell the page something happened: window.GIDNativeEvent(name, value) */
-  void event(String name, String value) {
-    runOnUiThread(() -> { if (web != null) web.evaluateJavascript("window.GIDNativeEvent&&window.GIDNativeEvent(" + GidBridge.js(name) + "," + GidBridge.js(value == null ? "" : value) + ");", null); });
-  }
+  void event(String name, String value) { toPage(name, value); }
 
   @Override public void onBackPressed() {
     if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
