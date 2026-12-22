@@ -1357,6 +1357,12 @@ html[data-theme="dark"] .gseg-b.on { background: rgba(58, 160, 79, .28); color: 
 .acct-me small { color: var(--muted); overflow-wrap: anywhere; }
 .acct-menu { display: grid; gap: 8px; }
 .acct-menu .btn { width: 100%; justify-content: center; min-height: 44px; }
+/* v111: sound for new alerts (account menu / demo person picker) */
+.snd-row { display: flex; align-items: flex-start; gap: 10px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line, rgba(0,0,0,.12)); border-radius: 12px; cursor: pointer; min-height: 44px; box-sizing: border-box; }
+.snd-row input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: #2e8540; }
+.snd-t { display: grid; gap: 2px; min-width: 0; }
+.snd-t b { font-size: 14px; }
+.snd-t small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .cpm { display: grid; gap: 12px; }
 .cpm .gate-err:empty { min-height: 0; margin: 0; }
 /* People → Accounts */

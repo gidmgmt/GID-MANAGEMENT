@@ -2760,23 +2760,115 @@
   // Unread counts per menu item (module), shown as red badges on the menu, the phone tab bar, the browser tab and the installed app icon
   function unreadByModule(u) { const m = {}; db.notifications.forEach((x) => { if (x.to_id === u.id && !x.read && x.kind !== "chat") { const r = NOTE_MODULE[x.tbl] || "admin"; m[r] = (m[r] || 0) + 1; } }); const c = chatUnread(u); if (c) m.chat = c; return m; }
   const badgeTxt = (n) => n > 99 ? "99+" : String(n);
-  let favBase = null, lastBadge = -1;
-  function setTabBadge(n) {
-    bellFx(n);
-    document.title = (n ? "(" + badgeTxt(n) + ") " : "") + "GID Management System · Demo";
-    try { if (navigator.setAppBadge) { if (n) navigator.setAppBadge(n).catch(() => {}); else navigator.clearAppBadge().catch(() => {}); } } catch (e) { /* not supported */ }
-    if (n === lastBadge) return; lastBadge = n;
-    const draw = () => {
-      try {
-        const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
-        g.drawImage(favBase, 2, 2, 60, 60);
-        if (n) { const t = badgeTxt(n), w = Math.max(34, 14 + t.length * 13); g.fillStyle = "#e5484d"; g.beginPath(); g.roundRect ? g.roundRect(64 - w, 0, w, 34, 17) : g.arc(47, 17, 17, 0, 7); g.fill(); g.fillStyle = "#fff"; g.font = "bold 24px system-ui, Arial"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t, 64 - w / 2, 18); }
-        let l = document.querySelector('link[rel="icon"]'); if (!l) { l = document.createElement("link"); l.rel = "icon"; document.head.appendChild(l); }
-        l.type = "image/png"; l.href = c.toDataURL("image/png");
-      } catch (e) { /* favicon badge not available */ }
-    };
-    if (favBase && favBase.complete) draw(); else { favBase = new Image(); favBase.onload = draw; favBase.src = "img/icon-64.png"; }
+  // v111 (approved by Jack): one number N = my unread alerts + my unread chat messages (muted chats not counted), shown on the
+  // browser tab title "(N)", a red dot drawn on the tab picture, and the installed app icon (setAppBadge). A short chime (made by
+  // the browser, no sound file) plays for a NEW alert or chat message while GID is open; on/off per person in the account menu.
+  const BASE_TITLE = String(document.title || "GID Management System").replace(/^\(\d+\+?\) /, "");
+  const FAV = { link: null, href: "", type: "", cache: new Map(), img: null, broken: false, shown: "", want: 0 };
+  function favLink() {
+    if (!FAV.link) { FAV.link = document.querySelector('link[rel="icon"]'); if (FAV.link) { FAV.href = FAV.link.getAttribute("href") || ""; FAV.type = FAV.link.getAttribute("type") || ""; } }
+    return FAV.link;
   }
+  function setFavicon(n) {
+    const l = favLink(); if (!l) return; FAV.want = n;
+    const k = n ? badgeTxt(n) : ""; if (k === FAV.shown) return;
+    if (!n) { l.setAttribute("href", FAV.href); if (FAV.type) l.setAttribute("type", FAV.type); FAV.shown = ""; return; }
+    const show = (url) => { l.setAttribute("type", "image/png"); l.setAttribute("href", url); FAV.shown = k; };
+    if (FAV.cache.has(k)) return show(FAV.cache.get(k));
+    if (!FAV.img) { FAV.img = new Image(); const again = () => { FAV.shown = "-"; setFavicon(FAV.want); }; FAV.img.onload = again; FAV.img.onerror = () => { FAV.broken = true; again(); }; FAV.img.src = FAV.href; return; }
+    if (!FAV.broken && !(FAV.img.complete && FAV.img.naturalWidth)) return; // still loading: drawn when it arrives
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
+      if (!FAV.broken) g.drawImage(FAV.img, 0, 0, 64, 64);
+      const w = Math.max(36, 14 + k.length * 13); g.fillStyle = "#e5484d"; g.beginPath();
+      if (g.roundRect) g.roundRect(64 - w, 0, w, 36, 18); else g.arc(46, 18, 18, 0, 7);
+      g.fill(); g.fillStyle = "#fff"; g.font = "bold 26px system-ui, Arial, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(k, 64 - w / 2, 19);
+      const url = c.toDataURL("image/png"); FAV.cache.set(k, url); show(url);
+    } catch (e) { /* the tab picture stays as it is */ }
+  }
+  const APPB = { last: -1 };
+  function appBadge(n) {
+    if (n === APPB.last) return; APPB.last = n;
+    try { if ("setAppBadge" in navigator) { const p = n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); if (p && p.catch) p.catch(() => {}); } } catch (e) { /* not supported */ }
+  }
+  // the sound (picked by Jack: "F Kalimba"): three soft plucked notes going up, with a light echo
+  const AUD = { ctx: null, last: 0, bus: null };
+  function audioCtx() {
+    if (AUD.ctx) return AUD.ctx; const C = window.AudioContext || window.webkitAudioContext; if (!C) return null;
+    try { AUD.ctx = new C(); } catch (e) { AUD.ctx = null; } return AUD.ctx;
+  }
+  // master 0.9 → speakers, and master → echo (delay 0.09 s → lowpass 2500 Hz → feedback 0.18 back into the delay; lowpass → speakers); made once
+  function chimeBus(c) {
+    if (AUD.bus && AUD.bus.c === c) return AUD.bus.master;
+    const master = c.createGain(), delay = c.createDelay(1), lp = c.createBiquadFilter(), fb = c.createGain();
+    master.gain.value = 0.9; delay.delayTime.value = 0.09; lp.type = "lowpass"; lp.frequency.value = 2500; fb.gain.value = 0.18;
+    master.connect(c.destination); master.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(c.destination);
+    AUD.bus = { c, master }; return master;
+  }
+  function kalimbaNote(c, out, t0, f, dur, gain) {
+    [[1, 1], [5.4, 0.12]].forEach(([m, pg]) => {
+      const o = c.createOscillator(), g = c.createGain(), d = m > 1 ? dur / (m * 0.6) : dur; o.type = "sine"; o.frequency.setValueAtTime(f * m, t0);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(gain * pg, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + d + 0.03);
+    });
+  }
+  function playChime() {
+    const c = audioCtx(); if (!c) return false;
+    try {
+      if (c.state === "suspended" && c.resume) c.resume().catch(() => {});
+      const out = chimeBus(c), t = c.currentTime + 0.02;
+      kalimbaNote(c, out, t, 784, 0.7, 0.30); kalimbaNote(c, out, t + 0.10, 1046, 0.7, 0.26); kalimbaNote(c, out, t + 0.20, 1318, 0.9, 0.22);
+      return true;
+    } catch (e) { return false; }
+  }
+  window.GID_PLAY_CHIME = () => playChime(); // to listen to the sound from the browser console
+  // browsers keep sound off until the first tap: wake the sound up silently on the first tap or key
+  function unlockAudio() {
+    ["pointerdown", "touchend", "keydown"].forEach((ev) => document.removeEventListener(ev, unlockAudio, true));
+    const c = audioCtx(); if (!c) return;
+    try { if (c.state === "suspended" && c.resume) c.resume().catch(() => {}); const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); } catch (e) { /* no sound on this device */ }
+  }
+  ["pointerdown", "touchend", "keydown"].forEach((ev) => document.addEventListener(ev, unlockAudio, true));
+  const soundKey = (u) => "gid-sound-" + (u ? u.id : "");
+  const soundOn = (u) => { try { return localStorage.getItem(soundKey(u)) !== "0"; } catch (e) { return true; } };
+  function setSound(u, on) { try { localStorage.setItem(soundKey(u), on ? "1" : "0"); } catch (e) { /* ignore */ } if (on) playChime(); }
+  function soundToggleHtml(u) {
+    return `<label class="snd-row"><input type="checkbox" id="snd-tg"${soundOn(u) ? " checked" : ""}><span class="snd-t"><b>Sound for new alerts</b><small>A short chime when a new alert or chat message comes while GID is open.</small></span></label>`;
+  }
+  function wireSoundToggle(m, u) { const t = m.querySelector("#snd-tg"); if (t) t.addEventListener("change", () => setSound(u, t.checked)); }
+  // what is new for me: unread alerts + unread chat messages (ids), counted again ~300 ms after any change
+  const BADGE = { t: 0, who: "", seen: null, startAt: Date.now() };
+  function badgeSoon() { clearTimeout(BADGE.t); BADGE.t = setTimeout(badgeNow, 300); }
+  function badgeClear() {
+    clearTimeout(BADGE.t); BADGE.who = ""; BADGE.seen = null;
+    document.title = BASE_TITLE; setFavicon(0); APPB.last = -1; appBadge(0);
+  }
+  function badgeNow() {
+    clearTimeout(BADGE.t);
+    const u = state.user ? me() : null; if (!u) { if (BADGE.who || APPB.last > 0) badgeClear(); return; }
+    const alerts = (db.notifications || []).filter((x) => x.to_id === u.id && !x.read && x.kind !== "chat");
+    const chats = [];
+    if (chatOk() && canChat(u)) {
+      const rooms = new Map(chatRooms(u).filter((r) => !(chatMem(r.id, u.id) || {}).muted).map((r) => [r.id, tms((chatMem(r.id, u.id) || {}).last_read_at)]));
+      for (const m of chatAll()) if (rooms.has(m.room_id) && m.sender_id !== u.id && m.kind !== "system" && !m.removed_at && tms(m.created_at) > rooms.get(m.room_id)) chats.push(m);
+    }
+    const n = alerts.length + chatUnread(u);
+    document.title = (n ? "(" + badgeTxt(n) + ") " : "") + BASE_TITLE;
+    setFavicon(n); appBadge(n);
+    const ids = new Set(alerts.map((x) => "n:" + x.id).concat(chats.map((m) => "c:" + m.id)));
+    if (BADGE.who !== u.id || !BADGE.seen) { BADGE.who = u.id; BADGE.seen = ids; return; } // first count for this person: no sound
+    // a sound only for something that just came in (not old rows loaded late), not my own, not the chat I am reading right now
+    const recent = (s) => { const t = tms(s); return !t || (t > BADGE.startAt - 60000 && t > Date.now() - 600000); };
+    const looking = (rid) => state.route === "chat" && state.chatRoom === rid && document.visibilityState === "visible";
+    const fresh = alerts.some((x) => !BADGE.seen.has("n:" + x.id) && x.actor_id !== u.id && recent(x.at || x.created_at))
+      || chats.some((m) => !BADGE.seen.has("c:" + m.id) && !looking(m.room_id) && recent(m.created_at));
+    BADGE.seen = ids;
+    if (fresh && soundOn(u) && Date.now() - AUD.last >= 4000) { AUD.last = Date.now(); playChime(); }
+  }
+  setInterval(() => { if (state.user) badgeSoon(); }, 5000);
+  try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "gid-badge") badgeSoon(); }); } catch (e) { /* no service worker */ }
+  try { if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(() => {}); } catch (e) { /* nobody signed in yet: no number on the app icon */ }
+  function setTabBadge(n) { bellFx(n); badgeSoon(); }
   function updateBell() {
     const u = me(); if (!u) return; const n = unreadCount(u), mods = unreadByModule(u);
     document.querySelectorAll("[data-badge]").forEach((el) => { const k = el.dataset.badge, v = k === "all" ? n : (mods[k] || 0); let d = el.querySelector(".nb"); if (v) { if (!d) { d = document.createElement("span"); d.className = "nb"; el.appendChild(d); } d.textContent = badgeTxt(v); } else if (d) d.remove(); el.classList.toggle("has-nb", !!v); });
@@ -11352,6 +11444,7 @@
     try { await devUpdate(deviceId(), { status: "signed out", ended_at: nowIso(), ended_by: state.user }); } catch (e) { /* ignore */ }
     try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ }
     await endAccountSession();
+    badgeClear(); // v111
     if (window.GID_LOCK) window.GID_LOCK();
   }
   const canEndDevices = (u) => isSysAdmin(u) || hasTag(u, "BACKUPADMIN");
@@ -12097,6 +12190,7 @@
     try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } // v49: the next sign-in on this phone starts with a new device id
     await endAccountSession();
     await forgetOffline(state.user); // v95: the data copy kept for no-internet use goes with the sign-in
+    badgeClear(); // v111: no number left on the tab or the app icon
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
   }
   // Full-page message with a Retry button (used before the app opens)
@@ -12159,7 +12253,8 @@
     const u = me(), A = AUTH();
     openModal("My account", `<div class="acct-me">${avatar(u, "av lg")}<span><b>${esc(u.name)}</b><small>${esc(u.title)}</small>${A.login ? `<small class="notr">${esc(A.login)}</small>` : ""}</span></div>
       ${untilTxt() ? `<p class="acct-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}
-      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("Sign out", () => signOut(), "danger")}</div>`);
+      ${soundToggleHtml(u)}
+      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => wireSoundToggle(m, u));
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
@@ -12381,8 +12476,8 @@
       const list = staffNow().filter((s) => orgDeptOf(s) === k); const ordered = k === "EXEC" ? list.sort(orgSort) : [].concat(...orgRows(list, k));
       return ordered.length ? `<h5 class="upk-h">${esc(label)}</h5>${ordered.map((s) => `<button type="button" class="upk${s.id === u.id ? " on" : ""}" data-name="${esc((s.name + " " + s.title).toLowerCase())}" data-act="${act(() => switchUser(s.id))}">${avatar(s)}<span><b>${esc(s.name)}</b><small>${esc(s.title)}</small></span>${s.id === u.id ? '<i class="upk-tick" aria-label="Current person">✓</i>' : ""}</button>`).join("")}` : "";
     }).join("");
-    openModal("Switch person", `<p class="muted small">Demo only: choose a person to see the system as they see it.</p><input class="search upk-q" placeholder="Search name or title" aria-label="Search name or title"><div class="upk-list">${sections}</div>`, (m) => {
-      const q = m.querySelector(".upk-q");
+    openModal("Switch person", `${soundToggleHtml(u)}<p class="muted small">Demo only: choose a person to see the system as they see it.</p><input class="search upk-q" placeholder="Search name or title" aria-label="Search name or title"><div class="upk-list">${sections}</div>`, (m) => {
+      wireSoundToggle(m, u); const q = m.querySelector(".upk-q");
       q.addEventListener("input", () => { const t = q.value.trim().toLowerCase(); m.querySelectorAll(".upk").forEach((b) => { b.hidden = !!t && !b.dataset.name.includes(t); }); m.querySelectorAll(".upk-h").forEach((h) => { let n = h.nextElementSibling, any = false; while (n && n.classList.contains("upk")) { if (!n.hidden) any = true; n = n.nextElementSibling; } h.hidden = !any; }); });
       const on = m.querySelector(".upk.on"); if (on) on.scrollIntoView({ block: "center" });
     });

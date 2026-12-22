@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 111
+
+- Notification badge while GID is open: the browser tab shows "(N)" and a red number on the GID icon; an installed GID app (computer taskbar / Dock, phone home screen) shows the number on its icon. N = your unread alerts + unread chat messages.
+- Sound for new alerts and chat messages while GID is open (Kalimba sound, chosen by Jack). Each person can turn it off in their profile menu: "Sound for new alerts". The sound starts working after the first tap on the page (browsers require this).
+- No database change. No Reset demo needed.
+
 ## Version 110
 
 - Dashboard money panel: cards in this order: Client owe us → Total spent → Total paid → We owe → Net balance.

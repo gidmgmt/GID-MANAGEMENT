@@ -1778,3 +1778,9 @@ window.GID_KM_PATTERNS.unshift(
   [/^Milestone (\d+) · ([\d.]+)% of contract$/, (m) => "ដំណាក់កាល " + m[1] + " · " + m[2] + "% នៃកិច្ចសន្យា"],
   [/^Milestone (\d+) · ([\d.]+)%$/, (m) => "ដំណាក់កាល " + m[1] + " · " + m[2] + "%"]
 );
+
+// v111 (approved by Jack): sound for new alerts (account menu)
+Object.assign(window.GID_KM, {
+  "Sound for new alerts": "សំឡេងសម្រាប់ដំណឹងថ្មី",
+  "A short chime when a new alert or chat message comes while GID is open.": "សំឡេងរោទ៍ខ្លីមួយ ពេលមានដំណឹង ឬសារជជែកថ្មី ខណៈ GID កំពុងបើក។"
+});

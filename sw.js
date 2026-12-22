@@ -58,3 +58,16 @@ self.addEventListener("fetch", (e) => {
   }
   if (LIB_HOSTS.test(url.hostname)) return e.respondWith(cacheFirst(req, LIBS));
 });
+
+// v111: the number on the installed app icon. Today the open app sets it; a message { type: "gid-badge", n } sets it from here
+// too (ready for push alerts later), and the open app windows are asked to count again.
+function swBadge(n) {
+  try { if (self.navigator && "setAppBadge" in self.navigator) return (n > 0 ? self.navigator.setAppBadge(n) : self.navigator.clearAppBadge()).catch(() => {}); } catch (x) { /* not supported */ }
+  return Promise.resolve();
+}
+self.addEventListener("message", (e) => {
+  const d = e.data || {};
+  if (d.type !== "gid-badge") return;
+  const n = Math.max(0, Math.floor(Number(d.n) || 0));
+  e.waitUntil(swBadge(n).then(() => self.clients.matchAll({ type: "window" })).then((list) => list.forEach((c) => { if (!e.source || c.id !== e.source.id) c.postMessage({ type: "gid-badge" }); })).catch(() => {}));
+});
