@@ -98,11 +98,13 @@ function pushView(d, scope) {
   return { title: cut(d.title, 120) || "GID Management System", opts, n: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 9999) : null };
 }
 function onPush(e) {
-  const v = pushView(pushData(e), self.registration.scope);
+  const d = pushData(e), v = pushView(d, self.registration.scope);
+  // v114: a test pop-up also asks an open GID window to play the chime (the phone plays its own notification sound)
+  if (d.test === true) { v.opts.vibrate = [200, 100, 200]; v.opts.requireInteraction = false; }
   const work = Promise.all([
     self.registration.showNotification(v.title, v.opts),
     v.n === null ? Promise.resolve() : swBadge(v.n),
-    self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: "gid-badge" }))).catch(() => {})
+    self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: d.test === true ? "gid-push-test" : "gid-badge" }))).catch(() => {})
   ]);
   if (e.waitUntil) e.waitUntil(work);
   return work;

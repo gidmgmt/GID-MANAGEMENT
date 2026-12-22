@@ -2962,7 +2962,24 @@
     if (!pushShown(u)) return "";
     const ios = pushNeedsHome(), denied = !ios && pushPerm() === "denied";
     return `<label class="snd-row"><input type="checkbox" id="push-tg"${pushIsOn(u) ? " checked" : ""}><span class="snd-t"><b>Pop-up notifications on this device</b><small>New alerts pop up on this phone or computer, also when GID is closed.</small></span></label>
-      <div class="push-help" id="push-help"${ios || denied ? "" : " hidden"}>${ios ? pushHelpHtml(PUSH_IOS) : denied ? pushHelpHtml(PUSH_DENIED) : ""}</div>`;
+      <div class="push-help" id="push-help"${ios || denied ? "" : " hidden"}>${ios ? pushHelpHtml(PUSH_IOS) : denied ? pushHelpHtml(PUSH_DENIED) : ""}</div>
+      ${pushIsOn(u) ? `<div class="push-test"><button type="button" class="btn primary small" id="push-test-b">${svgI("send")} Send me a test pop-up</button><small>Arrives in 10 seconds with sound. Close GID now to test it the way staff get alerts.</small><div class="push-test-st" id="push-test-st" aria-live="polite" hidden></div></div>` : ""}`;
+  }
+  // v114 (asked by Jack): a test pop-up for myself, 10 s after the tap, on every device where I turned pop-ups on (not Telegram)
+  async function pushTest(u, st, b) {
+    if (PUSH.testing) return; PUSH.testing = true; if (b) b.disabled = true;
+    const say = (t, ok) => { if (!st) { toast(t, !ok); return; } st.hidden = false; st.className = "push-test-st " + (ok ? "ok" : "bad"); st.textContent = tr(t); };
+    try {
+      const r = await pushRpc("gid_push_test", {});
+      let d = r && r.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { /* keep */ } }
+      if (r && r.error || !d) say("Could not send the test. Check the internet and try again.", false);
+      else if (d.ok) { PUSH.testAt = Date.now(); say("Sending in 10 seconds… you can close GID now.", true); }
+      else if (d.error === "wait") say("Please wait " + (d.seconds || 60) + " seconds before the next test.", false);
+      else if (d.error === "no_device") say("No device has pop-ups on for you. Turn the switch off and on again, then test.", false);
+      else if (d.error === "not_signed_in") say("Your sign-in has ended. Sign in again, then test.", false);
+      else say("Pop-ups are not set up on the server yet.", false);
+    } catch (e) { say("Could not send the test. Check the internet and try again.", false); }
+    finally { PUSH.testing = false; setTimeout(() => { if (b) b.disabled = false; }, 3000); }
   }
   // what to tell the person after a turn-on try (switch in the account menu, or the card on the start page)
   function pushTell(res, helpEl) {
@@ -2974,13 +2991,14 @@
     else if (String(res).startsWith("error:")) toast(String(res).slice(6), true);
   }
   function wirePushToggle(m, u) {
+    const tb = m.querySelector("#push-test-b"); if (tb) tb.addEventListener("click", () => pushTest(u, m.querySelector("#push-test-st"), tb));
     const t = m.querySelector("#push-tg"), help = m.querySelector("#push-help"); if (!t) return;
     t.addEventListener("change", async () => {
       if (PUSH.busy) { t.checked = !t.checked; return; }
       PUSH.busy = true; t.disabled = true;
       try {
-        if (t.checked) { const res = await pushEnable(u); t.checked = res === "on"; pushTell(res, help); }
-        else { await pushForget(u, true, true); lsSet("gid-push-asked-" + u.id, "1"); if (help && !pushNeedsHome() && pushPerm() !== "denied") help.hidden = true; toast("Pop-up notifications are off for this device."); }
+        if (t.checked) { const res = await pushEnable(u); t.checked = res === "on"; pushTell(res, help); if (res === "on") setTimeout(() => pushRepaint(u), 0); }
+        else { await pushForget(u, true, true); lsSet("gid-push-asked-" + u.id, "1"); if (help && !pushNeedsHome() && pushPerm() !== "denied") help.hidden = true; toast("Pop-up notifications are off for this device."); const tw = m.querySelector(".push-test"); if (tw) tw.remove(); }
       } finally { PUSH.busy = false; t.disabled = false; const c = document.getElementById("push-ask"); if (c && lsGet(pushPick(u)) !== null) c.remove(); }
     });
   }
@@ -3025,6 +3043,8 @@
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (e) => {
       const d = e.data || {};
       if (d.type === "gid-badge") badgeSoon();
+      // v114: my test pop-up came while GID is open: play the chime too (if sound is on) and say it worked
+      else if (d.type === "gid-push-test") { badgeSoon(); const u = state.user ? me() : null; if (u && soundOn(u)) { AUD.last = Date.now(); playChime(); } const st = document.getElementById("push-test-st"); if (st) { st.hidden = false; st.className = "push-test-st ok"; st.textContent = tr("Test pop-up arrived on this device ✓"); } }
       // v112: a tap on a pop-up opens that page here (only links inside GID: "#route")
       else if (d.type === "gid-open" && typeof d.url === "string" && /^#[^\s<>"']*$/.test(d.url) && state.user) { if (location.hash !== d.url) location.hash = d.url; else render(); }
       else if (d.type === "gid-push-renew" && state.user) pushSync(true);

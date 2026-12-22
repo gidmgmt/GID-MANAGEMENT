@@ -14,6 +14,8 @@
 //   /setup  makes the VAPID key pair once if it is missing → { ok, created, public_key }
 //   /send   { id: notification id } (sent by the trigger notifications_push) → Web Push to that person's live devices
 //           payload { title, body (≤180), url ("#chat/<room>" or "#notifications"), tag ("<tbl>:<record_id>"), n (badge) }
+//   /test   { id: private.push_tests id } (v114, sent by public.gid_push_test) → waits 10 s, then a test pop-up to that person's
+//           live devices: { title "GID test ✓", body, url "#notifications", tag "gid-test:<id>", test: true } (no badge change)
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { generateVapidKeys, buildPayload, urgencyOf, pushRequest, isPushEndpoint } from "./webpush.js";
@@ -47,8 +49,12 @@ async function send(hook: string, id: string) {
   if (!job?.ok) return json({ ok: false, error: job?.error || "hook" }, job?.error === "hook" ? 401 : 400);
   if (job.skip) return json({ ok: true, skip: job.skip });
   const payload = buildPayload(job.n, job.badge);
+  return json(await deliver(hook, job, payload, urgencyOf(job.n)));
+}
+
+// push one payload to every live device in job.subs; delivered → last_ok_at, gone → switched off
+async function deliver(hook: string, job: any, payload: unknown, urgency: string) {
   const vapid = { publicKey: job.vapid_public, privateKey: job.vapid_private, subject: job.subject || DEFAULT_SUBJECT };
-  const urgency = urgencyOf(job.n);
   const ok: string[] = [], gone: string[] = [], failed: string[] = [];
   await Promise.all((job.subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string }) => {
     if (!isPushEndpoint(s.endpoint)) { gone.push(s.id); return; }
@@ -66,7 +72,18 @@ async function send(hook: string, id: string) {
     }
   }));
   if (ok.length || gone.length) await rpc("gid_push_result", { p_hook: hook, p_ok: ok, p_gone: gone });
-  return json({ ok: true, sent: ok.length, gone: gone.length, failed: failed.length });
+  return { ok: true, sent: ok.length, gone: gone.length, failed: failed.length };
+}
+
+// v114: the person's own test pop-up, 10 s after the tap (time to close GID and hear the phone's notification sound)
+async function sendTest(hook: string, id: number) {
+  if (!(await rpc("gid_push_setup_state", { p_hook: hook }))?.ok) return json({ ok: false, error: "hook" }, 401);
+  await new Promise((r) => setTimeout(r, 10000));
+  const job = await rpc("gid_push_test_job", { p_hook: hook, p_id: id });
+  if (!job?.ok) return json({ ok: false, error: job?.error || "hook" }, job?.error === "hook" ? 401 : 400);
+  if (job.skip) return json({ ok: true, skip: job.skip });
+  const payload = { title: "GID test ✓", body: "Pop-ups and sound work on this device.", url: "#notifications", tag: "gid-test:" + id, test: true };
+  return json(await deliver(hook, job, payload, "high"));
 }
 
 Deno.serve(async (req) => {
@@ -82,6 +99,13 @@ Deno.serve(async (req) => {
       const id = typeof body.id === "string" ? body.id.slice(0, 200) : "";
       if (!id) return json({ ok: false, error: "id" }, 400);
       return await send(hook, id);
+    }
+    if (route === "/test") {
+      let body: { id?: unknown } = {};
+      try { body = await req.json(); } catch (_) { /* empty */ }
+      const id = Number(body.id);
+      if (!Number.isSafeInteger(id) || id <= 0) return json({ ok: false, error: "id" }, 400);
+      return await sendTest(hook, id);
     }
     return json({ ok: false, error: "route" }, 404);
   } catch (e) {

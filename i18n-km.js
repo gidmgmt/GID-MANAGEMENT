@@ -1821,3 +1821,16 @@ Object.assign(window.GID_KM, {
   "Chrome / computer: tap the lock icon next to the address → Notifications → Allow, then try again.": "Chrome / កុំព្យូទ័រ៖ ចុចរូបសោនៅជាប់អាសយដ្ឋាន → ការជូនដំណឹង → អនុញ្ញាត រួចសាកម្តងទៀត។",
   "iPhone: GID must be opened from the Home Screen icon.": "iPhone៖ ត្រូវបើក GID ពីរូបតំណាងនៅលើអេក្រង់ដើម។"
 });
+
+// v114: test pop-up
+Object.assign(window.GID_KM, {
+  "Send me a test pop-up": "ផ្ញើសារលោតឡើងសាកល្បងមកខ្ញុំ",
+  "Arrives in 10 seconds with sound. Close GID now to test it the way staff get alerts.": "នឹងមកដល់ក្នុងរយៈពេល 10 វិនាទី ជាមួយសំឡេង។ បិទ GID ឥឡូវនេះ ដើម្បីសាកល្បងដូចបុគ្គលិកទទួលការជូនដំណឹង។",
+  "Sending in 10 seconds… you can close GID now.": "កំពុងផ្ញើក្នុង 10 វិនាទី… អ្នកអាចបិទ GID ឥឡូវនេះ។",
+  "No device has pop-ups on for you. Turn the switch off and on again, then test.": "មិនមានឧបករណ៍ណាបើកសារលោតឡើងសម្រាប់អ្នកទេ។ បិទ ហើយបើកកុងតាក់ម្ដងទៀត រួចសាកល្បង។",
+  "Your sign-in has ended. Sign in again, then test.": "ការចូលគណនីរបស់អ្នកបានបញ្ចប់។ សូមចូលម្ដងទៀត រួចសាកល្បង។",
+  "Pop-ups are not set up on the server yet.": "សារលោតឡើងមិនទាន់បានរៀបចំនៅលើម៉ាស៊ីនមេនៅឡើយទេ។",
+  "Could not send the test. Check the internet and try again.": "មិនអាចផ្ញើការសាកល្បងបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយព្យាយាមម្ដងទៀត។",
+  "Test pop-up arrived on this device ✓": "សារលោតឡើងសាកល្បងបានមកដល់ឧបករណ៍នេះ ✓"
+});
+window.GID_KM_PATTERNS.unshift([/^Please wait (\d+) seconds before the next test\.$/, (m) => "សូមរង់ចាំ " + m[1] + " វិនាទី មុនការសាកល្បងបន្ទាប់។"]);
