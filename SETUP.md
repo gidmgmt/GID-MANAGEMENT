@@ -185,6 +185,13 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 112
+
+- Pop-up notifications even when GID is closed (computer Chrome / Edge / Safari, Android, iPhone with GID added to the Home Screen), with the phone's or computer's normal notification sound, and the number on the app icon. Each person turns it on once: the dashboard asks "Get pop-up alerts on this device?", or the profile menu switch "Pop-up notifications on this device".
+- Signing out stops pop-ups on that device (also when the System Admin signs a device out or an account is disabled). At most 30 pop-ups to one person in 10 minutes. Telegram alerts keep working as before.
+- Tell staff: keep a screen lock on your phone (pop-ups show the alert text on the lock screen); don't turn pop-ups on for shared office computers.
+- Database: update-v112.sql (already run) + new server helper gid-push. No Reset demo needed.
+
 ## Version 111
 
 - Notification badge while GID is open: the browser tab shows "(N)" and a red number on the GID icon; an installed GID app (computer taskbar / Dock, phone home screen) shows the number on its icon. N = your unread alerts + unread chat messages.

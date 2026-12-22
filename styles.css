@@ -3318,3 +3318,19 @@ html[data-theme="dark"] .cm-pop-bg { background: rgba(0, 0, 0, .25); }
   .cm-stk svg, .cm-stk.wait { width: 112px; height: 112px; }
 }
 @media (max-width: 380px) { .rx-q { width: 38px; } .cc-emo { width: 36px; } }
+
+/* v112: pop-up notifications (Web Push): help under the switch, one-time card on the start page */
+.push-help { margin: -4px 0 12px; padding: 10px 12px; border-radius: 12px; background: rgba(46,133,64,.08); border: 1px solid rgba(46,133,64,.25); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.push-help b { display: block; margin-bottom: 4px; }
+.push-help ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.push-ask { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--card, #fff); border: 1px solid rgba(46,133,64,.35); box-shadow: 0 4px 14px rgba(0,0,0,.05); box-sizing: border-box; max-width: 100%; }
+.push-ask-ic { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(46,133,64,.12); color: #2e8540; }
+.push-ask-ic svg { width: 20px; height: 20px; }
+.push-ask-t { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; }
+.push-ask-t small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.push-ask-b { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.push-ask-b .btn { min-height: 40px; }
+html[data-theme="dark"] .push-help { background: rgba(110,200,130,.10); border-color: rgba(110,200,130,.28); }
+html[data-theme="dark"] .push-ask { border-color: rgba(110,200,130,.35); box-shadow: none; }
+html[data-theme="dark"] .push-ask-ic { background: rgba(110,200,130,.16); color: #8fd6a0; }
+@media (max-width: 640px) { .push-ask-b { width: 100%; margin-left: 0; } .push-ask-b .btn { flex: 1; justify-content: center; text-align: center; } }

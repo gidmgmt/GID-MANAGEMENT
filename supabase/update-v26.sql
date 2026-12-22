@@ -4,7 +4,8 @@
 -- (it runs on sample data in the browser). Safe to run twice. Run it only AFTER the v26 app is live (older app versions
 -- do not send the header and would see empty tables).
 -- v103 note: the policy loop below skips the GID Chat tables (chat_rooms, chat_members, chat_messages, staff_presence,
--- and since v107 chat_reactions); their rules live only in update-v103.sql / update-v107.sql.
+-- and since v107 chat_reactions); their rules live only in update-v103.sql / update-v107.sql. Since v112 also push_subscriptions
+-- (own rows only, update-v112.sql).
 
 -- Who is signed in on this request (the staff id), or null
 create or replace function public.gid_req_staff() returns text
@@ -32,7 +33,7 @@ do $$
 declare t text;
 begin
   for t in select tablename from pg_tables where schemaname = 'public'
-             and tablename not in ('chat_rooms', 'chat_members', 'chat_messages', 'staff_presence', 'chat_reactions') loop
+             and tablename not in ('chat_rooms', 'chat_members', 'chat_messages', 'staff_presence', 'chat_reactions', 'push_subscriptions') loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "demo open access" on public.%I', t);
     execute format('drop policy if exists "signed-in staff" on public.%I', t);

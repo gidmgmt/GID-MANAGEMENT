@@ -8,7 +8,7 @@ const CACHE = "gid-shell-" + V, LIBS = "gid-libs-1";
 const q = "?v=" + V;
 const SHELL = ["./", "index.html", "app.js" + q, "data.js" + q, "i18n-km.js" + q, "i18n.js" + q, "map.js" + q, "help.js" + q, "splash-particles.js" + q, "emoji-data.js" + q, "stickers.js" + q,
   "config.js" + q, "styles.css" + q, "manifest.webmanifest", "img/logo-landscape.png", "img/logo-mark.png", "img/logo-square.png", "img/icon-64.png",
-  "img/icon-192.png", "img/apple-touch-icon.png", "fonts/krasar-400.woff2", "fonts/krasar-400.woff"];
+  "img/icon-192.png", "img/badge-96.png", "img/apple-touch-icon.png", "fonts/krasar-400.woff2", "fonts/krasar-400.woff"];
 // libraries from public CDNs (Supabase client, PDF / Excel / map tools, web fonts): kept once used, refreshed in the background
 const LIB_HOSTS = /^(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)$/;
 
@@ -71,3 +71,65 @@ self.addEventListener("message", (e) => {
   const n = Math.max(0, Math.floor(Number(d.n) || 0));
   e.waitUntil(swBadge(n).then(() => self.clients.matchAll({ type: "window" })).then((list) => list.forEach((c) => { if (!e.source || c.id !== e.source.id) c.postMessage({ type: "gid-badge" }); })).catch(() => {}));
 });
+
+// v112 (asked by Jack): pop-up alerts when GID is closed (Web Push). The server sends { title, body, url, tag, n }; this shows the
+// pop-up and puts n on the app icon. A tap opens GID (or the open GID window) on url. Only links inside GID are opened.
+const PUSH_ICON = "img/icon-192.png", PUSH_BADGE = "img/badge-96.png";
+function pushData(e) {
+  let d = null;
+  try { d = e && e.data ? e.data.json() : null; } catch (x) {
+    try { const t = e.data.text(); d = t ? { body: String(t) } : null; } catch (y) { d = null; }
+  }
+  return d && typeof d === "object" ? d : {};
+}
+// a safe link: "#route" stays as it is; anything else must be inside the GID site, else the home page
+function pushUrl(url, scope) {
+  const u = String(url || "");
+  if (/^#[^\s<>"']*$/.test(u)) return u;
+  try { const a = new URL(u, scope), b = new URL(scope); if (a.origin === b.origin && a.pathname.startsWith(b.pathname)) return a.pathname.slice(b.pathname.length) + a.search + a.hash; } catch (x) { /* broken link */ }
+  return "";
+}
+function pushView(d, scope) {
+  d = d && typeof d === "object" ? d : {};
+  const cut = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const n = Number(d.n), url = pushUrl(d.url, scope);
+  const opts = { body: cut(d.body, 400), icon: PUSH_ICON, badge: PUSH_BADGE, data: { url } };
+  if (d.tag) { opts.tag = cut(d.tag, 120); opts.renotify = true; }
+  return { title: cut(d.title, 120) || "GID Management System", opts, n: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 9999) : null };
+}
+function onPush(e) {
+  const v = pushView(pushData(e), self.registration.scope);
+  const work = Promise.all([
+    self.registration.showNotification(v.title, v.opts),
+    v.n === null ? Promise.resolve() : swBadge(v.n),
+    self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: "gid-badge" }))).catch(() => {})
+  ]);
+  if (e.waitUntil) e.waitUntil(work);
+  return work;
+}
+function onNoteClick(e) {
+  if (e.notification) e.notification.close();
+  const scope = self.registration.scope, url = pushUrl(e.notification && e.notification.data && e.notification.data.url, scope);
+  const work = self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const c = list.find((x) => String(x.url || "").startsWith(scope));
+    if (c) {
+      const f = c.focus ? c.focus().catch(() => c) : Promise.resolve(c);
+      return f.then(() => { if (url.startsWith("#")) c.postMessage({ type: "gid-open", url }); else if (url && c.navigate) return c.navigate(scope + url).catch(() => {}); });
+    }
+    return self.clients.openWindow ? self.clients.openWindow(scope + url) : null;
+  }).catch(() => {});
+  if (e.waitUntil) e.waitUntil(work);
+  return work;
+}
+// the browser renewed the push address: subscribe again with the same key, and ask the open GID windows to tell the server
+function onSubChange(e) {
+  const old = e.oldSubscription, key = old && old.options && old.options.applicationServerKey;
+  const tell = () => self.clients.matchAll({ type: "window" }).then((list) => list.forEach((c) => c.postMessage({ type: "gid-push-renew" }))).catch(() => {});
+  const work = (key ? self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => null) : Promise.resolve(null)).then(tell);
+  if (e.waitUntil) e.waitUntil(work);
+  return work;
+}
+self.addEventListener("push", onPush);
+self.addEventListener("notificationclick", onNoteClick);
+self.addEventListener("pushsubscriptionchange", onSubChange);
+self.GID_SW = { pushData, pushUrl, pushView, onPush, onNoteClick, onSubChange }; // for tests (tests/test_v112_push.py)

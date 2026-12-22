@@ -114,6 +114,9 @@
     chat_reactions: { room_id: "text", message_id: "text", staff_id: "text", emoji: "text", removed_at: "timestamptz" },
     // online dots: one row per person, id = staff_id; seen_at set by the database
     staff_presence: { staff_id: "text", seen_at: "timestamptz" },
+    // v112 Web Push: one row per browser/device that allowed pop-ups. Own rows only (read); written only by rpc gid_push_subscribe /
+    // gid_push_unsubscribe (removed_at = switched off). Sent by the Edge Function gid-push. See supabase/update-v112.sql.
+    push_subscriptions: { staff_id: "text", endpoint: "text", p256dh: "text", auth: "text", ua: "text", last_ok_at: "timestamptz", removed_at: "timestamptz" },
     // v23 Announcements: a message from the System Admin (or backup admin) to everyone or to chosen departments / people.
     // audience = {"all":true} or {"groups":[...],"staff":[...]}; recipients = the staff ids it was sent to; never deleted (Withdrawn)
     announcements: { title: "text", message: "text", importance: "text", audience: "jsonb", recipients: "jsonb", sent_by: "text", sent_at: "timestamptz", pin_until: "date", status: "text", edited_at: "timestamptz", edited_by: "text" }
@@ -718,7 +721,7 @@
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
       events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
-      chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [] };
+      chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [], push_subscriptions: [] };
     // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
     {
       const at = (mins) => new Date(Date.now() - mins * 60000).toISOString();

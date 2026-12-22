@@ -116,9 +116,10 @@
     },
     async loadAllRemote() {
       // All tables are read at the same time (one round trip instead of 22 in a row)
-      const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too)
+      const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions" && t !== "push_subscriptions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too). v112: push_subscriptions is server-only (rpc gid_push_*), never read here
       if (!db.chat_messages) db.chat_messages = [];
       if (!db.chat_reactions) db.chat_reactions = [];
+      if (!db.push_subscriptions) db.push_subscriptions = [];
       const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
@@ -224,7 +225,7 @@
       if ((db.holidays || []).length && fresh.holidays) { const have = new Set(db.holidays.map((h) => h.id)), days = new Set(db.holidays.map((h) => h.date));
         fresh.holidays = db.holidays.map((h) => Object.assign({}, h)).concat(fresh.holidays.filter((h) => !have.has(h.id) && !days.has(h.date))); }
       if (this.mode === "supabase") {
-        const names = Object.keys(TABLES);
+        const names = Object.keys(TABLES).filter((t) => t !== "push_subscriptions"); // v112: no delete grant; device push addresses are not demo data
         const del = await Promise.all(names.map((t) => this.client.from(t).delete().neq("id", "___")));
         del.forEach(({ error }, i) => { if (error) throw new Error(names[i] + ": " + error.message); });
         // Staff first, without Telegram IDs, so the sample notifications are not sent to anyone's Telegram
@@ -2836,6 +2837,157 @@
     return `<label class="snd-row"><input type="checkbox" id="snd-tg"${soundOn(u) ? " checked" : ""}><span class="snd-t"><b>Sound for new alerts</b><small>A short chime when a new alert or chat message comes while GID is open.</small></span></label>`;
   }
   function wireSoundToggle(m, u) { const t = m.querySelector("#snd-tg"); if (t) t.addEventListener("change", () => setSound(u, t.checked)); }
+  // v112 (asked by Jack): pop-up alerts on this device even when GID is closed (Web Push). Staff accounts on the shared database only
+  // (never the demo), only when the server has a push key (rpc gid_push_public_key) and the browser can do it. iPhone/iPad: only for
+  // GID added to the Home Screen. The choice is kept per device and person (gid-push-<staff>); sign-out and a device sign-out take
+  // this device off, so the next person on a shared phone gets nothing for the old account.
+  const PUSH = { key: undefined, keyAt: 0, keyP: null, busy: false, started: "", sentAt: 0, alerts: false };
+  const pushPick = (u) => "gid-push-" + (u ? u.id : "");
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
+  const pushCan = () => { try { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; } catch (e) { return false; } };
+  const pushIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const pushStandalone = () => { try { return !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)); } catch (e) { return false; } };
+  const pushNeedsHome = () => pushIOS() && !pushStandalone();
+  const pushPerm = () => { try { return window.Notification ? Notification.permission : "default"; } catch (e) { return "default"; } };
+  const pushAccount = (u) => !!u && Store.mode === "supabase" && accountMode() && !!Store.client;
+  // the feature is shown: staff account + key from the server + (browser can push, or an iPhone that first needs the Home Screen)
+  const pushShown = (u) => pushAccount(u) && !!PUSH.key && (pushCan() || pushNeedsHome());
+  const pushIsOn = (u) => lsGet(pushPick(u)) === "1" && pushPerm() === "granted" && !pushNeedsHome();
+  async function pushRpc(name, args) {
+    if (!Store.client) return { data: null, error: { message: "no client" } };
+    try { return await Promise.race([Store.client.rpc(name, args || {}), new Promise((ok) => setTimeout(() => ok({ data: null, error: { message: "timeout" } }), 8000))]); }
+    catch (e) { return { data: null, error: { message: String(e && e.message || e) } }; }
+  }
+  // the public push key (base64url) from the server; null = not set up yet (feature hidden). Asked again after 10 minutes.
+  function pushKeyLoad(force) {
+    if (!pushAccount(me())) return Promise.resolve(null);
+    if (!force && PUSH.key !== undefined && Date.now() - PUSH.keyAt < 600000) return Promise.resolve(PUSH.key);
+    if (PUSH.keyP) return PUSH.keyP;
+    PUSH.keyP = pushRpc("gid_push_public_key").then((r) => {
+      const k = !r.error && typeof r.data === "string" && /^[A-Za-z0-9_-]{40,}={0,2}$/.test(r.data.trim()) ? r.data.trim() : null;
+      PUSH.key = k; PUSH.keyAt = Date.now(); return k;
+    }).finally(() => { PUSH.keyP = null; });
+    return PUSH.keyP;
+  }
+  function pushKeyBytes(k) {
+    const b = (k + "===".slice((k.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"), raw = atob(b), out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  const sameBytes = (a, b) => { if (!a || !b) return false; const x = new Uint8Array(a), y = new Uint8Array(b); return x.length === y.length && x.every((v, i) => v === y[i]); };
+  async function pushReg(make) {
+    if (!pushCan()) return null;
+    const SW = navigator.serviceWorker;
+    let reg = null; try { reg = await SW.getRegistration(); } catch (e) { reg = null; }
+    if (!reg && make) { try { reg = await SW.register("sw.js?v=" + (window.GID_VERSION || "0")); } catch (e) { reg = null; } }
+    if (!reg) return null;
+    if (!reg.active && make) { try { reg = await Promise.race([SW.ready, new Promise((ok) => setTimeout(() => ok(reg), 10000))]); } catch (e) { /* keep reg */ } }
+    return reg;
+  }
+  async function pushSend(u, sub) {
+    const j = sub.toJSON ? sub.toJSON() : {}, keys = j.keys || {};
+    const r = await pushRpc("gid_push_subscribe", { p_endpoint: sub.endpoint, p_p256dh: keys.p256dh || "", p_auth: keys.auth || "", p_ua: String(navigator.userAgent || "").slice(0, 300) });
+    if (r.error) throw new Error("The server did not save this device. Try again later.");
+    let d = r.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { /* keep */ } }
+    if (d && typeof d === "object" && d.ok === false) {
+      throw new Error(d.error === "bad_endpoint" ? "This browser's pop-up service is not supported. Use Chrome, Edge, Safari or Firefox."
+        : d.error === "not_signed_in" ? "Your sign-in has ended. Sign in again, then turn this on."
+        : d.error === "bad_key" ? "This browser sent a broken key. Turn the switch off and on again." : "The server did not save this device. Try again later.");
+    }
+    lsSet("gid-push-ep", sub.endpoint); lsSet("gid-push-owner", u.id); PUSH.sentAt = Date.now();
+  }
+  // turn on (must start from a tap: the browser asks the person). Result: "on" | "ios" | "denied" | "off" | "error:<message>"
+  async function pushEnable(u) {
+    if (!pushShown(u)) return "error:Pop-up notifications are not available here.";
+    if (pushNeedsHome()) return "ios";
+    let ask;
+    try { ask = pushPerm() === "granted" ? Promise.resolve("granted") : new Promise((ok) => { const r = Notification.requestPermission(ok); if (r && r.then) r.then(ok, () => ok("default")); }); }
+    catch (e) { ask = Promise.resolve("default"); }
+    const perm = await ask;
+    if (perm === "denied") return "denied";
+    if (perm !== "granted") return "off";
+    try {
+      const reg = await pushReg(true); if (!reg || !reg.pushManager) throw new Error("This browser cannot show pop-up notifications.");
+      const key = pushKeyBytes(PUSH.key);
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && sub.options && sub.options.applicationServerKey && !sameBytes(sub.options.applicationServerKey, key)) { try { await sub.unsubscribe(); } catch (e) { /* ignore */ } sub = null; }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await pushSend(u, sub);
+      lsSet(pushPick(u), "1"); lsSet("gid-push-asked-" + u.id, "1");
+      return "on";
+    } catch (e) { return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
+  }
+  // take this device off: tell the server (when the sign-in still works) and drop the browser's push address
+  async function pushForget(u, server, off) {
+    if (Store.mode !== "supabase" || !pushCan()) return;
+    let sub = null;
+    try { const reg = await pushReg(false); sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; } catch (e) { sub = null; }
+    const ep = (sub && sub.endpoint) || lsGet("gid-push-ep");
+    if (server && ep) await pushRpc("gid_push_unsubscribe", { p_endpoint: ep });
+    if (sub) { try { await sub.unsubscribe(); } catch (e) { /* ignore */ } }
+    lsSet("gid-push-ep", null); lsSet("gid-push-owner", null);
+    if (u && off) lsSet(pushPick(u), "0"); // sign-out keeps the person's choice: the same person signing in again gets pop-ups back
+  }
+  const pushForgetSoon = (u, server) => Promise.race([pushForget(u, server).catch(() => {}), new Promise((ok) => setTimeout(ok, 4000))]);
+  // after sign-in: load the key, drop a push address left by another person, send ours again once a day (or when the browser renewed it)
+  async function pushSync(force) {
+    const u = state.user ? me() : null; if (!pushAccount(u)) return;
+    const had = PUSH.key; await pushKeyLoad(force);
+    if (!PUSH.key || !pushCan()) { if (!!had !== !!PUSH.key) pushRepaint(u); return; }
+    try {
+      // the server ties a device to the sign-in session: send it again on every app start / sign-in while it is on
+      const reg = await pushReg(false); let sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null;
+      const owner = lsGet("gid-push-owner");
+      if (sub && owner && owner !== u.id) { await pushForget(null, false); sub = null; } // left by another person: never theirs here
+      if (pushIsOn(u)) { if (sub) await pushSend(u, sub); else await pushEnable(u); } // permission already given: no question asked
+    } catch (e) { /* next time */ }
+    if (!!had !== !!PUSH.key) pushRepaint(u);
+  }
+  function pushRepaint(u) {
+    const box = document.getElementById("push-box"); if (box) { box.innerHTML = pushRowHtml(u); wirePushToggle(box, u); translateNow(box); }
+    if (["dashboard", "home"].includes(state.route) && !document.getElementById("modal")) render();
+  }
+  const PUSH_DENIED = ["Pop-ups are blocked for GID in this browser. To allow them:",
+    "Chrome / Edge on a computer: click the lock or settings icon left of the web address → Notifications → Allow, then reload GID.",
+    "Android (Chrome): ⋮ menu → Settings → Site settings → Notifications → allow GID.",
+    "iPhone / iPad: Settings app → Notifications → GID → Allow Notifications.",
+    "Safari on a Mac: Safari → Settings → Websites → Notifications → GID → Allow."];
+  const PUSH_IOS = ["On iPhone and iPad, pop-ups work only when GID is on the Home Screen.",
+    "1. Open GID in Safari.", "2. Tap Share (the square with an arrow up), then Add to Home Screen.", "3. Open GID from the new icon, sign in, then turn this on."];
+  const pushHelpHtml = (lines) => `<b>${esc(lines[0])}</b><ul>${lines.slice(1).map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+  function pushRowHtml(u) {
+    if (!pushShown(u)) return "";
+    const ios = pushNeedsHome(), denied = !ios && pushPerm() === "denied";
+    return `<label class="snd-row"><input type="checkbox" id="push-tg"${pushIsOn(u) ? " checked" : ""}><span class="snd-t"><b>Pop-up notifications on this device</b><small>New alerts pop up on this phone or computer, also when GID is closed.</small></span></label>
+      <div class="push-help" id="push-help"${ios || denied ? "" : " hidden"}>${ios ? pushHelpHtml(PUSH_IOS) : denied ? pushHelpHtml(PUSH_DENIED) : ""}</div>`;
+  }
+  // what to tell the person after a turn-on try (switch in the account menu, or the card on the start page)
+  function pushTell(res, helpEl) {
+    const show = (lines) => { if (helpEl) { helpEl.innerHTML = pushHelpHtml(lines); helpEl.hidden = false; translateNow(helpEl); } else openModal("Pop-up notifications", `<div class="push-help">${pushHelpHtml(lines)}</div>`); };
+    if (res === "on") { if (helpEl) { helpEl.hidden = true; helpEl.innerHTML = ""; } toast("Pop-up notifications are on for this device."); }
+    else if (res === "ios") show(PUSH_IOS);
+    else if (res === "denied") show(PUSH_DENIED);
+    else if (String(res).startsWith("error:")) toast(String(res).slice(6), true);
+  }
+  function wirePushToggle(m, u) {
+    const t = m.querySelector("#push-tg"), help = m.querySelector("#push-help"); if (!t) return;
+    t.addEventListener("change", async () => {
+      if (PUSH.busy) { t.checked = !t.checked; return; }
+      PUSH.busy = true; t.disabled = true;
+      try {
+        if (t.checked) { const res = await pushEnable(u); t.checked = res === "on"; pushTell(res, help); }
+        else { await pushForget(u, true, true); lsSet("gid-push-asked-" + u.id, "1"); if (help && !pushNeedsHome() && pushPerm() !== "denied") help.hidden = true; toast("Pop-up notifications are off for this device."); }
+      } finally { PUSH.busy = false; t.disabled = false; const c = document.getElementById("push-ask"); if (c && lsGet(pushPick(u)) !== null) c.remove(); }
+    });
+  }
+  // the one-time card on the start page for staff who never chose (once per device and person)
+  function pushAskHtml(u) {
+    if (!pushShown(u) || lsGet(pushPick(u)) !== null || lsGet("gid-push-asked-" + u.id) || (!pushNeedsHome() && pushPerm() === "denied")) return "";
+    const done = () => { lsSet("gid-push-asked-" + u.id, "1"); const c = document.getElementById("push-ask"); if (c) c.remove(); };
+    return `<section class="push-ask" id="push-ask"><span class="push-ask-ic">${svgI("bell")}</span><span class="push-ask-t"><b>Get pop-up alerts on this device?</b><small>See new approvals, tasks and chat messages even when GID is closed.</small></span>
+      <span class="push-ask-b">${btn("Turn on", async () => { if (PUSH.busy) return; PUSH.busy = true; let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } if (res === "on" || res === "denied") done(); pushTell(res, null); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
+  }
   // what is new for me: unread alerts + unread chat messages (ids), counted again ~300 ms after any change
   const BADGE = { t: 0, who: "", seen: null, startAt: Date.now() };
   function badgeSoon() { clearTimeout(BADGE.t); BADGE.t = setTimeout(badgeNow, 300); }
@@ -2866,7 +3018,15 @@
     if (fresh && soundOn(u) && Date.now() - AUD.last >= 4000) { AUD.last = Date.now(); playChime(); }
   }
   setInterval(() => { if (state.user) badgeSoon(); }, 5000);
-  try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "gid-badge") badgeSoon(); }); } catch (e) { /* no service worker */ }
+  try {
+    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (e) => {
+      const d = e.data || {};
+      if (d.type === "gid-badge") badgeSoon();
+      // v112: a tap on a pop-up opens that page here (only links inside GID: "#route")
+      else if (d.type === "gid-open" && typeof d.url === "string" && /^#[^\s<>"']*$/.test(d.url) && state.user) { if (location.hash !== d.url) location.hash = d.url; else render(); }
+      else if (d.type === "gid-push-renew" && state.user) pushSync(true);
+    });
+  } catch (e) { /* no service worker */ }
   try { if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(() => {}); } catch (e) { /* nobody signed in yet: no number on the app icon */ }
   function setTabBadge(n) { bellFx(n); badgeSoon(); }
   function updateBell() {
@@ -4662,6 +4822,7 @@
     return `<h1>${esc(gr.text + ", " + callName)}\u2060<span class="greet-ic" aria-hidden="true">${gr.icon}</span></h1>
       <p class="muted">${esc(u.title)} · ${esc(groupsOf(u).map((g) => GROUPS[g]).join(" + "))}${isSysAdmin(u) || hasTag(u, "BACKUPADMIN") ? `<span class="ph-hide">${isSysAdmin(u) ? " · System administrator" : " · Backup administrator"}</span>` : ""}</p>
       ${annBanners(u)}
+      ${pushAskHtml(u)}
       ${trc}
       <div class="quick">${quick.join("")}</div>
       ${designMissing ? `<div class="alert">You haven't sent today's daily work report. ${btn("Send now", () => newDesignDaily(u), "small")}</div>` : ""}
@@ -10838,6 +10999,7 @@
 
     return `<h1>Dashboard <span class="live-b"><i aria-hidden="true"></i>LIVE</span></h1><p class="muted">Welcome back, ${esc(u.name.split(" ").slice(-1)[0])}. Here's what is happening on ${hasTag(u, "MD") || !projectScope(u) ? "GID projects" : "your projects"} today.</p>
       ${annBanners(u)}
+      ${pushAskHtml(u)}
       <div class="dz">
         ${kpis}
         ${attention}
@@ -11424,6 +11586,7 @@
       sessionStorage.setItem("gid-kicked", acc ? (status === "terminated" ? "This device was signed out by the System Admin. Sign in again." : "This device was signed out. Sign in again.")
         : status === "terminated" ? "This device was signed out by the System Admin. Enter the passkey to sign in again." : "This device was signed out. Enter the passkey to sign in again.");
     } catch (e) { /* ignore */ }
+    await pushForgetSoon(state.user ? me() : null, false); // v112: signed out by the System Admin: drop the pop-ups on this device
     await endAccountSession(); // also end the account sign-in on this device
     await forgetOffline(state.user); try { await WQ.clear(state.user); } catch (e) { /* ignore */ } // v95
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
@@ -12144,6 +12307,8 @@
     const st = /^admin\/(\w+)$/.exec(r); if (st) { state.tab.settings = st[1]; r = "admin"; }
     // v103: a chat room: #chat/<room id>
     const cr = /^chat\/(.+)$/.exec(r); state.chatRoom = cr ? safeDecode(cr[1]) : ""; if (cr) r = "chat";
+    // v112: a pop-up link "#notifications" = the alerts list over the start page
+    if (r === "notifications") { r = def; PUSH.alerts = true; try { history.replaceState(history.state, "", "#" + def); } catch (e) { /* keeps the link */ } }
     return SCREENS[r] ? r : def;
   }
 
@@ -12188,6 +12353,7 @@
     try { if (msg) sessionStorage.setItem("gid-kicked", msg); } catch (e) { /* ignore */ }
     try { await devUpdate(deviceId(), { status: "signed out", ended_at: nowIso(), ended_by: state.user }); } catch (e) { /* ignore */ }
     try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } // v49: the next sign-in on this phone starts with a new device id
+    await pushForgetSoon(me(), msg !== SIGNED_OUT_MSG); // v112: no pop-ups for this account on this device any more (server told while the sign-in still works)
     await endAccountSession();
     await forgetOffline(state.user); // v95: the data copy kept for no-internet use goes with the sign-in
     badgeClear(); // v111: no number left on the tab or the app icon
@@ -12254,7 +12420,11 @@
     openModal("My account", `<div class="acct-me">${avatar(u, "av lg")}<span><b>${esc(u.name)}</b><small>${esc(u.title)}</small>${A.login ? `<small class="notr">${esc(A.login)}</small>` : ""}</span></div>
       ${untilTxt() ? `<p class="acct-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}
       ${soundToggleHtml(u)}
-      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => wireSoundToggle(m, u));
+      <div id="push-box">${pushRowHtml(u)}</div>
+      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
+      wireSoundToggle(m, u); wirePushToggle(m, u);
+      if (pushAccount(u)) { const had = PUSH.key; pushKeyLoad().then(() => { if (!!had !== !!PUSH.key) pushRepaint(u); }); }
+    });
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
@@ -12629,9 +12799,10 @@
     setTabBadge(unread);
     AFTER.forEach((f) => f());
     translateNow();
+    if (PUSH.alerts) { PUSH.alerts = false; setTimeout(() => { if (state.user) openDrawer("mine"); }, 60); }
     pageFx(prevRoute === route ? null : prevRoute === undefined ? "up" : navDir(prevRoute, route, navItems), route); tabsFx();
     if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
-    clearTimeout(render.mt); render.mt = setTimeout(() => { medalCheck().catch(() => {}); docReminders().catch(() => {}); }, 900);
+    clearTimeout(render.mt); render.mt = setTimeout(() => { medalCheck().catch(() => {}); docReminders().catch(() => {}); if (state.user && PUSH.started !== state.user && pushAccount(me())) { PUSH.started = state.user; pushSync(false); } }, 900);
   }
   document.documentElement.dataset.skin = "glass";
 

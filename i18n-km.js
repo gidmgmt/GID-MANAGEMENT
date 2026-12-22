@@ -1784,3 +1784,32 @@ Object.assign(window.GID_KM, {
   "Sound for new alerts": "សំឡេងសម្រាប់ដំណឹងថ្មី",
   "A short chime when a new alert or chat message comes while GID is open.": "សំឡេងរោទ៍ខ្លីមួយ ពេលមានដំណឹង ឬសារជជែកថ្មី ខណៈ GID កំពុងបើក។"
 });
+
+// v112 (asked by Jack): pop-up notifications on this device (Web Push)
+Object.assign(window.GID_KM, {
+  "Pop-up notifications on this device": "ការជូនដំណឹងលោតឡើងលើឧបករណ៍នេះ",
+  "New alerts pop up on this phone or computer, also when GID is closed.": "ដំណឹងថ្មីលោតឡើងលើទូរស័ព្ទ ឬកុំព្យូទ័រនេះ ទោះបី GID បិទក៏ដោយ។",
+  "Pop-up notifications": "ការជូនដំណឹងលោតឡើង",
+  "Pop-up notifications are on for this device.": "បានបើកការជូនដំណឹងលោតឡើងសម្រាប់ឧបករណ៍នេះ។",
+  "Pop-up notifications are off for this device.": "បានបិទការជូនដំណឹងលោតឡើងសម្រាប់ឧបករណ៍នេះ។",
+  "Pop-up notifications are not available here.": "មិនអាចប្រើការជូនដំណឹងលោតឡើងនៅទីនេះបានទេ។",
+  "This browser cannot show pop-up notifications.": "កម្មវិធីរុករកនេះមិនអាចបង្ហាញការជូនដំណឹងលោតឡើងបានទេ។",
+  "Could not turn on pop-up notifications.": "មិនអាចបើកការជូនដំណឹងលោតឡើងបានទេ។",
+  "The server did not save this device. Try again later.": "ម៉ាស៊ីនមេមិនបានរក្សាទុកឧបករណ៍នេះទេ។ សូមព្យាយាមម្ដងទៀតពេលក្រោយ។",
+  "Pop-ups are blocked for GID in this browser. To allow them:": "ការជូនដំណឹងលោតឡើងរបស់ GID ត្រូវបានបិទនៅក្នុងកម្មវិធីរុករកនេះ។ ដើម្បីអនុញ្ញាត៖",
+  "Chrome / Edge on a computer: click the lock or settings icon left of the web address → Notifications → Allow, then reload GID.": "Chrome / Edge លើកុំព្យូទ័រ៖ ចុចរូបសោ ឬរូបការកំណត់ នៅខាងឆ្វេងអាសយដ្ឋានគេហទំព័រ → Notifications → Allow រួចផ្ទុក GID ឡើងវិញ។",
+  "Android (Chrome): ⋮ menu → Settings → Site settings → Notifications → allow GID.": "Android (Chrome)៖ ម៉ឺនុយ ⋮ → Settings → Site settings → Notifications → អនុញ្ញាត GID។",
+  "iPhone / iPad: Settings app → Notifications → GID → Allow Notifications.": "iPhone / iPad៖ កម្មវិធី Settings → Notifications → GID → Allow Notifications។",
+  "Safari on a Mac: Safari → Settings → Websites → Notifications → GID → Allow.": "Safari លើ Mac៖ Safari → Settings → Websites → Notifications → GID → Allow។",
+  "On iPhone and iPad, pop-ups work only when GID is on the Home Screen.": "លើ iPhone និង iPad ការជូនដំណឹងលោតឡើងដំណើរការតែពេល GID នៅលើអេក្រង់ដើម (Home Screen) ប៉ុណ្ណោះ។",
+  "1. Open GID in Safari.": "១. បើក GID ក្នុង Safari។",
+  "2. Tap Share (the square with an arrow up), then Add to Home Screen.": "២. ចុច Share (ការ៉េមានព្រួញឡើងលើ) រួចចុច Add to Home Screen។",
+  "3. Open GID from the new icon, sign in, then turn this on.": "៣. បើក GID ពីរូបតំណាងថ្មី ចូលគណនី រួចបើកមុខងារនេះ។",
+  "Get pop-up alerts on this device?": "ចង់ទទួលដំណឹងលោតឡើងលើឧបករណ៍នេះទេ?",
+  "See new approvals, tasks and chat messages even when GID is closed.": "មើលការអនុម័ត កិច្ចការ និងសារជជែកថ្មីៗ ទោះបី GID បិទក៏ដោយ។",
+  "This browser's pop-up service is not supported. Use Chrome, Edge, Safari or Firefox.": "សេវាជូនដំណឹងលោតឡើងរបស់កម្មវិធីរុករកនេះមិនត្រូវបានគាំទ្រទេ។ សូមប្រើ Chrome, Edge, Safari ឬ Firefox។",
+  "Your sign-in has ended. Sign in again, then turn this on.": "ការចូលគណនីរបស់អ្នកបានផុតហើយ។ សូមចូលម្ដងទៀត រួចបើកមុខងារនេះ។",
+  "This browser sent a broken key. Turn the switch off and on again.": "កម្មវិធីរុករកនេះបានផ្ញើសោខូច។ សូមបិទ ហើយបើកកុងតាក់ម្ដងទៀត។",
+  "Turn on": "បើក",
+  "Not now": "មិនមែនពេលនេះ"
+});
