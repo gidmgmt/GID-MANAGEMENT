@@ -1813,3 +1813,11 @@ Object.assign(window.GID_KM, {
   "Turn on": "បើក",
   "Not now": "មិនមែនពេលនេះ"
 });
+
+// v113: pop-up notifications not allowed by the phone
+Object.assign(window.GID_KM, {
+  "Your phone did not allow pop-up notifications for GID.": "ទូរសព្ទរបស់អ្នកមិនទាន់អនុញ្ញាតការជូនដំណឹងលេចឡើងសម្រាប់ GID ទេ។",
+  "Android app: phone Settings → Apps → GID → Notifications → Allow, then open GID again and turn on the switch in My account.": "កម្មវិធី Android៖ ការកំណត់ទូរសព្ទ → កម្មវិធី → GID → ការជូនដំណឹង → អនុញ្ញាត បន្ទាប់មកបើក GID ម្តងទៀត ហើយបើកកុងតាក់នៅក្នុង គណនីរបស់ខ្ញុំ។",
+  "Chrome / computer: tap the lock icon next to the address → Notifications → Allow, then try again.": "Chrome / កុំព្យូទ័រ៖ ចុចរូបសោនៅជាប់អាសយដ្ឋាន → ការជូនដំណឹង → អនុញ្ញាត រួចសាកម្តងទៀត។",
+  "iPhone: GID must be opened from the Home Screen icon.": "iPhone៖ ត្រូវបើក GID ពីរូបតំណាងនៅលើអេក្រង់ដើម។"
+});

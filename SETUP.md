@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 113
+
+- Pop-up notifications: after "Turn on" the question card always closes. If the phone or browser did not allow notifications, GID now shows how to allow them (English and Khmer) instead of doing nothing.
+- New Android app 2.2 (GID-Management.apk): shows Android's own "Allow notifications?" question. Installs over the old 2.1 app (same GID key), no uninstall needed.
+- No database change. No Reset demo needed.
+
 ## Version 112
 
 - Pop-up notifications even when GID is closed (computer Chrome / Edge / Safari, Android, iPhone with GID added to the Home Screen), with the phone's or computer's normal notification sound, and the number on the app icon. Each person turns it on once: the dashboard asks "Get pop-up alerts on this device?", or the profile menu switch "Pop-up notifications on this device".

@@ -2948,6 +2948,8 @@
     const box = document.getElementById("push-box"); if (box) { box.innerHTML = pushRowHtml(u); wirePushToggle(box, u); translateNow(box); }
     if (["dashboard", "home"].includes(state.route) && !document.getElementById("modal")) render();
   }
+  // v113 (bug, Jack): the phone gave no answer (the question did not appear or was closed): say how to allow it
+  const PUSH_OFF = ["Your phone did not allow pop-up notifications for GID.", "Android app: phone Settings → Apps → GID → Notifications → Allow, then open GID again and turn on the switch in My account.", "Chrome / computer: tap the lock icon next to the address → Notifications → Allow, then try again.", "iPhone: GID must be opened from the Home Screen icon."];
   const PUSH_DENIED = ["Pop-ups are blocked for GID in this browser. To allow them:",
     "Chrome / Edge on a computer: click the lock or settings icon left of the web address → Notifications → Allow, then reload GID.",
     "Android (Chrome): ⋮ menu → Settings → Site settings → Notifications → allow GID.",
@@ -2968,6 +2970,7 @@
     if (res === "on") { if (helpEl) { helpEl.hidden = true; helpEl.innerHTML = ""; } toast("Pop-up notifications are on for this device."); }
     else if (res === "ios") show(PUSH_IOS);
     else if (res === "denied") show(PUSH_DENIED);
+    else if (res === "off") show(PUSH_OFF);
     else if (String(res).startsWith("error:")) toast(String(res).slice(6), true);
   }
   function wirePushToggle(m, u) {
@@ -2986,7 +2989,7 @@
     if (!pushShown(u) || lsGet(pushPick(u)) !== null || lsGet("gid-push-asked-" + u.id) || (!pushNeedsHome() && pushPerm() === "denied")) return "";
     const done = () => { lsSet("gid-push-asked-" + u.id, "1"); const c = document.getElementById("push-ask"); if (c) c.remove(); };
     return `<section class="push-ask" id="push-ask"><span class="push-ask-ic">${svgI("bell")}</span><span class="push-ask-t"><b>Get pop-up alerts on this device?</b><small>See new approvals, tasks and chat messages even when GID is closed.</small></span>
-      <span class="push-ask-b">${btn("Turn on", async () => { if (PUSH.busy) return; PUSH.busy = true; let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } if (res === "on" || res === "denied") done(); pushTell(res, null); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
+      <span class="push-ask-b">${btn("Turn on", async () => { if (PUSH.busy) return; PUSH.busy = true; let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } done(); pushTell(res, null); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
   }
   // what is new for me: unread alerts + unread chat messages (ids), counted again ~300 ms after any change
   const BADGE = { t: 0, who: "", seen: null, startAt: Date.now() };
