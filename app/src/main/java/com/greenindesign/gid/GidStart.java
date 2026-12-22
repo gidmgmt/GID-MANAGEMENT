@@ -29,7 +29,7 @@ public class GidStart extends Activity {
 
   private void openGid() {
     try {
-      Intent i = new Intent(this, com.google.androidbrowserhelper.trusted.LauncherActivity.class);
+      Intent i = new Intent(this, GidLauncher.class);
       Intent src = getIntent();
       if (src != null && src.getData() != null) { i.setAction(Intent.ACTION_VIEW); i.setData(src.getData()); }
       startActivity(i);

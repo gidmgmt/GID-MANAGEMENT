@@ -6,6 +6,8 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <queries>
     <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
+    <package android:name="com.android.chrome"/>
+    <package android:name="com.chrome.beta"/>
   </queries>
   <application android:label="GID" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@style/AppTheme">
     <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>
@@ -13,7 +15,7 @@
     <activity android:name=".GidStart" android:exported="true" android:theme="@style/LaunchTheme" android:label="GID">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity" android:exported="true"
+    <activity android:name=".GidLauncher" android:exported="true"
         android:theme="@style/LaunchTheme" android:label="GID">
       <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="https://gidmgmt.github.io/GID-MANAGEMENT/"/>
       <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR" android:resource="@color/gid_green"/>
