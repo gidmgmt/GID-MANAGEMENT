@@ -24,10 +24,11 @@ public class GidLauncher extends LauncherActivity {
     } catch (Throwable t) { return false; }
   }
 
-  @Override protected void onResume() {
-    super.onResume();
-    // opening GID = the waiting pop-ups have been seen: clear the icon number (it comes back with the next pop-up)
-    try { GidBadge.set(this, 0); } catch (Throwable t) { }
+  @Override protected void onCreate(android.os.Bundle b) {
+    super.onCreate(b);
+    // opening GID = the waiting pop-ups have been seen: clear the icon number (it comes back with the next pop-up), off the main path
+    final android.content.Context app = getApplicationContext();
+    new Thread(() -> { try { GidBadge.set(app, 0); } catch (Throwable t) { } }).start();
   }
 
   @Override protected boolean shouldLaunchImmediately() {
