@@ -29,7 +29,7 @@
       </intent-filter>
     </activity>
     <!-- lets Chrome show GID's web pop-ups as notifications of this app (with the GID icon) -->
-    <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:enabled="true" android:exported="true">
+    <service android:name=".GidDelegation" android:enabled="true" android:exported="true">
       <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_notification"/>
       <intent-filter>
         <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE"/>
