@@ -24,10 +24,19 @@ jobs:
             keytool -genkeypair -keystore keystore/gid.p12 -storetype PKCS12 -alias gid -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$GID_KEY_PASS" -keypass "$GID_KEY_PASS" -dname "CN=Green In Design, O=GID, L=Phnom Penh, C=KH"
           fi
-      - run: gradle :app:assembleRelease --no-daemon
+      - name: Build
+        env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
+      - name: Save the error message when the build fails
+        if: failure()
+        run: |
+          mkdir -p apk; grep -iE "error|what went wrong|failed|exception" build.log | tail -60 > apk/build-error.txt || true
+          git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
+          git add apk/build-error.txt; git commit -m "APK build error [skip ci]" || true; git push || true
       - name: Check the Android notification question is in the app
         run: unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | grep -a -c NotificationPermissionRequestActivity
-        env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
       - name: Save APK to this branch
         env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
         run: |
