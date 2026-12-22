@@ -21,6 +21,8 @@ PY
 )
   [ -n "$b" ] && adb shell input tap $b && return 0; return 1; }
 
+# let the test phone finish starting (its permission app updates itself in the first minute after boot)
+adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; do sleep 2; done; sleep 75
 adb logcat -c
 adb install -r "$APK" || fail "install"
 adb shell pm list packages | grep -q com.android.chrome || fail "Chrome missing on test phone"
