@@ -24,6 +24,12 @@ public class GidLauncher extends LauncherActivity {
     } catch (Throwable t) { return false; }
   }
 
+  @Override protected void onResume() {
+    super.onResume();
+    // opening GID = the waiting pop-ups have been seen: clear the icon number (it comes back with the next pop-up)
+    try { GidBadge.set(this, 0); } catch (Throwable t) { }
+  }
+
   @Override protected boolean shouldLaunchImmediately() {
     if (!needAsk()) return true;
     waitingForAnswer = true;

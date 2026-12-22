@@ -4,6 +4,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <!-- GID 2.6: number on the home-screen icon for Huawei / Honor launchers -->
+  <uses-permission android:name="com.huawei.android.launcher.permission.CHANGE_BADGE"/>
+  <uses-permission android:name="com.hihonor.android.launcher.permission.CHANGE_BADGE"/>
   <queries>
     <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
     <package android:name="com.android.chrome"/>
