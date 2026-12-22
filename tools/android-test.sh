@@ -32,13 +32,18 @@ tap_text "Allow" || fail "Allow button not found"
 sleep 20; shot 2-after-allow; R=$(resumed); echo "after allow: $R"
 adb shell dumpsys package com.greenindesign.gid | grep -q "POST_NOTIFICATIONS: granted=true" || fail "notification permission not granted"
 echo "$R" | grep -q com.android.chrome || fail "GID did not open in Chrome"
-# 2. close and open again (no question this time, straight to Chrome)
+# 2. go Home and tap the icon again: GID must come back
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.greenindesign.gid/.GidLauncher
+sleep 8; shot 3-back-from-home; R=$(resumed); echo "back from home: $R"
+echo "$R" | grep -q com.android.chrome || fail "tapping the icon again did not bring GID back"
+# 3. the phone closed Chrome in the background, then tap the icon (no question this time, straight to Chrome)
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am force-stop com.android.chrome; sleep 1
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.greenindesign.gid/.GidLauncher
-sleep 15; shot 3-second-open; R=$(resumed); echo "second open: $R"
+sleep 15; shot 4-after-chrome-closed; R=$(resumed); echo "second open: $R"
 echo "$R" | grep -q com.android.chrome || fail "second open did not show GID in Chrome"
-# 3. no crash at any time
+# 4. no crash at any time
 adb logcat -d > $OUT/logcat.txt
 grep -E "FATAL EXCEPTION|AndroidRuntime" -A8 $OUT/logcat.txt | grep -q "com.greenindesign.gid" && fail "GID crashed (see logcat)"
 echo "ALL ANDROID TESTS PASSED"

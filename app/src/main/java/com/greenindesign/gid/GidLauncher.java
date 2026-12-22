@@ -27,6 +27,17 @@ public class GidLauncher extends LauncherActivity {
     return true;
   }
 
+  private boolean twaStarted;
+
+  @Override protected void launchTwa() { twaStarted = true; super.launchTwa(); }
+
+  /** Once GID is showing in Chrome, this helper screen closes itself. Then tapping the GID icon later
+   *  always works: it shows the open GID, or starts GID fresh if the phone closed Chrome in the background. */
+  @Override protected void onStop() {
+    super.onStop();
+    try { if (twaStarted && !isChangingConfigurations() && !isFinishing()) finish(); } catch (Throwable t) { }
+  }
+
   @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
     if (!launched) { launched = true; launchTwa(); }
   }
