@@ -32,6 +32,12 @@ tap_text "Allow" || fail "Allow button not found"
 sleep 20; shot 2-after-allow; R=$(resumed); echo "after allow: $R"
 adb shell dumpsys package com.greenindesign.gid | grep -q "POST_NOTIFICATIONS: granted=true" || fail "notification permission not granted"
 echo "$R" | grep -q com.android.chrome || fail "GID did not open in Chrome"
+# test phone's Chrome is brand new: get past its welcome screens (a staff phone has done this already)
+for t in "Use without an account" "No thanks" "No, thanks" "Got it" "Accept & continue" "Done"; do tap_text "$t" && sleep 4; done
+sleep 15; shot 2b-gid-loaded; R=$(resumed); echo "gid page: $R"
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml $OUT/ui.xml >/dev/null 2>&1
+echo "$R" | grep -qi "CustomTab\|TrustedWeb\|webapps" || fail "GID page did not open as the app (got: $R)"
+grep -qiE "Sign in|Demo passkey|Create account|GID" $OUT/ui.xml || fail "GID sign-in screen not visible"
 # 2. go Home and tap the icon again: GID must come back
 adb shell input keyevent KEYCODE_HOME; sleep 3
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.greenindesign.gid/.GidLauncher
