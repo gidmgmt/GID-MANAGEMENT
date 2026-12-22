@@ -188,7 +188,8 @@ async def main():
           d.chat_rooms.push({ id: 'cr-g-sec', created_at: at(0), kind: 'group', project_id: '', title: xss, direct_key: '', created_by: 's01', removed_at: null });
           ['s01', 's03'].forEach((sid) => d.chat_members.push({ id: 'cm-sec-' + sid, created_at: at(0), room_id: 'cr-g-sec', staff_id: sid, role: 'member', joined_at: at(0), left_at: null, last_read_at: null, muted: false }));
           localStorage.setItem('gid-demo-v6', JSON.stringify(d)); }""", XSS)
-        await pg.goto("http://localhost/index.html#chat/cr-p1"); await pg.reload(); await pg.wait_for_selector(".cm[data-mid='sx-6']"); await pg.wait_for_timeout(500)
+        # a full page load (not a hash change first: the open page could save its older copy over the test data)
+        await pg.goto("http://localhost/index.html?sec=1#chat/cr-p1"); await pg.wait_for_selector(".cm[data-mid='sx-6']"); await pg.wait_for_timeout(500)
         check(await pg.evaluate("window.__x === undefined"), "hostile message text, file name and group name never run")
         check(XSS in await pg.locator(".cm[data-mid='sx-1'] .cm-tx").inner_text(), "hostile message text shows as plain text")
         check(XSS in await pg.locator(".cm[data-mid='sx-2']").inner_text(), "hostile file name shows as plain text")

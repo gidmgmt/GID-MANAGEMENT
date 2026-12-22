@@ -31,7 +31,7 @@ window.GID_KM = {
   "Amount": "ចំនួនទឹកប្រាក់", "Amount (USD) *": "ចំនួនទឹកប្រាក់ (ដុល្លារ) *", "Value": "តម្លៃ", "Quantity": "បរិមាណ", "Qty": "ចំនួន", "Unit": "ឯកតា", "Item": "មុខទំនិញ", "Items": "មុខទំនិញ",
   "Category": "ប្រភេទ", "All categories": "ប្រភេទទាំងអស់", "Supplier": "អ្នកផ្គត់ផ្គង់", "Suppliers": "អ្នកផ្គត់ផ្គង់", "Store": "ឃ្លាំង", "Store *": "ឃ្លាំង *", "Stores": "ឃ្លាំង",
   "Owner": "ម្ចាស់", "Phone": "ទូរស័ព្ទ", "Contact": "ទំនាក់ទំនង", "Contact person": "អ្នកទំនាក់ទំនង", "Company": "ក្រុមហ៊ុន", "Company *": "ក្រុមហ៊ុន *", "Person": "បុគ្គល",
-  "Due": "កាលកំណត់", "Priority": "អាទិភាព", "Normal": "ធម្មតា", "Progress": "វឌ្ឍនភាព", "Progress %": "វឌ្ឍនភាព %", "Hours": "ម៉ោង", "Period": "រយៈពេល", "Period *": "រយៈពេល *",
+  "Priority": "អាទិភាព", "Normal": "ធម្មតា", "Progress": "វឌ្ឍនភាព", "Progress %": "វឌ្ឍនភាព %", "Hours": "ម៉ោង", "Period": "រយៈពេល", "Period *": "រយៈពេល *",
   "Mon": "ច", "Tue": "អ", "Wed": "ពុ", "Thu": "ព្រ", "Fri": "សុ", "Sat": "ស", "Sun": "អា", "just now": "អម្បាញ់មិញ",
   // ---------- statuses and types ----------
   "Pending": "កំពុងរង់ចាំ", "Approved": "បានអនុម័ត", "Rejected": "បានបដិសេធ", "Ordered": "បានបញ្ជាទិញ", "Delivered": "បានដឹកមកដល់", "Cancelled": "បានលុបចោល", "Paid": "បានទូទាត់",
@@ -253,7 +253,7 @@ window.GID_KM = {
   "Where the team can find this person": "កន្លែងដែលក្រុមអាចជួបបុគ្គលនេះ", "Optional. Take a photo or choose one.": "មិនចាំបាច់។ ថតរូប ឬជ្រើសរើសរូប។", "Special roles (system admin)": "តួនាទីពិសេស (អ្នកគ្រប់គ្រងប្រព័ន្ធ)",
   // ---------- version 16: site visits ----------
   "Site visits": "ការចុះពិនិត្យទីតាំង", "New site visit": "ការចុះពិនិត្យទីតាំងថ្មី", "Save site visit": "រក្សាទុកការចុះពិនិត្យ", "Save changes": "រក្សាទុកការកែប្រែ", "Open leads": "អតិថិជនសក្តានុពល",
-  "Quotations due in 7 days": "សម្រង់តម្លៃត្រូវផ្ញើក្នុង 7 ថ្ងៃ", "Quoted, waiting": "បានផ្ញើសម្រង់តម្លៃ កំពុងរង់ចាំ", "Won": "ទទួលបានការងារ", "Lost": "មិនបានការងារ", "Lead": "អតិថិជនសក្តានុពល", "Quoted": "បានផ្ញើសម្រង់តម្លៃ",
+  "Quotation deadlines in 7 days": "សម្រង់តម្លៃដល់ថ្ងៃផុតកំណត់ក្នុង 7 ថ្ងៃ", "Quoted, waiting": "បានផ្ញើសម្រង់តម្លៃ កំពុងរង់ចាំ", "Won": "ទទួលបានការងារ", "Lost": "មិនបានការងារ", "Lead": "អតិថិជនសក្តានុពល", "Quoted": "បានផ្ញើសម្រង់តម្លៃ",
   "Site Visit Reports (SVR) for possible new jobs. When a job is won, make it a project in one tap.": "របាយការណ៍ចុះពិនិត្យទីតាំង (SVR) សម្រាប់ការងារថ្មី។ ពេលទទួលបានការងារ អាចបង្កើតជាគម្រោងបានភ្លាម។",
   "Visit details": "ព័ត៌មានការចុះពិនិត្យ", "Client / prospect": "អតិថិជន", "Client / prospect *": "អតិថិជន *", "Contact phone": "ទូរស័ព្ទទំនាក់ទំនង", "Contact phone *": "ទូរស័ព្ទទំនាក់ទំនង *",
   "Telegram": "Telegram", "Site address": "អាសយដ្ឋានទីតាំង", "Site address *": "អាសយដ្ឋានទីតាំង *", "Type of work": "ប្រភេទការងារ", "Visit date": "ថ្ងៃចុះពិនិត្យ", "Visit date *": "ថ្ងៃចុះពិនិត្យ *", "From": "ពី", "To": "ដល់",
@@ -658,12 +658,12 @@ Object.assign(window.GID_KM, {
   "Tomorrow": "ថ្ងៃស្អែក", "This week": "សប្តាហ៍នេះ", "Next week": "សប្តាហ៍ក្រោយ", "Nothing planned.": "គ្មានអ្វីគ្រោងទុកទេ។", "Add": "បន្ថែម", "All day": "ពេញមួយថ្ងៃ",
   "Meetings": "កិច្ចប្រជុំ", "Deadlines": "កាលកំណត់", "Tomorrow is a public holiday": "ថ្ងៃស្អែកជាថ្ងៃឈប់សម្រាកសាធារណៈ", "Previous month": "ខែមុន", "Next month": "ខែក្រោយ",
   "Meetings, inspections, site visits, claims and deadlines from every module, with Cambodia's public holidays in red.": "កិច្ចប្រជុំ ការត្រួតពិនិត្យ ការចុះពិនិត្យទីតាំង ការស្នើសុំទូទាត់ និងកាលកំណត់ពីគ្រប់ផ្នែក ព្រមទាំងថ្ងៃឈប់សម្រាកសាធារណៈនៃកម្ពុជាជាពណ៌ក្រហម។",
-  "Meeting": "កិច្ចប្រជុំ", "Progress claim": "ការស្នើសុំទូទាត់តាមវឌ្ឍនភាព", "Deadline": "កាលកំណត់", "Planned": "បានគ្រោងទុក", "Sunday": "ថ្ងៃអាទិត្យ",
+  "Meeting": "កិច្ចប្រជុំ", "Progress claim": "ការស្នើសុំទូទាត់តាមវឌ្ឍនភាព", "Deadline": "ថ្ងៃផុតកំណត់", "Planned": "បានគ្រោងទុក", "Sunday": "ថ្ងៃអាទិត្យ",
   "Project start": "ចាប់ផ្តើមគម្រោង", "Planned finish": "គ្រោងបញ្ចប់", "Handover to client": "ប្រគល់ការងារឱ្យម្ចាស់គម្រោង", "Defects liability ends": "ផុតរយៈពេលធានាកំហុស",
-  "Task due": "កាលកំណត់កិច្ចការ", "Drawing due": "កាលកំណត់ប្លង់", "Client payment due": "កាលកំណត់ម្ចាស់គម្រោងទូទាត់", "Bill due": "កាលកំណត់ទូទាត់វិក្កយបត្រ",
+  "Task deadline": "ថ្ងៃផុតកំណត់កិច្ចការ", "Drawing deadline": "ថ្ងៃផុតកំណត់ប្លង់", "Client payment deadline": "ថ្ងៃផុតកំណត់ម្ចាស់គម្រោងទូទាត់", "Bill deadline": "ថ្ងៃផុតកំណត់ទូទាត់វិក្កយបត្រ",
   "QA/QC inspection": "ការត្រួតពិនិត្យគុណភាព", "Defect fix by": "ជួសជុលចំណុចខ្វះខាតត្រឹម", "Variation raised": "បានស្នើការងារកែប្រែ", "Subcontract ends": "កិច្ចសន្យាម៉ៅការបន្តបញ្ចប់",
-  "Insurance ends": "ធានារ៉ាប់រងផុតកំណត់", "Instrument calibration ends": "ការក្រិតតាមខ្នាតឧបករណ៍ផុតកំណត់", "Handover item due": "កាលកំណត់ប្រគល់ឯកសារ/សម្ភារៈ", "Warranty ends": "ការធានាផុតកំណត់",
-  "Site visit (SVR)": "ចុះពិនិត្យទីតាំង (SVR)", "Quotation due": "កាលកំណត់សម្រង់តម្លៃ", "Site visit action": "កិច្ចការក្រោយចុះពិនិត្យទីតាំង", "Delivered": "បានដឹកជញ្ជូន",
+  "Insurance ends": "ធានារ៉ាប់រងផុតកំណត់", "Instrument calibration ends": "ការក្រិតតាមខ្នាតឧបករណ៍ផុតកំណត់", "Handover item deadline": "ថ្ងៃផុតកំណត់ប្រគល់ឯកសារ/សម្ភារៈ", "Warranty ends": "ការធានាផុតកំណត់",
+  "Site visit (SVR)": "ចុះពិនិត្យទីតាំង (SVR)", "Quotation deadline": "ថ្ងៃផុតកំណត់សម្រង់តម្លៃ", "Site visit action": "កិច្ចការក្រោយចុះពិនិត្យទីតាំង", "Delivered": "បានដឹកជញ្ជូន",
   "Delivery expected": "រំពឹងថានឹងដឹកមកដល់", "On leave": "ឈប់សម្រាក", "Leave asked": "បានស្នើសុំច្បាប់", "Overtime asked": "បានស្នើសុំថែមម៉ោង", "Needed by": "ត្រូវការត្រឹម",
   "Today's schedule": "កាលវិភាគថ្ងៃនេះ", "Open schedule": "បើកកាលវិភាគ", "Nothing planned for you today.": "ថ្ងៃនេះគ្មានអ្វីគ្រោងទុកសម្រាប់អ្នកទេ។",
   "Official public holidays of the Kingdom of Cambodia (shown in red on the calendar). Lunar dates can move: HR updates them when the government announces the year's list.": "ថ្ងៃឈប់សម្រាកសាធារណៈផ្លូវការនៃព្រះរាជាណាចក្រកម្ពុជា (បង្ហាញជាពណ៌ក្រហមលើប្រតិទិន)។ ថ្ងៃតាមចន្ទគតិអាចប្តូរ៖ ផ្នែកធនធានមនុស្សកែប្រែនៅពេលរាជរដ្ឋាភិបាលប្រកាសបញ្ជីប្រចាំឆ្នាំ។",
@@ -832,7 +832,7 @@ Object.assign(window.GID_KM, {
   "Each person gets an alert for their task as soon as you save.": "ម្នាក់ៗនឹងទទួលបានការជូនដំណឹងអំពីកិច្ចការរបស់ខ្លួន ភ្លាមៗពេលអ្នករក្សាទុក។",
   "Add at least one task.": "សូមបន្ថែមកិច្ចការយ៉ាងហោចណាស់មួយ។",
   "Choose someone on this project's team for every task.": "សូមជ្រើសអ្នកក្នុងក្រុមគម្រោងនេះ សម្រាប់កិច្ចការនីមួយៗ។",
-  "Set a due date for every task.": "សូមកំណត់ថ្ងៃផុតកំណត់ សម្រាប់កិច្ចការនីមួយៗ។",
+  "Set a deadline for every task.": "សូមកំណត់ថ្ងៃផុតកំណត់ សម្រាប់កិច្ចការនីមួយៗ។",
   "1 task assigned": "បានចាត់តាំងកិច្ចការ 1",
   "Site survey and measurement": "ស្ទង់ និងវាស់វែងការដ្ឋាន",
   "Prepare shop drawings": "រៀបចំប្លង់អនុវត្ត (Shop drawing)",
@@ -1243,17 +1243,17 @@ Object.assign(window.GID_KM, {
   "1 designer available now": "អ្នករចនា 1 នាក់ទំនេរឥឡូវ",
   "Site walk": "ដើរពិនិត្យការដ្ឋាន", "Client visit": "ម្ចាស់គម្រោងមកទស្សនា", "Testing & commissioning": "តេស្ត និងដាក់ដំណើរការ", "QA/QC inspections": "ការត្រួតពិនិត្យ QA/QC",
   "Site walks and visits": "ដើរពិនិត្យ និងទស្សនកិច្ច",
-  "Meetings, site walks, client visits, inspections, drawing due dates, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.": "កិច្ចប្រជុំ ដើរពិនិត្យការដ្ឋាន ម្ចាស់គម្រោងមកទស្សនា ការត្រួតពិនិត្យ ថ្ងៃកំណត់គំនូរ ការចុះការដ្ឋាន និងច្បាប់ឈប់សម្រាក ជាមួយថ្ងៃឈប់សម្រាករបស់កម្ពុជាជាពណ៌ក្រហម។ ការងារនៅក្នុង ការងារ និង ការងាររបស់ខ្ញុំ។", "From other pages": "ពីទំព័រផ្សេង",
+  "Meetings, site walks, client visits, inspections, drawing deadlines, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.": "កិច្ចប្រជុំ ដើរពិនិត្យការដ្ឋាន ម្ចាស់គម្រោងមកទស្សនា ការត្រួតពិនិត្យ ថ្ងៃផុតកំណត់ប្លង់ ការចុះការដ្ឋាន និងច្បាប់ឈប់សម្រាក ជាមួយថ្ងៃឈប់សម្រាករបស់កម្ពុជាជាពណ៌ក្រហម។ ការងារនៅក្នុង ការងារ និង ការងាររបស់ខ្ញុំ។", "From other pages": "ពីទំព័រផ្សេង",
   "Receivable and payable": "ប្រាក់ត្រូវទទួល និងប្រាក់ត្រូវបង់", "By age": "តាមអាយុ", "Clients owe us": "ម្ចាស់គម្រោងជំពាក់យើង", "We owe": "យើងជំពាក់", "Net": "សុទ្ធ",
-  "none overdue": "គ្មានហួសកំណត់", "nothing due this week": "គ្មានត្រូវបង់សប្តាហ៍នេះ", "receivable − payable": "ត្រូវទទួល − ត្រូវបង់", "we owe more": "យើងជំពាក់ច្រើនជាង",
+  "none overdue": "គ្មានហួសកំណត់", "no deadline this week": "គ្មានថ្ងៃផុតកំណត់សប្តាហ៍នេះ", "receivable − payable": "ត្រូវទទួល − ត្រូវបង់", "we owe more": "យើងជំពាក់ច្រើនជាង",
   "Billed to clients": "បានចេញវិក្កយបត្រឱ្យម្ចាស់គម្រោង", "Bills received": "វិក្កយបត្របានទទួល", "Demo: sample sheet rows": "សាកល្បង៖ ជួរគំរូ", "Open payables sheet": "បើកតារាងប្រាក់ត្រូវបង់",
   "Reading…": "កំពុងអាន…", "Make the payables Google Sheet": "បង្កើត Google Sheet ប្រាក់ត្រូវបង់",
   "Make one tab per project": "បង្កើតផ្ទាំងមួយសម្រាប់គម្រោងនីមួយៗ", "Making one tab per project…": "កំពុងបង្កើតផ្ទាំងសម្រាប់គម្រោងនីមួយៗ…", "Adding project tabs…": "កំពុងបន្ថែមផ្ទាំងគម្រោង…",
   "Nothing to add: every project has its tab": "គ្មានអ្វីត្រូវបន្ថែមទេ៖ គម្រោងនីមួយៗមានផ្ទាំងរបស់ខ្លួនរួចហើយ",
   "Make one tab per project in the payables sheet? A backup copy is made first. Every row goes to the tab of its project; rows with an unknown project code go to the tab Unsorted.": "បង្កើតផ្ទាំងមួយសម្រាប់គម្រោងនីមួយៗ ក្នុងតារាងប្រាក់ត្រូវបង់? ច្បាប់ចម្លងបម្រុងទុកនឹងត្រូវបង្កើតមុន។ ជួរនីមួយៗទៅផ្ទាំងនៃគម្រោងរបស់វា ជួរដែលមានលេខកូដគម្រោងមិនស្គាល់ ទៅផ្ទាំង Unsorted។",
   "Add a tab for each project that has none yet? A backup copy is made first.": "បន្ថែមផ្ទាំងសម្រាប់គម្រោងដែលមិនទាន់មានផ្ទាំង? ច្បាប់ចម្លងបម្រុងទុកនឹងត្រូវបង្កើតមុន។", "Tap a bar to see the bills.": "ចុចលើរបារ ដើម្បីមើលវិក្កយបត្រ។",
-  "Not due yet": "មិនទាន់ដល់កំណត់", "1–30 days late": "យឺត 1–30 ថ្ងៃ", "31–60 days late": "យឺត 31–60 ថ្ងៃ", "61–90 days late": "យឺត 61–90 ថ្ងៃ", "Over 90 days late": "យឺតលើស 90 ថ្ងៃ",
-  "Not due": "មិនទាន់ដល់ថ្ងៃ", "Paid to / client": "បង់ទៅ / ម្ចាស់គម្រោង", "Bill no.": "លេខវិក្កយបត្រ", "Balance": "សមតុល្យ", "From": "ពី", "Client invoice": "វិក្កយបត្រម្ចាស់គម្រោង", "App bill": "វិក្កយបត្រក្នុងកម្មវិធី",
+  "Not due yet": "មិនទាន់ដល់កំណត់", "Before deadline": "មិនទាន់ដល់ថ្ងៃផុតកំណត់", "1–30 days late": "យឺត 1–30 ថ្ងៃ", "31–60 days late": "យឺត 31–60 ថ្ងៃ", "61–90 days late": "យឺត 61–90 ថ្ងៃ", "Over 90 days late": "យឺតលើស 90 ថ្ងៃ",
+  "Paid to / client": "បង់ទៅ / ម្ចាស់គម្រោង", "Bill no.": "លេខវិក្កយបត្រ", "Balance": "សមតុល្យ", "From": "ពី", "Client invoice": "វិក្កយបត្រម្ចាស់គម្រោង", "App bill": "វិក្កយបត្រក្នុងកម្មវិធី",
   "Nothing here.": "គ្មានអ្វីនៅទីនេះ។", "Making the Google Sheet…": "កំពុងបង្កើត Google Sheet…", "Sheet made": "បានបង្កើតតារាង",
   "S-curve · planned vs actual": "ខ្សែកោង S · ផែនការ និងជាក់ស្តែង", "S-curve: planned vs actual": "ខ្សែកោង S៖ ផែនការ និងជាក់ស្តែង", "Planned to date": "ផែនការដល់ថ្ងៃនេះ", "Actual to date": "ជាក់ស្តែងដល់ថ្ងៃនេះ",
   "Variance": "គម្លាត", "Planned finish": "បញ្ចប់តាមផែនការ", "on or ahead of plan": "តាមផែនការ ឬលឿនជាង", "behind plan": "យឺតជាងផែនការ", "Gap": "គម្លាត",
@@ -1263,10 +1263,10 @@ Object.assign(window.GID_KM, {
   "Actual from the weekly client reports and today's progress.": "ជាក់ស្តែងពីរបាយការណ៍ប្រចាំសប្តាហ៍ និងវឌ្ឍនភាពថ្ងៃនេះ។"
 });
 window.GID_KM_PATTERNS.unshift(
-  [/^(\d+) tasks$/, (m) => "ការងារ " + m[1]], [/^(\d+) tasks overdue$/, (m) => "ការងារ " + m[1] + " ហួសកំណត់"], [/^(.+) · (\d+) due today$/, (m, tr) => tr(m[1]) + " · " + m[2] + " ត្រូវរួចថ្ងៃនេះ"],
+  [/^(\d+) tasks$/, (m) => "ការងារ " + m[1]], [/^(\d+) tasks overdue$/, (m) => "ការងារ " + m[1] + " ហួសកំណត់"], [/^(.+) · deadline today: (\d+)$/, (m, tr) => tr(m[1]) + " · ផុតកំណត់ថ្ងៃនេះ៖ " + m[2]],
   [/^(\d+) designers available now$/, (m) => "អ្នករចនា " + m[1] + " នាក់ទំនេរឥឡូវ"], [/^(.+) (has|have) no open task$/, (m) => m[1] + " គ្មានការងារបើក"], [/^Give (.+) a task$/, (m) => "ផ្តល់ការងារឱ្យ " + m[1]],
   [/^Helping on: (.+)$/, (m) => "កំពុងជួយ៖ " + m[1]], [/^The team sees: (.+)$/, (m, tr) => "ក្រុមឃើញ៖ " + tr(m[1])],
-  [/^(\$[\d,.]+) overdue$/, (m) => m[1] + " ហួសកំណត់"], [/^(\$[\d,.]+) due within 7 days$/, (m) => m[1] + " ត្រូវបង់ក្នុង 7 ថ្ងៃ"],
+  [/^(\$[\d,.]+) overdue$/, (m) => m[1] + " ហួសកំណត់"], [/^(\$[\d,.]+) deadline within 7 days$/, (m) => m[1] + " ដល់ថ្ងៃផុតកំណត់ក្នុង 7 ថ្ងៃ"],
   [/^(Clients owe us|We owe) · (.+)$/, (m, tr) => tr(m[1]) + " · " + tr(m[2])], [/^Sheet row (\d+)$/, (m) => "ជួរ " + m[1]], [/^Sheet row (\d+) · (.+)$/, (m) => "ជួរ " + m[1] + " · " + m[2]],
   [/^Add missing project tabs \((\d+)\)$/, (m) => "បន្ថែមផ្ទាំងគម្រោងដែលខ្វះ (" + m[1] + ")"], [/^Tabs added: (.*)$/, (m) => "បានបន្ថែមផ្ទាំង៖ " + m[1]],
   [/^Done: (\d+) project tabs, (\d+) rows kept(?: \((\d+) in Unsorted\))?$/, (m) => "រួចរាល់៖ ផ្ទាំងគម្រោង " + m[1] + " រក្សាទុក " + m[2] + " ជួរ" + (m[3] ? " (" + m[3] + " នៅក្នុង Unsorted)" : "")], [/^Sheet made and shared with (\d+) Finance staff$/, (m) => "បានបង្កើត និងចែករំលែកជាមួយបុគ្គលិកហិរញ្ញវត្ថុ " + m[1] + " នាក់"],
@@ -1493,7 +1493,7 @@ window.GID_KM_PATTERNS.push(
 // v92 new dashboard: attention chips, daily report rings, "More details" tabs, S-curve list
 Object.assign(window.GID_KM, { "LIVE": "ផ្ទាល់", "Needs your attention": "ត្រូវយកចិត្តទុកដាក់", "All clear today ✓": "ថ្ងៃនេះគ្មានបញ្ហា ✓", "Open list ›": "បើកបញ្ជី ›",
   "See who has sent and who has not": "មើលអ្នកបានផ្ញើ និងមិនទាន់ផ្ញើ", "Hide the names": "លាក់ឈ្មោះ", "More details": "ព័ត៌មានបន្ថែម", "Sites today": "ការដ្ឋានថ្ងៃនេះ",
-  "Money": "ហិរញ្ញវត្ថុ", "S-curve": "ខ្សែកោង S", "MD checks": "ការពិនិត្យរបស់ MD", "Drawings due this week": "ប្លង់ដល់កំណត់សប្តាហ៍នេះ",
+  "Money": "ហិរញ្ញវត្ថុ", "S-curve": "ខ្សែកោង S", "MD checks": "ការពិនិត្យរបស់ MD", "Drawing deadlines this week": "ប្លង់ដល់ថ្ងៃផុតកំណត់សប្តាហ៍នេះ",
   "Not yet approved or issued": "មិនទាន់អនុម័ត ឬចេញ", "Designers free now": "អ្នករចនាទំនេរឥឡូវ", "no open task": "គ្មានកិច្ចការកំពុងធ្វើ",
   "Waiting for the client": "រង់ចាំម្ចាស់គម្រោង", "Revisions this month": "ការកែប្រែខែនេះ", "Tap a project to see its S-curve.": "ចុចលើគម្រោង ដើម្បីមើលខ្សែកោង S។",
   "No running project with start and finish dates yet.": "មិនទាន់មានគម្រោងកំពុងដំណើរការ ដែលមានថ្ងៃចាប់ផ្តើម និងថ្ងៃបញ្ចប់។",
@@ -1508,7 +1508,7 @@ Object.assign(window.GID_KM, { "LIVE": "ផ្ទាល់", "Needs your attenti
     [/^(\d+) daily reports? not sent$/, (m) => "របាយការណ៍ប្រចាំថ្ងៃ " + m[1] + " មិនទាន់ផ្ញើ"],
     [/^(\d+) drawings? with the client over 7 days$/, (m) => "ប្លង់ " + m[1] + " នៅម្ចាស់គម្រោងលើស 7 ថ្ងៃ"],
     [/^(\d+) projects? behind plan$/, (m) => "គម្រោង " + m[1] + " យឺតជាងផែនការ"],
-    [/^(-?\$[\d,.]+) bills due in 7 days$/, (m) => "វិក្កយបត្រ " + m[1] + " ត្រូវបង់ក្នុង 7 ថ្ងៃ"],
+    [/^(-?\$[\d,.]+) bills, deadline in 7 days$/, (m) => "វិក្កយបត្រ " + m[1] + " ដល់ថ្ងៃផុតកំណត់ក្នុង 7 ថ្ងៃ"],
     [/^(\d+) stock items? below minimum$/, (m) => "ស្តុក " + m[1] + " មុខ ក្រោមកម្រិតអប្បបរមា"],
     [/^(\d+) below minimum$/, (m) => m[1] + " ក្រោមកម្រិតអប្បបរមា"],
     [/^(\d+) reports? away from site this month$/, (m) => "របាយការណ៍ " + m[1] + " ផ្ញើក្រៅការដ្ឋានខែនេះ"],
@@ -1754,3 +1754,13 @@ window.GID_KM_PATTERNS.unshift(
   [/^Sent to (.+)$/, (m, tr) => "បានផ្ញើទៅ " + ((tr && tr(m[1])) || m[1])],
   [/^(.+) · Admin$/, (m, tr) => ((tr && tr(m[1])) || m[1]) + " · អ្នកគ្រប់គ្រង"]
 );
+
+// "Due date" renamed "Deadline" (asked by Jack). Old notifications keep "due <date>" (pattern above stays).
+(function () {
+  const MON = { Jan: "មករា", Feb: "កុម្ភៈ", Mar: "មីនា", Apr: "មេសា", May: "ឧសភា", Jun: "មិថុនា", Jul: "កក្កដា", Aug: "សីហា", Sep: "កញ្ញា", Sept: "កញ្ញា", Oct: "តុលា", Nov: "វិច្ឆិកា", Dec: "ធ្នូ" };
+  const date = (s) => String(s).replace(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\b/g, (_, d, m) => d + " " + MON[m]);
+  window.GID_KM_PATTERNS.unshift(
+    [/^[Dd]eadline (\d.*)$/, (m) => "ថ្ងៃផុតកំណត់ " + date(m[1])],
+    [/^(.+) · [Dd]eadline (\d.*)$/, (m, tr) => ((tr && tr(m[1])) || m[1]) + " · ថ្ងៃផុតកំណត់ " + date(m[2])]
+  );
+})();

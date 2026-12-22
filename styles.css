@@ -3134,6 +3134,17 @@ html[data-theme="dark"] .q-row.bad small { color: #f19a97; }
 .cb { position: relative; max-width: min(78%, 520px); background: var(--card-solid); border: 1px solid var(--line); border-radius: 18px 18px 18px 6px; padding: 7px 11px 5px; overflow-wrap: anywhere; box-shadow: 0 1px 1px rgba(0, 0, 0, .04); user-select: text; -webkit-touch-callout: none; }
 .cm.me .cb { background: #d9f2d2; border-color: #c3e6b8; border-radius: 18px 18px 6px 18px; }
 .cm.pend .cb { opacity: .75; }
+/* v109 speed: each bubble is drawn on its own (a new message does not make the browser re-check the others) */
+.cb { contain: content; }
+.cm.fail .cb { border-color: #e2a3a0; }
+.cm-k.fail { color: #c0362c; font-weight: 800; letter-spacing: 0; }
+.cm-fail { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; font-size: 12px; color: #c0362c; font-weight: 700; }
+.cm-retry, .cm-drop { border: 1px solid currentColor; background: none; color: inherit; font: inherit; font-size: 12.5px; font-weight: 700; border-radius: 999px; padding: 0 12px; min-height: 32px; cursor: pointer; }
+.cm-retry { background: #c0362c; border-color: #c0362c; color: #fff; }
+.cm-drop { color: var(--muted); }
+html[data-theme="dark"] .cm-fail, html[data-theme="dark"] .cm-k.fail { color: #ff8a80; }
+html.anim .cm.cm-in { animation: cmIn .18s ease-out both; }
+@keyframes cmIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 .cm-n { display: block; font-size: 12.5px; margin-bottom: 2px; }
 .cm-tx { font-size: 15px; line-height: 1.4; }
 .cm-at { color: var(--accent-ink); font-weight: 700; }
@@ -3148,7 +3159,7 @@ html[data-theme="dark"] .q-row.bad small { color: #f19a97; }
 .cm-ph { display: grid; gap: 3px; margin: 2px -6px 2px; border-radius: 14px; overflow: hidden; }
 .cm-ph.n2, .cm-ph.n3, .cm-ph.n4 { grid-template-columns: 1fr 1fr; }
 .cm-img { border: 0; padding: 0; background: none; cursor: zoom-in; display: block; }
-.cm-img img { display: block; width: 100%; max-width: 280px; max-height: 280px; object-fit: cover; aspect-ratio: auto; }
+.cm-img img { display: block; width: min(240px, 60vw); height: auto; aspect-ratio: 1; object-fit: cover; background: var(--accent-l); } /* v109: fixed box, no jump when the photo arrives */
 .cm-ph.n2 img, .cm-ph.n3 img, .cm-ph.n4 img { width: 140px; height: 140px; }
 .cb.pic { padding: 6px 6px 4px; }
 .cb.pic .cm-ph { margin: 0; }

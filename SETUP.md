@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 109
+
+- GID Chat is faster: your own messages, stickers and reactions show the moment you tap (a small clock until the server confirms; Retry / Remove if sending fails); new messages from others arrive faster (checks every 2 s while the chat is busy); only new messages are drawn, so photos and voice messages no longer reload and the chat no longer jumps.
+- "Due date" is now "Deadline" everywhere (tasks, documents, invoices, handover, calendar, dashboard, alerts), English and Khmer.
+- No database change. No Reset demo needed.
+
 ## Version 108
 
 - GID Chat: new sticker set "Team" (opens first in the Stickers tab): 8 stickers made from three GID staff 3D avatars: OK boss, Thank you, On my way, Done, Good morning, Let me check, Lunch time, Great job. Labels in Khmer in Khmer mode; Telegram copies say "Sticker: <name>".

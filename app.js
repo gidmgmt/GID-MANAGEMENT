@@ -2469,7 +2469,7 @@
         if (r.status === "Delivered") {
           const inv = db.invoices.find((i) => i.source_type === "po" && i.source_id === r.id), fin = grp_("FIN");
           return pick((to) => fin.includes(to) && inv
-            ? M({ ref, amount, kind: "action", due: inv.due_date ? "due " + dLong(inv.due_date) : "", title: `${ref} · Delivered: supplier bill ${inv.inv_no} to pay`, title_km: `${ref} · បានដឹកមកដល់៖ ត្រូវបង់វិក្កយបត្រ ${inv.inv_no}`, body: `${sup} · Received by ${staffName(r.delivered_by)}`, body_km: `${sup} · ទទួលដោយ ${staffName(r.delivered_by)}` })
+            ? M({ ref, amount, kind: "action", due: inv.due_date ? "Deadline " + dLong(inv.due_date) : "", title: `${ref} · Delivered: supplier bill ${inv.inv_no} to pay`, title_km: `${ref} · បានដឹកមកដល់៖ ត្រូវបង់វិក្កយបត្រ ${inv.inv_no}`, body: `${sup} · Received by ${staffName(r.delivered_by)}`, body_km: `${sup} · ទទួលដោយ ${staffName(r.delivered_by)}` })
             : M({ ref, amount, title: `${ref} · Delivered on site`, title_km: `${ref} · បានដឹកមកដល់ការដ្ឋាន`, body: `${sup} · Received by ${staffName(r.delivered_by)}`, body_km: `${sup} · ទទួលដោយ ${staffName(r.delivered_by)}` }));
         }
         if (r.status === "Paid") return pick((to) => M({ ref, amount, kind: rq && to === rq.requester_id ? "approved" : "info", title: `${ref} · Supplier paid`, title_km: `${ref} · បានបង់ប្រាក់អ្នកផ្គត់ផ្គង់`, body: sup }));
@@ -2531,7 +2531,7 @@
         if (r.status === "In review") {
           const chk = projectPMs(r.project_id).concat(grp_("QS"), ids_("MD"));
           return pick((to) => chk.includes(to) && to !== r.owner_id
-            ? M({ ref, kind: "action", due: r.due_date ? "due " + dLong(r.due_date) : "", title: `${ref} · Drawing waiting for your approval`, title_km: `${ref} · ប្លង់រង់ចាំការអនុម័តរបស់អ្នក`, body: t })
+            ? M({ ref, kind: "action", due: r.due_date ? "Deadline " + dLong(r.due_date) : "", title: `${ref} · Drawing waiting for your approval`, title_km: `${ref} · ប្លង់រង់ចាំការអនុម័តរបស់អ្នក`, body: t })
             : M({ ref, title: `${ref} · Sent for approval`, title_km: `${ref} · បានបញ្ជូនទៅអនុម័ត`, body: t }));
         }
         if (r.status === "Draft" && b.status === "In review") return pick((to) => M({ ref, kind: owner(to) ? "rejected" : "info", title: `${ref} · Returned with comments by ${actor}`, title_km: `${ref} · ${actor} បានបញ្ជូនមកវិញ ជាមួយមតិយោបល់`,
@@ -2545,7 +2545,7 @@
         return pick(() => M({ ref, title: `${ref} · ${r.status}`, title_km: `${ref} · ${KMW(r.status)}`, body: t }));
       }
       case "tasks": {
-        const due = r.due_date ? "due " + dLong(r.due_date) : "";
+        const due = r.due_date ? "Deadline " + dLong(r.due_date) : "";
         if (isNew) return pick((to) => to === r.assignee_id
           ? M({ kind: "action", due, title: `New task for you: ${r.title}`, title_km: `កិច្ចការថ្មីសម្រាប់អ្នក៖ ${r.title}`, body: r.priority ? "Priority: " + r.priority : "", body_km: r.priority ? "អាទិភាព៖ " + KMW(r.priority) : "" })
           : M({ due, title: `New task for ${staffName(r.assignee_id)}: ${r.title}`, title_km: `កិច្ចការថ្មីសម្រាប់ ${staffName(r.assignee_id)}៖ ${r.title}` }));
@@ -2578,7 +2578,7 @@
           : M({ ref, amount, title: `${P} ${ref}: ${by}`, title_km: `${P} ${claimRefKm(r)}៖ ${byKm}`, body: (lastHist(r) || {}).note || "" }));
       }
       case "invoices": {
-        const ref = r.inv_no, amount = money(r.amount), due = r.due_date && r.status !== "Paid" ? "due " + dLong(r.due_date) : "";
+        const ref = r.inv_no, amount = money(r.amount), due = r.due_date && r.status !== "Paid" ? "Deadline " + dLong(r.due_date) : "";
         if (r.direction === "Receivable") {
           if (isNew) { const c = r.source_type === "claim" ? byId("claims", r.source_id) : null; return pick(() => M({ ref, amount, due, title: `${ref} · Client invoice${c ? " for " + claimRef(c) : ""}`, title_km: `${ref} · វិក្កយបត្រម្ចាស់គម្រោង${c ? " សម្រាប់ IPC " + c.ipc_no : ""}`, body: r.party || "" })); }
           if (changed(b, r, "status") && r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${ref} · Received from ${r.party}`, title_km: `${ref} · បានទទួលពី ${r.party}` }));
@@ -2601,7 +2601,7 @@
         return null;
       }
       case "defects": {
-        const d = cut(r.description, 90), due = r.due_date && r.status === "Open" ? "due " + dLong(r.due_date) : "";
+        const d = cut(r.description, 90), due = r.due_date && r.status === "Open" ? "Deadline " + dLong(r.due_date) : "";
         if (isNew) return pick((to) => to === r.assigned_to
           ? M({ kind: "action", due, title: `Defect to fix: ${d}`, title_km: `ចំណុចខ្វះខាតត្រូវជួសជុល៖ ${d}`, body: [r.location, r.priority].filter(Boolean).join(" · ") })
           : M({ due, title: `New defect: ${d}`, title_km: `ចំណុចខ្វះខាតថ្មី៖ ${d}`, body: [r.location, "Assigned to " + staffName(r.assigned_to)].filter(Boolean).join(" · ") }));
@@ -2661,7 +2661,7 @@
         if (r.status === "QS checked") return pick((to) => M2({ ref, amount: money(r.certified), kind: to === pm ? "action" : "info", title: to === pm ? `${ref} · ${sub} claim checked: waiting for your approval` : `${ref} · ${sub} claim checked by ${actor}`, title_km: to === pm ? `${ref} · ការស្នើសុំទូទាត់ពី ${sub} បានពិនិត្យរួច រង់ចាំការអនុម័តរបស់អ្នក` : `${ref} · ការស្នើសុំទូទាត់ពី ${sub} ត្រូវបានពិនិត្យដោយ ${actor}`,
           body: `Certified ${money(r.certified)} of ${money(r.claimed)} claimed` + (Number(r.retention_amt) ? " · retention " + money(r.retention_amt) : ""), body_km: `បញ្ជាក់ ${money(r.certified)} ក្នុងចំណោម ${money(r.claimed)} ដែលបានស្នើ` + (Number(r.retention_amt) ? " · ប្រាក់កាត់ទុក " + money(r.retention_amt) : "") }));
         if (r.status === "PM approved") { const inv = db.invoices.find((i) => i.source_type === "sub_payment" && i.source_id === r.id), fin = grp_("FIN");
-          return pick((to) => M2({ ref, amount: money(Number(r.certified || 0) - Number(r.retention_amt || 0)), due: inv && inv.due_date ? "due " + dLong(inv.due_date) : "", kind: fin.includes(to) ? "action" : "info",
+          return pick((to) => M2({ ref, amount: money(Number(r.certified || 0) - Number(r.retention_amt || 0)), due: inv && inv.due_date ? "Deadline " + dLong(inv.due_date) : "", kind: fin.includes(to) ? "action" : "info",
             title: `${ref} · ${sub} approved: bill ${inv ? inv.inv_no : ""} to pay`, title_km: `${ref} · ${sub} PM បានអនុម័ត៖ ត្រូវបង់វិក្កយបត្រ ${inv ? inv.inv_no : ""}` })); }
         if (r.status === "Paid") return pick(() => M2({ ref, amount: money(Number(r.certified || 0) - Number(r.retention_amt || 0)), kind: "approved", title: `${ref} · ${sub} paid`, title_km: `${ref} · បានបង់ប្រាក់ ${sub}` }));
         return pick(() => M2({ ref, title: `${ref} · ${sub}: ${r.status}`, title_km: `${ref} · ${sub}៖ ${KMW(r.status)}`, body: (lastHist(r) || {}).note || "" }));
@@ -2682,7 +2682,7 @@
         if (r.result === "Fail") { const nd = (r.defect_ids || []).length; return pick((to) => M({ ref, kind: to === r.tested_by ? "rejected" : "info", title: `${ref} · ${n} FAILED: ${nd} defects raised`, title_km: `${ref} · ${n} មិនជាប់៖ បានបង្កើតចំណុចខ្វះខាត ${nd}`, body: r.location || "" })); }
         return null;
       }
-      case "handover_items": return pick(() => M({ title: `Handover item ${String(r.status || "").toLowerCase()}: ${r.title}`, title_km: `មុខប្រគល់ការងារ ${KMW(r.status)}៖ ${r.title}`, due: r.due_date ? "due " + dLong(r.due_date) : "" }));
+      case "handover_items": return pick(() => M({ title: `Handover item ${String(r.status || "").toLowerCase()}: ${r.title}`, title_km: `មុខប្រគល់ការងារ ${KMW(r.status)}៖ ${r.title}`, due: r.due_date ? "Deadline " + dLong(r.due_date) : "" }));
       case "warranties": return pick(() => M({ due: dLong(r.end_date), title: `Warranty ${r.item} until ${dLong(r.end_date)}`, title_km: `ការធានា ${r.item} រហូតដល់ ${dLong(r.end_date)}`, body: r.supplier || "" }));
       case "staff": {
         if (changed(b, r, "left_on")) return pick(() => r.left_on ? M({ title: `${r.name} left the company (last day ${dLong(r.left_on)})`, title_km: `${r.name} បានចាកចេញពីក្រុមហ៊ុន (ថ្ងៃចុងក្រោយ ${dLong(r.left_on)})` }) : M({ title: `${r.name} is back`, title_km: `${r.name} បានត្រឡប់មកធ្វើការវិញ` }));
@@ -3519,7 +3519,12 @@
   // Messages: text with @mentions, photos, files, voice (hold the mic), record cards (🔗 request, report, task, document).
   // Shared database: rooms are only made by the server (gid_chat_sync / gid_chat_direct / gid_chat_group); messages are read
   // per room (newest 50, "Load older") plus a light list query; no live connection, so the app asks every few seconds.
-  const CHAT = { rxSince: {}, syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: false, marking: false, f: "all", q: "" };
+  const CHAT = { rxSince: {}, syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: {}, marking: false, f: "all", q: "",
+    opt: new Map(), rxOpt: new Map(), rxBusy: {}, actAt: 0, listAt: 0, rxFullAt: 0, tickT: 0, later: false };
+  // v109 speed: own messages / reactions show at once (CHAT.opt / CHAT.rxOpt, kept out of db until the server answers);
+  // tests: window.GID_TEST_CHAT_LAG = pretend server time (ms), GID_TEST_CHAT_FAIL = the next send fails
+  const chatLag = () => (navigator.webdriver && window.GID_TEST_CHAT_LAG ? new Promise((ok) => setTimeout(ok, window.GID_TEST_CHAT_LAG)) : null);
+  const chatAll = () => { if (!CHAT.opt.size) return db.chat_messages; const have = new Set(db.chat_messages.map((m) => m.id)); return db.chat_messages.concat([...CHAT.opt.values()].filter((m) => !have.has(m.id))); };
   const tms = (s) => (s ? Date.parse(s) || 0 : 0);
   const chatOk = () => Array.isArray(db.chat_rooms) && Array.isArray(db.chat_members) && Array.isArray(db.chat_messages);
   // anyone with an account can chat (not the Cleaner with no access); leavers never
@@ -3528,7 +3533,7 @@
   const chatMembers = (rid) => (db.chat_members || []).filter((m) => m.room_id === rid && !m.left_at);
   const chatRooms = (u) => (chatOk() && canChat(u) ? db.chat_rooms.filter((r) => !r.removed_at && chatMem(r.id, u.id)) : []);
   const chatRoom = (rid, u) => chatRooms(u).find((r) => r.id === rid) || null;
-  const chatMsgs = (rid) => db.chat_messages.filter((m) => m.room_id === rid).sort((a, b) => tms(a.created_at) - tms(b.created_at));
+  const chatMsgs = (rid) => chatAll().filter((m) => m.room_id === rid).sort((a, b) => tms(a.created_at) - tms(b.created_at));
   const chatOnline = (sid) => { const p = (db.staff_presence || []).find((x) => x.staff_id === sid); return !!p && Date.now() - tms(p.seen_at) < 120000; };
   const chatOther = (r, u) => { const oid = String(r.direct_key || "").split("|").find((x) => x && x !== u.id) || (chatMembers(r.id).find((m) => m.staff_id !== u.id) || {}).staff_id; return byId("staff", oid) || null; };
   const CHAT_ERR = { chat_member_denied: "You are not in this chat.", chat_use_rpc: "Please try again from the Chat page.", chat_bad_kind: "This kind of message cannot be sent.",
@@ -3544,7 +3549,7 @@
   function chatIndex(u) {
     const rooms = chatRooms(u), ids = new Set(rooms.map((r) => r.id)), last = new Map(), unread = new Map();
     const lr = new Map(rooms.map((r) => [r.id, tms((chatMem(r.id, u.id) || {}).last_read_at)]));
-    for (const m of db.chat_messages) {
+    for (const m of chatAll()) {
       if (!ids.has(m.room_id)) continue;
       const l = last.get(m.room_id); if (!l || tms(m.created_at) >= tms(l.created_at)) last.set(m.room_id, m);
       if (m.sender_id !== u.id && m.kind !== "system" && !m.removed_at && tms(m.created_at) > lr.get(m.room_id)) unread.set(m.room_id, (unread.get(m.room_id) || 0) + 1);
@@ -3603,28 +3608,52 @@
   // (5 minutes overlap: phones' clocks differ), members (read marks) and rooms
   const chatQ = (iso) => '"' + iso + '"';
   const chatMax = (rows, base) => rows.reduce((a, m) => Math.max(a, tms(m.created_at), tms(m.edited_at), tms(m.removed_at)), base || 0);
+  // v109: "changed since" first asks only id + times (small), then the full rows of messages that are new or changed here
+  // (a voice message kept inside the message is not read again every few seconds). One pull per room at a time (CHAT.busy[key]).
+  const CHAT_LIGHT = "id,room_id,created_at,edited_at,removed_at";
   async function chatPull(rid, all, rxFull) {
-    if (Store.mode !== "supabase" || !Store.client || offlineNow() || !chatOk() || CHAT.busy) return false;
-    CHAT.busy = true;
+    const key = rid || "*";
+    if (Store.mode !== "supabase" || !Store.client || offlineNow() || !chatOk() || CHAT.busy[key]) return false;
+    CHAT.busy[key] = true;
     try {
-      const C = Store.client, key = rid || "*", base = CHAT.since[key];
-      let q = C.from("chat_messages").select("*");
-      if (base) q = q.or(`created_at.gt.${chatQ(new Date(base - 300000).toISOString())},edited_at.gt.${chatQ(new Date(base - 300000).toISOString())},removed_at.gt.${chatQ(new Date(base - 300000).toISOString())}`).order("created_at").limit(500);
-      else { q = q.order("created_at", { ascending: false }).limit(rid ? 50 : 300); if (!rid) q = q.gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()); }
+      const C = Store.client, base = CHAT.since[key];
+      let q;
+      if (base) { const t = chatQ(new Date(base - 300000).toISOString()); q = C.from("chat_messages").select(CHAT_LIGHT).or(`created_at.gt.${t},edited_at.gt.${t},removed_at.gt.${t}`).order("created_at").limit(500); }
+      else { q = C.from("chat_messages").select("*").order("created_at", { ascending: false }).limit(rid ? 50 : 300); if (!rid) q = q.gte("created_at", new Date(Date.now() - 30 * 86400000).toISOString()); }
       if (rid) q = q.eq("room_id", rid);
       const jobs = [q, rid ? C.from("chat_members").select("*").eq("room_id", rid) : C.from("chat_members").select("*").limit(5000)];
       if (all || !rid) jobs.push(C.from("chat_rooms").select("*").limit(5000), C.from("staff_presence").select("*").limit(1000));
       const res = await Promise.all(jobs);
       let ch = false;
-      if (!res[0].error) { const rows = res[0].data || []; ch = chatMerge("chat_messages", rows) || ch;
+      if (!res[0].error) { let rows = res[0].data || [];
+        if (base && rows.length) {
+          const here = new Map(db.chat_messages.map((m) => [m.id, m]));
+          const need = rows.filter((x) => { const m = here.get(x.id); return !m || (!m._pending && (tms(m.edited_at) !== tms(x.edited_at) || tms(m.removed_at) !== tms(x.removed_at))); }).map((x) => x.id);
+          let ok = true;
+          for (let k = 0; k < need.length; k += 100) { const f = await C.from("chat_messages").select("*").in("id", need.slice(k, k + 100)); if (f.error) { ok = false; break; } ch = chatMerge("chat_messages", f.data || []) || ch; }
+          if (!ok) rows = []; // asked again next time
+        } else ch = chatMerge("chat_messages", rows) || ch;
         if (!base && rid) CHAT.more[rid] = rows.length >= 50;
-        CHAT.since[key] = chatMax(rows, base || Date.now() - 30 * 86400000); }
+        if (rows.length || !base) CHAT.since[key] = chatMax(rows, base || Date.now() - 30 * 86400000); }
       if (!res[1].error) ch = chatMerge("chat_members", res[1].data || []) || ch;
       if (res[2] && !res[2].error) ch = chatMerge("chat_rooms", res[2].data || []) || ch;
-      if (res[3] && !res[3].error) db.staff_presence = res[3].data || [];
+      if (res[3] && !res[3].error) { const pr = res[3].data || []; if (JSON.stringify(pr) !== JSON.stringify(db.staff_presence || [])) { db.staff_presence = pr; ch = true; } }
       if (rid) ch = (await chatRxPull(rid, rxFull)) || ch;
       return ch;
-    } catch (e) { return false; } finally { CHAT.busy = false; }
+    } catch (e) { return false; } finally { CHAT.busy[key] = false; }
+  }
+  // a new room made on the server: wait for a list read already running, then read again (so the room is here before it opens)
+  async function chatPullWait() { for (let i = 0; i < 100 && CHAT.busy["*"]; i++) await new Promise((ok) => setTimeout(ok, 100)); return chatPull("", true); }
+  // v109: after the chat list shows, the newest rooms' last 30 messages are read in the background (a room then opens at once)
+  async function chatPreload(u) {
+    if (Store.mode !== "supabase" || !Store.client || offlineNow() || CHAT.preAt && Date.now() - CHAT.preAt < 60000) return; CHAT.preAt = Date.now();
+    const ix = chatIndex(u), ids = ix.rooms.slice().sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at)).map((r) => r.id).filter((id) => !CHAT.since[id] && !CHAT.busy[id]).slice(0, 6);
+    let ch = false;
+    await Promise.all(ids.map(async (id) => { CHAT.busy[id] = true;
+      try { const { data, error } = await Store.client.from("chat_messages").select("*").eq("room_id", id).order("created_at", { ascending: false }).limit(30);
+        if (error || CHAT.since[id]) return; const rows = data || []; ch = chatMerge("chat_messages", rows) || ch; CHAT.more[id] = rows.length >= 30; CHAT.since[id] = chatMax(rows, Date.now() - 30 * 86400000);
+      } catch (e) { /* read when the room opens */ } finally { CHAT.busy[id] = false; } }));
+    if (ch) chatPaint();
   }
   async function chatOlder(rid) {
     if (Store.mode !== "supabase" || offlineNow()) return;
@@ -3651,8 +3680,9 @@
   }
   function chatMerge(t, rows) {
     if (!Array.isArray(db[t])) db[t] = [];
-    let ch = false; const T = db[t];
-    rows.forEach((r) => { const x = T.find((y) => y.id === r.id); if (!x) { T.push(r); ch = true; return; } if (x._pending) return;
+    let ch = false; const T = db[t]; if (!rows.length) return false;
+    const ix = new Map(T.map((y) => [y.id, y]));
+    rows.forEach((r) => { const x = ix.get(r.id); if (!x) { T.push(r); ix.set(r.id, r); ch = true; return; } if (x._pending) return;
       if (Object.keys(r).some((k) => JSON.stringify(x[k]) !== JSON.stringify(r[k]))) { Object.assign(x, r); ch = true; } });
     return ch;
   }
@@ -3664,7 +3694,7 @@
     if (Store.mode === "supabase") {
       if (offlineNow()) throw new Error(NEED_NET);
       const { data, error } = await Store.client.rpc("gid_chat_direct", { p_other: oid }); if (error) throw new Error(chatErr(error));
-      await chatPull("", true); return chatRpcId(data);
+      await chatPullWait(); return chatRpcId(data);
     }
     const at = nowIso(), id = r ? r.id : "cr-d-" + uid().slice(0, 8);
     if (!r) db.chat_rooms.push(Store.clean("chat_rooms", { id, created_at: at, kind: "direct", project_id: "", title: "", direct_key: key, created_by: u.id, removed_at: null }));
@@ -3676,7 +3706,7 @@
     if (Store.mode !== "local") { // shared database: only the server makes groups (never a direct insert into chat_rooms)
       if (offlineNow() || !Store.client) throw new Error(NEED_NET);
       const { data, error } = await Store.client.rpc("gid_chat_group", { p_title: title, p_members: ids }); if (error) throw new Error(chatErr(error));
-      await chatPull("", true); return chatRpcId(data);
+      await chatPullWait(); return chatRpcId(data);
     }
     const at = nowIso(), id = "cr-g-" + uid().slice(0, 8);
     db.chat_rooms.push(Store.clean("chat_rooms", { id, created_at: at, kind: "group", project_id: "", title, direct_key: "", created_by: u.id, removed_at: null }));
@@ -3686,14 +3716,48 @@
   }
   // a centred line ("… added …"): the browser demo only (the server writes its own lines and refuses them from the app)
   async function chatSystem(rid, body) { if (Store.mode === "local") await Store.insert("chat_messages", { room_id: rid, sender_id: state.user, kind: "system", body, attachments: [], record: null, mentions: [] }); }
-  async function chatSend(rid, row) {
+  // v109: the message shows at once with the waiting clock; it turns into ✓ when the server answers, or "Not sent yet" + Retry.
+  // prep (optional) = the slow part before saving (photo / file upload); it gives the final fields (attachments).
+  // opts.dropOnFail: a failed send is taken off the room (the window that sent it shows the error instead)
+  async function chatSend(rid, row, prep, opts) {
     const u = me(); if (!canChat(u) || !chatMem(rid, u.id)) { toast("You are not in this chat.", true); return null; }
     row = Object.assign({}, row, { mentions: chatMentionIds(rid, row && row.mentions) });
-    let r; try { r = await Store.insert("chat_messages", Object.assign({ room_id: rid, sender_id: u.id, kind: "text", body: "", attachments: [], record: null, mentions: [], edited_at: null, removed_at: null }, row)); }
-    catch (e) { throw new Error(chatErr(e)); }
-    const m = chatMem(rid, u.id); if (m) { try { await Store.update("chat_members", m.id, { last_read_at: new Date(Math.max(Date.now(), tms(r.created_at))).toISOString() }); } catch (e) { /* the read mark follows next time */ } }
-    chatPaint(true); return r;
+    const o = Object.assign({ room_id: rid, sender_id: u.id, kind: "text", body: "", attachments: [], record: null, mentions: [], edited_at: null, removed_at: null }, row,
+      { id: uid(), created_at: nowIso(), _pending: true, _opt: true });
+    o._prep = prep || null; o._drop = !!(opts && opts.dropOnFail);
+    CHAT.opt.set(o.id, o); CHAT.actAt = Date.now(); chatPaint(true);
+    return chatSendRun(o);
   }
+  async function chatSendRun(o) {
+    const u = me(), rid = o.room_id;
+    if (o._busy) return null; o._busy = true; o._failed = false; o._pending = true; chatPaint();
+    let r;
+    try {
+      if (!canChat(u) || !chatMem(rid, u.id)) throw new Error("You are not in this chat.");
+      if (o._prep && !o._ready) { const extra = await o._prep(); Object.assign(o, extra || {}); o._ready = true; }
+      await chatLag();
+      if (navigator.webdriver && window.GID_TEST_CHAT_FAIL) { window.GID_TEST_CHAT_FAIL = 0; throw new Error("Can't reach the server. Check the internet and try again."); }
+      const row = {}; ["id", "room_id", "sender_id", "kind", "body", "attachments", "record", "mentions", "edited_at", "removed_at"].forEach((k) => { row[k] = o[k]; });
+      try { r = await Store.insert("chat_messages", row); }
+      catch (e) { // already saved by an earlier try whose answer was lost: read it back
+        if (Store.mode !== "supabase" || !/23505|duplicate/i.test(String((e && e.message) || e))) throw new Error(chatErr(e));
+        const { data } = await Store.client.from("chat_messages").select("*").eq("id", o.id).limit(1); chatMerge("chat_messages", data || []); r = byId("chat_messages", o.id);
+        if (!r) throw new Error(chatErr(e));
+      }
+    } catch (e) {
+      o._busy = false;
+      if (o._drop) { CHAT.opt.delete(o.id); chatPaint(); throw e; }
+      o._pending = false; o._failed = true; chatPaint(); toast("Could not send: " + (e.message || String(e)), true); return null;
+    }
+    o._busy = false; CHAT.opt.delete(o.id);
+    // a poll may have brought the same message in meanwhile: keep one copy
+    if (db.chat_messages.filter((x) => x.id === o.id).length > 1) { let seen = false; db.chat_messages = db.chat_messages.filter((x) => { if (x.id !== o.id) return true; if (seen) return false; seen = true; if (x !== r) Object.assign(x, r); return true; }); }
+    CHAT.actAt = Date.now(); chatPaint(true);
+    const m = chatMem(rid, u.id); // my read mark follows in the background (never holds the message back)
+    if (m) Promise.resolve(chatLag()).then(() => Store.update("chat_members", m.id, { last_read_at: new Date(Math.max(Date.now(), tms(r.created_at))).toISOString() })).catch(() => { /* next time */ });
+    return byId("chat_messages", o.id) || r;
+  }
+  function chatDropFailed(id) { const o = CHAT.opt.get(id); if (o && o._failed) { CHAT.opt.delete(id); chatPaint(); } }
   async function chatMarkRead(rid) {
     const u = me(), m = chatMem(rid, u.id); if (!m || document.visibilityState === "hidden" || CHAT.marking) return;
     // this room's chat alerts (they exist for Telegram only) are marked read too, so new ones are not held back
@@ -3708,7 +3772,7 @@
       if (Store.mode === "supabase" && (need || first) && !offlineNow()) { CHAT.since["n:" + rid] = Date.now(); await Store.client.from("notifications").update({ read: true }).eq("to_id", u.id).eq("tbl", "chat_messages").eq("record_id", rid).eq("read", false); }
       notes.forEach((x) => { x.read = true; }); if (Store.mode === "local" && notes.length) Store.writeLocal();
     } catch (e) { /* tried again on the next look */ } finally { CHAT.marking = false; }
-    updateBell(); const rows = $("#chat-rows"); if (rows) { rows.innerHTML = chatRowsHtml(u); rows._h = ""; translateNow(rows); }
+    updateBell(); const rows = $("#chat-rows"); if (rows) { const h = chatRowsHtml(u); if (rows._h !== h) { rows.innerHTML = h; rows._h = h; translateNow(rows); } }
   }
   // presence: "online" = seen in the last 2 minutes
   async function chatPresence() {
@@ -3797,15 +3861,18 @@
   }
   // mentions: only people in the room now, at most 50
   const chatMentionIds = (rid, ids) => { const inRoom = new Set(chatMembers(rid).map((x) => x.staff_id)); return [...new Set(Array.isArray(ids) ? ids : [])].filter((x) => typeof x === "string" && inRoom.has(x)).slice(0, 50); };
-  function chatTextHtml(m, rid) {
+  const chatNames = (rid) => chatMembers(rid).map((x) => (byId("staff", x.staff_id) || {}).name).filter(Boolean).sort((a, b) => b.length - a.length);
+  function chatTextHtml(m, rid, names) {
     let h = esc(m.body || "");
-    const names = chatMembers(rid).map((x) => (byId("staff", x.staff_id) || {}).name).filter(Boolean).sort((a, b) => b.length - a.length);
+    names = names || chatNames(rid);
     names.forEach((n) => { const e = esc("@" + n); h = h.split(e).join(`<b class="cm-at">${e}</b>`); });
     return h.replace(/\n/g, "<br>");
   }
-  function chatMsgHtml(m, u, prev, r, readBy) {
-    const day = !prev || dateInPP(prev.created_at) !== dateInPP(m.created_at) ? `<div class="cm-day"><span>${esc(chatDay(m.created_at))}</span></div>` : "";
-    if (m.kind === "system" && !m.removed_at) return day + `<div class="cm-sys"><span class="notr">${esc(m.body)}</span></div>`;
+  // v109: one item per day line and per message, each with its key (data-k), so a new or changed message only patches its own bubble
+  const chatDayKey = (m, prev) => (!prev || dateInPP(prev.created_at) !== dateInPP(m.created_at) ? "day:" + dateInPP(m.created_at) : "");
+  function chatMsgHtml(m, u, prev, r, readBy, cx) {
+    const day = chatDayKey(m, prev);
+    if (m.kind === "system" && !m.removed_at) return `<div class="cm-sys" data-k="${esc(m.id)}"><span class="notr">${esc(m.body)}</span></div>`;
     const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || { name: "?" };
     const first = !prev || prev.sender_id !== m.sender_id || prev.kind === "system" || !!day;
     const att = Array.isArray(m.attachments) ? m.attachments.filter((a) => a && typeof a === "object") : [];
@@ -3821,18 +3888,37 @@
           : `<div class="cm-file">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>File unavailable</small></span></div>`; });
       if (m.kind === "record" && m.record) inner += `<div class="cm-rec"><span class="cm-rl">🔗 <span class="notr">${esc(chatRecLabel(m.record))}</span></span><button type="button" class="cm-ro" data-rec="${esc(m.id)}">Open →</button></div>`;
       if (m.kind === "sticker") inner += chatStkHtml(m.body);
-      else if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id)}</div>`;
+      else if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id, cx && cx.names)}</div>`;
     }
-    const rx = m.removed_at || m._pending ? "" : chatRxHtml(m, u); // a deleted message shows no reactions
-    const tick = mine ? (m._pending ? `<i class="cm-k wait" title="Waiting to send">${svgI("clock")}</i>` : readBy(m) ? '<i class="cm-k read" title="Seen">✓✓</i>' : '<i class="cm-k" title="Sent">✓</i>') : "";
-    return day + `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}${m.kind === "sticker" && !m.removed_at ? " stk" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}${rx}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span></div>${mine && !m.removed_at && !m._pending ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
+    const rx = m.removed_at || m._pending || m._failed ? "" : chatRxHtml(m, u, cx && cx.rx); // a deleted message shows no reactions
+    const tick = mine ? (m._failed ? `<i class="cm-k fail" title="Not sent yet">!</i>` : m._pending ? `<i class="cm-k wait" title="Waiting to send">${svgI("clock")}</i>` : readBy(m) ? '<i class="cm-k read" title="Seen">✓✓</i>' : '<i class="cm-k" title="Sent">✓</i>') : "";
+    const fail = m._failed && mine ? `<span class="cm-fail"><span>Not sent yet</span><button type="button" class="cm-retry" data-retry="${esc(m.id)}">Retry</button><button type="button" class="cm-drop" data-drop="${esc(m.id)}">Remove</button></span>` : "";
+    return `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}${m._failed ? " fail" : ""}" data-k="${esc(m.id)}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}${m.kind === "sticker" && !m.removed_at ? " stk" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}${rx}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span>${fail}</div>${mine && !m.removed_at && !m._pending && !m._failed ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
   }
-  function chatMsgsHtml(u, r) {
+  function chatItems(u, r) {
     const list = chatMsgs(r.id), others = chatMembers(r.id).filter((x) => x.staff_id !== u.id);
     const readBy = (m) => others.some((x) => tms(x.last_read_at) >= tms(m.created_at));
-    const older = Store.mode === "supabase" && CHAT.more[r.id] ? `<div class="cm-older"><button type="button" class="btn small" data-older="1">Load older messages</button></div>` : "";
-    if (!list.length) return `<div class="cm-empty">${chatAv(r, u, true)}<b>${esc(chatTitle(r, u))}</b><small>No messages yet. Say hello 👋</small></div>`;
-    return older + list.map((m, i) => chatMsgHtml(m, u, list[i - 1], r, readBy)).join("");
+    if (!list.length) return [["empty", `<div class="cm-empty" data-k="empty">${chatAv(r, u, true)}<b>${esc(chatTitle(r, u))}</b><small>No messages yet. Say hello 👋</small></div>`]];
+    const cx = { names: chatNames(r.id), rx: chatRxIndex(new Set(list.map((m) => m.id))) }, out = [];
+    if (Store.mode === "supabase" && CHAT.more[r.id]) out.push(["older", `<div class="cm-older" data-k="older"><button type="button" class="btn small" data-older="1">Load older messages</button></div>`]);
+    list.forEach((m, i) => { const d = chatDayKey(m, list[i - 1]); if (d) out.push([d, `<div class="cm-day" data-k="${esc(d)}"><span>${esc(chatDay(m.created_at))}</span></div>`]);
+      out.push([m.id, chatMsgHtml(m, u, list[i - 1], r, readBy, cx)]); });
+    return out;
+  }
+  const chatMsgsHtml = (u, r) => chatItems(u, r).map((x) => x[1]).join("");
+  // patch the message list: unchanged bubbles stay as they are (photos, voice players, scroll place); new / changed ones only
+  function chatPatch(box, items, anim) {
+    const old = new Map(); for (const el of box.children) { if (el.dataset.k) old.set(el.dataset.k, el); else el.remove(); }
+    let cur = box.firstElementChild, n = 0; const fresh = [];
+    for (const [k, h] of items) {
+      let el = old.get(k);
+      if (el && el._h === h) old.delete(k);
+      else { const tp = document.createElement("template"); tp.innerHTML = h; const was = !!el; el = tp.content.firstElementChild; if (!el) continue; el._h = h; el._new = !was; fresh.push(el); }
+      if (el !== cur) box.insertBefore(el, cur); else cur = cur.nextElementSibling;
+    }
+    old.forEach((el) => { el.remove(); n++; });
+    fresh.forEach((el) => { translateNow(el); if (anim && el._new && el.classList.contains("cm")) el.classList.add("cm-in"); });
+    return n + fresh.length;
   }
   function chatSub(r, u) {
     if (r.kind === "direct") { const o = chatOther(r, u); return o ? (chatOnline(o.id) ? "Online" : o.title || "") : ""; }
@@ -3845,7 +3931,12 @@
     if (rid && !r) state.chatRoom = "";
     AFTER.push(() => chatWire(u));
     if (!window.GID_STICKERS) chatStkLoad();
-    setTimeout(async () => { await chatSync(); if (r && Store.mode === "supabase" && !CHAT.since[r.id]) await chatPull(r.id); chatPaint(); }, 50);
+    // v109: the room shows what is already here at once; its news are asked first, then the list (and the newest rooms in the background)
+    if (r && CHAT.openRid !== r.id) { CHAT.openRid = r.id; CHAT.openAt = CHAT.actAt = Date.now(); } else if (!r) CHAT.openRid = "";
+    setTimeout(async () => {
+      if (r && Store.mode === "supabase") chatPull(r.id, false, !CHAT.rxSince[r.id]).then((ch) => { if (ch) chatPaint(); });
+      await chatSync(); chatPaint(); chatPreload(u);
+    }, 0);
     const room = r ? `<section class="chat-room" id="chat-room" data-room="${esc(r.id)}">
         <div class="cr-top"><a class="cr-back" href="#chat" aria-label="Back to chats">${svgI("back")}</a>${chatAv(r, u)}<div class="cr-t"><b>${esc(chatTitle(r, u))}</b><small id="chat-sub">${esc(chatSub(r, u))}</small></div>
           <button type="button" class="icon cr-info" id="chat-info" aria-label="Chat info and members">${svgI("info")}</button></div>
@@ -3872,11 +3963,16 @@
     const rows = $("#chat-rows"), pills = $("#chat-pills");
     if (rows) { const h = chatRowsHtml(u); if (rows._h !== h) { rows.innerHTML = h; rows._h = h; translateNow(rows); } }
     if (pills) { const h = chatPills(u); if (pills._h !== h) { pills.innerHTML = h; pills._h = h; translateNow(pills); } }
-    const box = $("#chat-msgs"), r = state.chatRoom && chatRoom(state.chatRoom, u);
-    if (box && r) {
-      const h = chatMsgsHtml(u, r);
-      if (box._h !== h) { const near = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 160; box.innerHTML = h; box._h = h; translateNow(box); if (near) box.scrollTop = box.scrollHeight; }
-      const sub = $("#chat-sub"); if (sub) sub.textContent = chatSub(r, u);
+    const box = $("#chat-msgs"), r = state.chatRoom && chatRoom(state.chatRoom, u), room = $("#chat-room");
+    if (box && r && room && room.dataset.room === r.id) {
+      // v109: never under a finger or an open reaction window (done when it closes); only the changed bubbles are touched
+      if (!toEnd && ($("#cm-pop") || CHAT.press)) CHAT.later = true;
+      else {
+        CHAT.later = false;
+        const near = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 160;
+        if ((chatPatch(box, chatItems(u, r), true) && near) || toEnd) box.scrollTop = box.scrollHeight;
+      }
+      const sub = $("#chat-sub"), st = chatSub(r, u); if (sub && sub.textContent !== st) sub.textContent = st;
       chatMarkRead(r.id);
     }
     updateBell();
@@ -3891,6 +3987,8 @@
       const lb = e.target.closest("[data-lb]"); if (lb) { const m = byId("chat_messages", lb.dataset.lb); if (m && !m.removed_at) { const ph = (m.attachments || []).filter((a) => a && (m.kind === "photo" || /^image\//.test(a.type || ""))), ok = ph.map((a) => a.ref).filter((x) => chatRefOk(x, "image")), i = Number(lb.dataset.i) || 0;
         if (ok.length) lightbox(ok, Math.max(0, ok.indexOf((ph[i] || {}).ref))); } return; }
       const rec = e.target.closest("[data-rec]"); if (rec) { const m = byId("chat_messages", rec.dataset.rec); if (m && m.record) chatOpenRec(m.record); return; }
+      const rt = e.target.closest("[data-retry]"); if (rt) { const o = CHAT.opt.get(rt.dataset.retry); if (o && o._failed) chatSendRun(o); return; }
+      const dr = e.target.closest("[data-drop]"); if (dr) { chatDropFailed(dr.dataset.drop); return; }
       const chip = e.target.closest("[data-rx]"); if (chip) { if (Date.now() - (CHAT.rxHeld || 0) > 700) { const m = byId("chat_messages", chip.dataset.rx); if (m) chatReact(m, chip.dataset.e); } return; }
       const more = e.target.closest("[data-more]"); if (more) { const m = byId("chat_messages", more.dataset.more); if (m) chatMsgMenu(m); return; }
       const pl = e.target.closest(".cm-play"); if (pl) { chatPlay(pl.closest(".cm-voice")); return; }
@@ -3898,19 +3996,21 @@
       const mn = $("#chat-menu"); if (mn && !mn.hidden && !e.target.closest("#chat-menu, #chat-clip")) mn.hidden = true;
     });
     const box = $("#chat-msgs"); if (!box) return;
-    const rid = state.chatRoom; box._h = chatMsgsHtml(u, chatRoom(rid, u)); box.scrollTop = box.scrollHeight;
+    const rid = state.chatRoom; { const hs = new Map(chatItems(u, chatRoom(rid, u))); for (const el of box.children) el._h = hs.get(el.dataset.k); } box.scrollTop = box.scrollHeight;
+    // v109: a photo that loads after the room opened keeps the newest message in view
+    box.addEventListener("load", (e) => { if (e.target.tagName === "IMG" && box.scrollHeight - box.scrollTop - box.clientHeight < 400 && Date.now() - (CHAT.openAt || 0) < 4000) box.scrollTop = box.scrollHeight; }, true);
     chatMarkRead(rid);
     // v107: press and hold (or right-click) a message = quick reactions (+ Edit / Delete on my own);
     // press and hold a reaction = who reacted; a tap on a reaction turns my own on or off
     let lp = 0; box.addEventListener("pointerdown", (e) => {
-      clearTimeout(lp);
+      clearTimeout(lp); CHAT.press = true;
       const chip = e.target.closest("[data-rx]");
       if (chip) { lp = setTimeout(() => { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip, true); }, 500); return; }
       const c = e.target.closest(".cm .cb"); if (!c || e.target.closest("button, a, audio")) return;
       const id = c.parentElement.dataset.mid;
       lp = setTimeout(() => { const m = byId("chat_messages", id); if (m) chatMsgPop(m, c, true); }, 500);
     });
-    ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach((ev) => box.addEventListener(ev, () => clearTimeout(lp), { passive: true }));
+    ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach((ev) => box.addEventListener(ev, () => { clearTimeout(lp); if (ev !== "scroll" && CHAT.press) { CHAT.press = false; if (CHAT.later && !$("#cm-pop")) setTimeout(() => chatPaint(), 0); } }, { passive: true }));
     box.addEventListener("contextmenu", (e) => {
       const chip = e.target.closest("[data-rx]");
       if (chip) { e.preventDefault(); if (!$("#cm-pop")) { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip); } return; }
@@ -3919,7 +4019,8 @@
     });
     const ta = $("#chat-in"), send = $("#chat-send"), at = $("#chat-at"), menu = $("#chat-menu");
     ta.value = CHAT.draft[rid] || "";
-    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; const has = !!ta.value.trim(); send.classList.toggle("mic", !has); send.setAttribute("aria-label", has ? "Send" : "Hold to record a voice message"); };
+    const micBtn = () => { const has = !!ta.value.trim(); if (send.classList.contains("mic") === has) { send.classList.toggle("mic", !has); send.setAttribute("aria-label", has ? "Send" : "Hold to record a voice message"); } };
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; micBtn(); };
     grow();
     if (CHAT.typedAt && Date.now() - CHAT.typedAt < 4000) { try { ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ } }
     // @mention: the members of this room
@@ -3930,13 +4031,14 @@
     at.addEventListener("mousedown", (e) => e.preventDefault());
     at.addEventListener("click", (e) => { const b = e.target.closest("[data-at]"); if (!b) return; const s = byId("staff", b.dataset.at); const pos = ta.selectionStart || 0;
       ta.value = ta.value.slice(0, at._from) + "@" + s.name + " " + ta.value.slice(pos); at.hidden = true; CHAT.draft[rid] = ta.value; grow(); ta.focus(); const c = at._from + s.name.length + 2; ta.setSelectionRange(c, c); });
-    ta.addEventListener("input", () => { CHAT.draft[rid] = ta.value; CHAT.typedAt = Date.now(); grow(); mentionAt(); });
+    let gf = 0; // v109: one size check per frame while typing (no layout work on every key)
+    ta.addEventListener("input", () => { CHAT.draft[rid] = ta.value; CHAT.typedAt = CHAT.actAt = Date.now(); micBtn(); if (!gf) gf = requestAnimationFrame(() => { gf = 0; grow(); mentionAt(); }); });
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhoneView()) { e.preventDefault(); sendText(); } if (e.key === "Escape") at.hidden = true; });
     const sendText = async () => {
       const body = ta.value.trim(); if (!body) return;
       const mentions = chatMembers(rid).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== u.id && body.includes("@" + s.name)).map((s) => s.id);
       ta.value = ""; CHAT.draft[rid] = ""; grow(); at.hidden = true; CHAT.typedAt = Date.now();
-      try { await chatSend(rid, { kind: "text", body, mentions }); } catch (e) { ta.value = body; CHAT.draft[rid] = body; grow(); toast(e.message || String(e), true); }
+      chatSend(rid, { kind: "text", body, mentions }); // shows at once; a failed send stays in the room with Retry
     };
     send.addEventListener("click", () => { if (ta.value.trim()) sendText(); else if (!CHAT.rec && !send._held) toast("Hold the mic to record a voice message"); send._held = false; });
     chatVoiceWire(send, rid);
@@ -3957,19 +4059,17 @@
     const list = []; for (const f of files.slice(0, 10)) { try { list.push(await compressImage(f)); } catch (e) { toast("Could not read a photo", true); } }
     if (!list.length) return;
     const body = ta.value.trim(); ta.value = ""; CHAT.draft[rid] = ""; grow();
-    toast(list.length === 1 ? "Sending photo…" : "Sending " + list.length + " photos…");
-    try { UPLOAD_PROJECT = chatFolder(rid); const refs = await storeFiles(list, "chat");
-      await chatSend(rid, { kind: "photo", body, attachments: refs.map((ref, i) => ({ ref, name: "photo-" + (i + 1) + ".jpg", type: "image/jpeg", size: Math.round(list[i].length * 0.75) })) }); }
-    catch (e) { toast("Could not send: " + chatErr(e), true); }
+    // v109: the photos show at once from the phone; they are uploaded, then the message is saved with their links
+    const att = (refs) => refs.map((ref, i) => ({ ref, name: "photo-" + (i + 1) + ".jpg", type: "image/jpeg", size: Math.round(list[i].length * 0.75) }));
+    await chatSend(rid, { kind: "photo", body, attachments: att(list) }, async () => { UPLOAD_PROJECT = chatFolder(rid); return { attachments: att(await storeFiles(list, "chat")) }; });
   }
   const readData = (blob) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => no(new Error("Could not read the file")); fr.readAsDataURL(blob); });
   async function chatFile(rid, f) {
     const max = Store.mode === "supabase" ? 25 : 3;
     if (f.size > max * 1048576) { toast("This file is too big for chat (limit " + max + " MB).", true); return; }
-    toast("Sending " + f.name + "…");
-    try { UPLOAD_PROJECT = chatFolder(rid); const ref = await storeFile(await readData(f), "chat-" + f.name);
-      await chatSend(rid, { kind: "file", attachments: [{ ref, name: f.name, type: f.type || "application/octet-stream", size: f.size }] }); }
-    catch (e) { toast("Could not send: " + chatErr(e), true); }
+    let data; try { data = await readData(f); } catch (e) { toast("Could not send: " + chatErr(e), true); return; }
+    const att = (ref) => [{ ref, name: f.name, type: f.type || "application/octet-stream", size: f.size }];
+    await chatSend(rid, { kind: "file", attachments: att(data) }, async () => { UPLOAD_PROJECT = chatFolder(rid); return { attachments: att(await storeFile(data, "chat-" + f.name)) }; });
   }
   // v106: the microphone stays open for 30 s after a voice message, so the next one starts at once
   const CHAT_MIC = { stream: null, idle: 0 };
@@ -4013,10 +4113,9 @@
         if (dur < 1) { toast("Hold the mic to record a voice message"); return; }
         const mt = (R.mr.mimeType || type || "audio/webm").split(";")[0], blob = new Blob(R.chunks, { type: mt });
         // v106: a short voice message (up to ~250 KB, about 80 s) is sent inside the message itself: no file upload, sends at once
-        try { UPLOAD_PROJECT = chatFolder(rid); const data = await readData(blob);
-          const ref = blob.size <= 250000 && /^data:audio\//.test(data) ? data : await storeFile(data, "chat-voice." + (/mp4|aac/.test(mt) ? "m4a" : "webm"));
-          await chatSend(rid, { kind: "voice", attachments: [{ ref, name: "voice", type: mt, size: blob.size, dur: Math.round(dur) }] }); }
-        catch (x) { toast("Could not send: " + chatErr(x), true); }
+        let data; try { data = await readData(blob); } catch (x) { toast("Could not send: " + chatErr(x), true); return; }
+        const att = (ref) => [{ ref, name: "voice", type: mt, size: blob.size, dur: Math.round(dur) }], inline = blob.size <= 250000 && /^data:audio\//.test(data);
+        await chatSend(rid, { kind: "voice", attachments: att(data) }, inline ? null : async () => { UPLOAD_PROJECT = chatFolder(rid); return { attachments: att(await storeFile(data, "chat-voice." + (/mp4|aac/.test(mt) ? "m4a" : "webm"))) }; });
       };
       R.mr.start(250);
     };
@@ -4077,12 +4176,15 @@
   async function chatSendSticker(rid, k) {
     const S = window.GID_STICKERS; if (!S || !S.has(k)) return;
     if (Date.now() - (CHAT.stkAt || 0) < 700) return; CHAT.stkAt = Date.now(); // one sticker per tap
-    try { await chatSend(rid, { kind: "sticker", body: k, attachments: [], record: null }); } catch (e) { toast(chatErr(e), true); }
+    chatSend(rid, { kind: "sticker", body: k, attachments: [], record: null }); // shows at once (v109)
   }
   // ---- reactions ----
-  function chatRxGroups(m, u) {
+  // reactions saved + my own ones waiting for the server (v109), grouped by message once per paint
+  const chatRxRows = () => (CHAT.rxOpt.size ? chatRx().concat([...CHAT.rxOpt.values()]) : chatRx());
+  function chatRxIndex(ids) { const by = new Map(); chatRxRows().forEach((x) => { if (ids && !ids.has(x.message_id)) return; let a = by.get(x.message_id); if (!a) by.set(x.message_id, (a = [])); a.push(x); }); return by; }
+  function chatRxGroups(m, u, ix) {
     const by = new Map();
-    chatRx().forEach((x) => {
+    (ix ? ix.get(m.id) || [] : chatRxRows()).forEach((x) => {
       if (x.message_id !== m.id || x.removed_at || !CHAT_EMO_OK(x.emoji)) return;
       let g = by.get(x.emoji); if (!g) by.set(x.emoji, (g = { e: x.emoji, who: [], mine: false, at: tms(x.created_at) }));
       if (!g.who.includes(x.staff_id)) g.who.push(x.staff_id);
@@ -4091,20 +4193,26 @@
     });
     return [...by.values()].sort((a, b) => a.at - b.at);
   }
-  function chatRxHtml(m, u) {
-    const g = chatRxGroups(m, u); if (!g.length) return "";
+  function chatRxHtml(m, u, ix) {
+    const g = chatRxGroups(m, u, ix); if (!g.length) return "";
     return `<div class="cm-rx">${g.map((x) => `<button type="button" class="rx${x.mine ? " me" : ""}" data-rx="${esc(m.id)}" data-e="${esc(x.e)}" aria-pressed="${x.mine}"><span class="rx-e">${esc(x.e)}</span><b>${x.who.length}</b></button>`).join("")}</div>`;
   }
   // tap = my reaction on or off. One row per person + message + emoji: taken off = removed_at set, put back = removed_at empty
+  // v109: the chip changes at once; the server is told after (on error the chip goes back and a message says why)
   async function chatReact(m, e) {
     const u = me(); if (!m || !CHAT_EMO_OK(e)) return;
     const cur = byId("chat_messages", m.id);
     if (!cur || cur.removed_at || cur._pending || cur.kind === "system" || !canChat(u) || !chatMem(cur.room_id, u.id)) { toast("This message is not available any more.", true); return; }
-    if (CHAT.rxBusy) return; CHAT.rxBusy = true;
+    const key = cur.id + "|" + e; if (CHAT.rxBusy[key]) return; CHAT.rxBusy[key] = true;
     const own = () => chatRx().find((x) => x.message_id === cur.id && x.staff_id === u.id && x.emoji === e);
+    CHAT.actAt = Date.now(); emoRecentAdd(e);
+    const o = own(), prev = o ? o.removed_at : undefined;
+    if (o) o.removed_at = prev ? null : nowIso();
+    else CHAT.rxOpt.set(key, { id: "rx-wait-" + key, created_at: nowIso(), message_id: cur.id, room_id: cur.room_id, staff_id: u.id, emoji: e, removed_at: null, _pending: true });
+    chatPaint();
     try {
-      const o = own();
-      if (o) await Store.update("chat_reactions", o.id, { removed_at: o.removed_at ? null : nowIso() });
+      await chatLag();
+      if (o) await Store.update("chat_reactions", o.id, { removed_at: o.removed_at });
       else {
         try {
           const r = await Store.insert("chat_reactions", Store.mode === "local" ? { message_id: cur.id, room_id: cur.room_id, staff_id: u.id, emoji: e, removed_at: null } : { message_id: cur.id, emoji: e });
@@ -4116,12 +4224,12 @@
           chatMerge("chat_reactions", data || []); const o2 = own(); if (o2 && o2.removed_at) await Store.update("chat_reactions", o2.id, { removed_at: null });
         }
       }
-      emoRecentAdd(e);
-    } catch (x) { toast(chatErr(x), true); } finally { CHAT.rxBusy = false; }
+    } catch (x) { if (o) o.removed_at = prev; toast(chatErr(x), true); }
+    finally { CHAT.rxOpt.delete(key); delete CHAT.rxBusy[key]; }
     chatPaint();
   }
   // ---- the small window over a message (reactions, Edit / Delete) or over a reaction (who reacted) ----
-  function chatPopClose() { ["#cm-pop", "#cm-pop-bg"].forEach((k) => { const x = $(k); if (x) x.remove(); }); }
+  function chatPopClose() { let was = false; ["#cm-pop", "#cm-pop-bg"].forEach((k) => { const x = $(k); if (x) { x.remove(); was = true; } }); if (was && CHAT.later) setTimeout(() => chatPaint(), 0); }
   function chatPopShow(html, anchor, onPick, cls, held) {
     chatPopClose(); const room = $("#chat-room"); if (!room || !anchor) return;
     const bg = document.createElement("div"); bg.className = "cm-pop-bg"; bg.id = "cm-pop-bg";
@@ -4363,25 +4471,36 @@
       $("#cs-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
       l.addEventListener("click", async (e) => { const b = e.target.closest("[data-to]"); if (!b || b.disabled) return; b.disabled = true;
         const r = byId("chat_rooms", b.dataset.to);
-        try { const sent = await chatSend(b.dataset.to, { kind: "record", body: $("#cs-note", m).value.trim(), record: { tbl: String(tbl), id: String(id), label: String(label || "").slice(0, 300) } }); if (!sent) { b.disabled = false; return; }
+        try { const sent = await chatSend(b.dataset.to, { kind: "record", body: $("#cs-note", m).value.trim(), record: { tbl: String(tbl), id: String(id), label: String(label || "").slice(0, 300) } }, null, { dropOnFail: true }); if (!sent) { b.disabled = false; return; }
           m._dirty = false; modalBack(); toast("Sent to " + chatTitle(r, u)); } catch (x) { b.disabled = false; toast(chatErr(x), true); } });
     });
   }
-  // asking for news (no live connection): open room every 4 s, chat list every 20 s, elsewhere the unread numbers every 60 s; presence every minute
-  let chatN = 0;
-  setInterval(async () => {
-    if (!state.user || !chatOk() || !canChat(me())) return;
-    chatN++;
-    const vis = document.visibilityState !== "hidden", inChat = state.route === "chat" && !!$("#chat-wrap"), room = inChat && state.chatRoom;
-    if (vis) chatPresence();
-    if (Store.mode === "supabase") {
-      let ch = false;
-      if (vis && room) ch = await chatPull(room, false, chatN % 5 === 0);
-      if (vis && inChat && chatN % 5 === 0) ch = (await chatPull("", true)) || ch;
-      else if (!inChat && chatN % 15 === 1) ch = await chatPull("", true);
-      if (ch || (inChat && chatN % 5 === 0)) chatPaint(); else if (ch === false && !inChat && chatN % 15 === 1) updateBell();
-    } else if (inChat) chatPaint(); else if (chatN % 15 === 0) updateBell();
-  }, 4000);
+  // asking for news (no live connection). v109: open room every 2 s for 30 s after any activity (sending, typing, a new message,
+  // opening it), else every 4 s; chat list every 20 s, elsewhere the unread numbers every 60 s; presence every minute.
+  // Nothing while the app is in the background; at once when it comes back to the front.
+  async function chatTick() {
+    clearTimeout(CHAT.tickT);
+    if (CHAT.ticking) { CHAT.tickAgain = true; return; }
+    CHAT.ticking = true;
+    try {
+      if (!state.user || !chatOk() || !canChat(me()) || document.visibilityState === "hidden") return;
+      const now = Date.now(), inChat = state.route === "chat" && !!$("#chat-wrap"), room = inChat && state.chatRoom;
+      chatPresence();
+      if (Store.mode === "supabase") {
+        let ch = false;
+        if (room) { const full = now - CHAT.rxFullAt > 20000; if (full) CHAT.rxFullAt = now; const n0 = db.chat_messages.length; ch = await chatPull(room, false, full); if (db.chat_messages.length > n0) CHAT.actAt = Date.now(); }
+        const listDue = now - CHAT.listAt > (inChat ? 20000 : 60000);
+        if (listDue) { CHAT.listAt = now; ch = (await chatPull("", true)) || ch; }
+        if (ch || (inChat && listDue)) chatPaint(); else if (listDue) updateBell();
+      } else if (inChat) { const F = window.GID_TEST_CHAT_FEED; if (Array.isArray(F) && F.length) { chatMerge("chat_messages", F.splice(0)); CHAT.actAt = Date.now(); } chatPaint(); }
+      else if (now - CHAT.listAt > 60000) { CHAT.listAt = now; updateBell(); }
+    } catch (e) { /* next time */ } finally {
+      const fast = state.route === "chat" && state.chatRoom && Date.now() - CHAT.actAt < 30000;
+      CHAT.ticking = false; CHAT.tickT = setTimeout(chatTick, CHAT.tickAgain ? 50 : fast ? 2000 : 4000); CHAT.tickAgain = false;
+    }
+  }
+  CHAT.tickT = setTimeout(chatTick, 4000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state.user) { CHAT.presAt = 0; CHAT.actAt = Date.now(); clearTimeout(CHAT.tickT); CHAT.tickT = setTimeout(chatTick, 50); } });
   window.addEventListener("focus", () => { CHAT.presAt = 0; if (state.user && chatOk()) chatPresence(); });
   // phone keyboard: the room follows the visible part of the screen, so the box to type stays above the keyboard
   if (window.visualViewport) { const vv = () => { const v = window.visualViewport, s = document.documentElement.style; s.setProperty("--vvh", v.height + "px"); s.setProperty("--vvt", v.offsetTop + "px"); }; visualViewport.addEventListener("resize", vv); visualViewport.addEventListener("scroll", vv); vv(); }
@@ -4418,8 +4537,8 @@
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u, d) && inScope(u, d.project_id)).forEach((d) => todo.push({ kind: "Approve document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "Client claim", text: `${projLabel(c.project_id)} ${claimRef(c)}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
-    if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · due " + fmtDate(i.due_date), go: () => openInvoice(i) }));
-    db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · due " + fmtDate(t.due_date), go: () => openTask(t) }));
+    if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · Deadline " + fmtDate(i.due_date), go: () => openInvoice(i) }));
+    db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · Deadline " + fmtDate(t.due_date), go: () => openTask(t) }));
     // variations, subcontractor payments, warranties and insurance waiting for this person
     const mineP = (pid) => hasTag(u, "MD") || isQS(u) || isSysAdmin(u) || can(u, "finance", "admin") || (byId("projects", pid) || {}).pm_id === u.id;
     db.variations.filter((v) => inScope(u, v.project_id) && (mineP(v.project_id) || v.raised_by === u.id) && !["In claim", "Client rejected", "Cancelled"].includes(v.status)).forEach((v) => { const a = voActions(u, v).filter((x) => !["Cancelled", "Raised"].includes(x[1]) || x[0] === "Price it"); if (a.length) todo.push({ kind: "Variation", text: v.vo_no + " " + v.title, sub: v.status + (v.amount ? " · " + money(v.amount) : "") + " · next: " + a[a.length - 1][0], go: () => openVO(v) }); });
@@ -5205,7 +5324,7 @@
       { name: "project_name", label: "Project name", value: t.project_name || "", placeholder: "Example: DIMSUM EMPEROR" },
       { name: "title", label: "Task", required: true, value: t.title || "" },
       { name: "assignee_id", label: "Assign to", type: "select", options: staffOptions(people(t.project_id || "")), value: t.assignee_id || u.id, required: true },
-      { name: "due_date", label: "Due", type: "date", value: t.due_date || today() }, { name: "priority", label: "Priority", type: "select", options: ["Normal", "High"], value: t.priority || "Normal" }
+      { name: "due_date", label: "Deadline", type: "date", value: t.due_date || today() }, { name: "priority", label: "Priority", type: "select", options: ["Normal", "High"], value: t.priority || "Normal" }
     ], async (v) => {
       const cur = byId("tasks", t.id) || t;
       if (!canEditTask(me(), cur)) throw new Error(RULE_MSG.notYours);
@@ -5237,7 +5356,7 @@
     if (canEdit && t.status === "Done") acts.push(btn("Reopen", async () => { await patch("tasks", t.id, { status: "To do" }, "Task reopened: " + t.title); closeModal(); render(); }));
     if (canEdit) acts.push(btn("Edit", () => taskForm(u, t)));
     acts.push(chatShareBtn("tasks", t, "Task · " + t.title)); // v103
-    detail(t.title, [["Project", esc(taskProj(t))], ["Assigned to", esc(staffName(t.assignee_id))], ["Due", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
+    detail(t.title, [["Project", esc(taskProj(t))], ["Assigned to", esc(staffName(t.assignee_id))], ["Deadline", fmtDate(t.due_date)], ["Priority", esc(t.priority)], ["Status", badge(t.status)], t.created_by ? ["Created by", esc(staffName(t.created_by))] : null].filter(Boolean), acts.join(""));
   }
 
   // Common tasks to pick from (anyone can still type their own)
@@ -5271,13 +5390,13 @@
   const taskProjectOptions = (u) => { const own = projectOptions(u); return isDesigner(u) || !own.length ? allActiveProjects() : own; };
   function newTask(u, forWho) {
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
-      <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Due">
+      <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Deadline">
       <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
     const extra = `<datalist id="task-presets">${taskPresetList("site").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <datalist id="task-presets-design">${taskPresetList("design").map((t) => `<option value="${esc(t)}">`).join("")}</datalist>
       <label class="field mt-pname" hidden><span>Project name *</span><input id="mt-pname" placeholder="Example: DIMSUM EMPEROR"></label>
       ${selfTasksOnly(u) ? '<p class="muted small">These tasks are for you. To give work to someone else, ask the Head of Design, a PM, QS or the MD.</p>' : ""}
-      <div class="mt-head" aria-hidden="true"><span>Task</span><span>Assign to</span><span>Due</span><span>Priority</span><span></span></div>
+      <div class="mt-head" aria-hidden="true"><span>Task</span><span>Assign to</span><span>Deadline</span><span>Priority</span><span></span></div>
       <div class="mt-rows">${rowHtml()}</div>
       <div class="mt-tools"><button type="button" class="btn small" id="mt-add">+ Add task</button><button type="button" class="btn small" id="mt-pick">Pick from list</button></div>
       <div class="mt-picks" hidden></div>
@@ -5292,7 +5411,7 @@
       const rows = [...m.querySelectorAll(".mt-row")].map((r) => ({ title: r.querySelector(".mt-title").value.trim(), assignee_id: r.querySelector(".mt-who").value, due_date: r.querySelector(".mt-due").value, priority: r.querySelector(".mt-pri").value })).filter((r) => r.title);
       if (!rows.length) throw new Error("Add at least one task.");
       if (rows.some((r) => !r.assignee_id || !team.includes(r.assignee_id))) throw new Error("Choose who does each task.");
-      if (rows.some((r) => !r.due_date)) throw new Error("Set a due date for every task.");
+      if (rows.some((r) => !r.due_date)) throw new Error("Set a deadline for every task.");
       const where = v.project_id === OTHER_PROJECT ? { project_id: "", project_name: pname } : { project_id: v.project_id, project_name: "" };
       for (const r of rows) await save("tasks", Object.assign({}, where, { status: "To do", created_by: u.id }, r), "New task: " + r.title);
       toast(rows.length === 1 ? "1 task assigned" : rows.length + " tasks assigned");
@@ -5366,7 +5485,7 @@
     const toggle = !(lv === "admin" || lv === "view") ? `<label class="chk"><input type="checkbox" data-change="showAll" ${state.showAll ? "checked" : ""}> Show the whole team</label>` : "";
     return `<h1>Projects & Tasks</h1>${T.html}${toolbar(u, { extra: toggle, buttons: canAssignTasks(u) ? btn("New task", () => newTask(u), "primary") : "" })}
       ${table([{ label: "Task", get: (t) => `<b>${esc(t.title)}</b>` }, { label: "Project", get: (t) => esc(taskProj(t)) }, { label: "Assigned to", get: (t) => esc(staffName(t.assignee_id)) },
-        { label: "Due", get: (t) => fmtDate(t.due_date) + (t.status !== "Done" && t.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Priority", get: (t) => esc(t.priority) }, { label: "Status", get: (t) => badge(t.status) }], rows, openTask)}`;
+        { label: "Deadline", get: (t) => fmtDate(t.due_date) + (t.status !== "Done" && t.due_date < today() ? ' <span class="late">late</span>' : "") }, { label: "Priority", get: (t) => esc(t.priority) }, { label: "Status", get: (t) => badge(t.status) }], rows, openTask)}`;
   };
 
   // v27: archive a completed project (hidden from the lists, never deleted) and restore it
@@ -6107,12 +6226,12 @@
   function designerChip(d) {
     if (d.k === "leave") return `<span class="dchip lv">On leave</span>`;
     if (d.k === "free") return `<span class="dchip avl">● Available</span>${d.ws ? `<span class="dnote">${esc(wsText(d.ws))}</span>` : ""}`;
-    return `<span class="dchip ${d.late ? "od" : "tk"}">${d.late ? esc(d.late === 1 ? "1 task overdue" : d.late + " tasks overdue") : esc(d.ts.length === 1 ? "1 task" : d.ts.length + " tasks")}${!d.late && d.due ? " · " + esc(d.due + " due today") : ""}</span>${d.ws && d.ws.status === "helping" ? `<span class="dnote">${esc(wsText(d.ws))}</span>` : ""}`;
+    return `<span class="dchip ${d.late ? "od" : "tk"}">${d.late ? esc(d.late === 1 ? "1 task overdue" : d.late + " tasks overdue") : esc(d.ts.length === 1 ? "1 task" : d.ts.length + " tasks")}${!d.late && d.due ? " · " + esc("deadline today: " + d.due) : ""}</span>${d.ws && d.ws.status === "helping" ? `<span class="dnote">${esc(wsText(d.ws))}</span>` : ""}`;
   }
   function designerTasksWin(u, s) {
     const d = designerNow(s), rows = (d.ts || []).slice().sort((a, b) => String(a.due_date || "9").localeCompare(String(b.due_date || "9")));
     openModal(s.name, `${d.k === "leave" ? '<p><span class="dchip lv">On leave</span> today.</p>' : d.k === "free" ? `<p><span class="dchip avl">● Available</span> No open task.${d.ws ? " " + esc(wsText(d.ws)) : ""}</p>` : ""}
-      ${rows.length ? `<ul class="dtask">${rows.map((t) => `<li data-act="${act(() => { closeModal(); openTask(t); })}"><b>${esc(t.title)}</b><small>${esc([taskProj(t), t.status, t.due_date ? "due " + fmtDate(t.due_date) : ""].filter(Boolean).join(" · "))}</small>${t.due_date && t.due_date < today() ? '<span class="dchip od">Overdue</span>' : ""}</li>`).join("")}</ul>` : ""}
+      ${rows.length ? `<ul class="dtask">${rows.map((t) => `<li data-act="${act(() => { closeModal(); openTask(t); })}"><b>${esc(t.title)}</b><small>${esc([taskProj(t), t.status, t.due_date ? "Deadline " + fmtDate(t.due_date) : ""].filter(Boolean).join(" · "))}</small>${t.due_date && t.due_date < today() ? '<span class="dchip od">Overdue</span>' : ""}</li>`).join("")}</ul>` : ""}
       <div class="form-actions">${canAssignTasks(u) ? `<button class="btn primary" data-act="${act(() => { closeModal(); newTask(u, s.id); })}">Give a task</button>` : ""}<button class="btn" data-act="${act(closeModal)}">Close</button></div>`);
   }
   function designToday(u, exp) {
@@ -6467,7 +6586,7 @@
       { name: "doc_type_other", label: "Type (type your own)" },
       { name: "discipline", label: "Discipline", type: "select", options: docChoices("discipline", DOC_DISCS), value: cur.discipline },
       { name: "discipline_other", label: "Discipline (type your own)" },
-      { name: "due_date", label: "Due", type: "date", value: cur.due_date || "" },
+      { name: "due_date", label: "Deadline", type: "date", value: cur.due_date || "" },
       { name: "notes", label: "Comments", type: "textarea", value: cur.notes || "" }
     ].filter(Boolean), async (v) => {
       const now = byId("documents", d.id) || cur;
@@ -6480,7 +6599,7 @@
       }
       const changed = Object.keys(v).filter((k) => String(v[k] || "") !== String(now[k] || ""));
       if (!changed.length) return;
-      const names = { doc_no: "number", title: "title", doc_type: "type", discipline: "discipline", due_date: "due date", notes: "comments" };
+      const names = { doc_no: "number", title: "title", doc_type: "type", discipline: "discipline", due_date: "deadline", notes: "comments" };
       await patch("documents", now.id, v, now.doc_no + " rev " + now.revision + " details changed: " + changed.map((k) => names[k] || k).join(", "));
       toast("Saved");
     }, "Save", { onReady: (m) => { wireDocOther(m); } });
@@ -6526,7 +6645,7 @@
     const trn = d.transmittal_no && (db.transmittals || []).find((t) => t.no === d.transmittal_no && !t.removed_at);
     const href = fileHref(d.file_url);
     detail(d.doc_no + " rev " + d.revision + " · " + d.title, [["Project", esc(repLabel(d))], ["Type", esc(d.doc_type)], ["Discipline", esc(d.discipline)],
-      ["Owner", esc(staffName(d.owner_id))], ["Due", fmtDate(d.due_date)], ["Status", docStageBadge(d)],
+      ["Owner", esc(staffName(d.owner_id))], ["Deadline", fmtDate(d.due_date)], ["Status", docStageBadge(d)],
       trn ? ["Transmittal", `<a href="#" data-act="${act(() => openTransmittal(trn))}">${esc(trn.no)} · ${esc(fmtDate(trn.sent_on))}</a>`] : null,
       d.status === "Issued" && !d.client_status ? ["With the client", esc(docDaysWithClient(d)) + " days" + (docDaysWithClient(d) >= DOC_WAIT_DAYS ? ' <span class="late">chase the client</span>' : "")] : null,
       d.client_comment ? ["Client comments", esc(d.client_comment)] : null, ["Comments", esc(d.notes)],
@@ -6575,7 +6694,7 @@
         { name: "doc_type_other", label: "Type (type your own)", placeholder: "Example: Shop drawing, BOQ, Specification" },
         { name: "discipline", label: "Discipline", type: "select", options: docChoices("discipline", DOC_DISCS) },
         { name: "discipline_other", label: "Discipline (type your own)", placeholder: "Example: Landscape, Signage, Lighting design" },
-        { name: "due_date", label: "Due", type: "date", value: today() }, { name: "file", label: "PDF file (can add later)", type: "pdf" }
+        { name: "due_date", label: "Deadline", type: "date", value: today() }, { name: "file", label: "PDF file (can add later)", type: "pdf" }
       ], async (v) => {
         v.doc_no = String(v.doc_no || "").trim().toUpperCase();
         // v67 (asked by Jack): Type and Discipline can be typed; a typed one is offered in the list next time
@@ -6910,7 +7029,7 @@
     const u = me();
     const canPay = i.status === "Unpaid" && canPayU(u); // v23 rules: Finance only; v32: and the MD
     const pt = i.direction === "Payable" ? billParty(i) : null;
-    detail(i.inv_no + " · " + i.party, [["Type", esc(i.direction)], ["Project", esc(projLabel(i.project_id))], ["Amount", money(i.amount)], ["Due", fmtDate(i.due_date)],
+    detail(i.inv_no + " · " + i.party, [["Type", esc(i.direction)], ["Project", esc(projLabel(i.project_id))], ["Amount", money(i.amount)], ["Deadline", fmtDate(i.due_date)],
       pt ? ["Paid to", esc(pt.name) + (pt.supplier_id ? " · supplier" : pt.sub_id ? " · subcontractor" : "")] : null, pt ? ["BOQ section", esc(billCat(i) || NO_SECTION)] : null,
       i.note ? ["Note", esc(i.note)] : null, i.source_type === "manual" ? ["Added by", esc(staffName(i.created_by) + " (QS)")] : null,
       ["Status", badge(i.status)], ["Paid on", i.paid_at ? fmtDate(i.paid_at) : ""], ["Source", esc(i.source_type === "po" ? (byId("purchase_orders", i.source_id) || {}).po_no : i.source_type === "claim" ? (byId("claims", i.source_id) ? claimRef(byId("claims", i.source_id)) : "Client claim") : i.source_type === "sub_payment" ? "Subcontractor payment " + ((byId("sub_payments", i.source_id) || {}).pc_no || "") : i.source_type === "retention" ? "Retention release" : i.source_type)]],
@@ -6961,7 +7080,7 @@
       <div class="tile ${overdue.length ? "warn" : ""}"><small>Overdue</small><b>${overdue.length}</b><span>${money(sum(overdue, (i) => i.amount))}</span></div></div>
       ${T.html}${toolbar(u, {})}
       ${table([{ label: "No.", get: (i) => `<b>${esc(i.inv_no)}</b>` }, { label: "Party", get: (i) => esc(i.party) }, { label: "Project", get: (i) => esc(projLabel(i.project_id)) },
-        { label: "Amount", get: (i) => money(i.amount) }, { label: "Due", get: (i) => fmtDate(i.due_date) + (i.status === "Unpaid" && i.due_date < today() ? ' <span class="late">overdue</span>' : "") },
+        { label: "Amount", get: (i) => money(i.amount) }, { label: "Deadline", get: (i) => fmtDate(i.due_date) + (i.status === "Unpaid" && i.due_date < today() ? ' <span class="late">overdue</span>' : "") },
         { label: "Status", get: (i) => badge(i.status) }], rows, openInvoice)}`;
   };
 
@@ -7394,7 +7513,7 @@
       ${sec(5, "Rough measurements")}<div class="grid2f">${inp("plot_size", "Plot", { ph: "4.2 m x 18 m" })}${inp("floors", "Floors", { ph: "3 + roof" })}${inp("floor_height", "Floor-to-floor height", { ph: "3.6 m" })}${inp("floor_area", "Total floor area", { ph: "about 230 m2" })}</div>
       ${sec(6, "Risks and opportunities")}${area("risks", "Risks")}${area("opportunities", "Opportunities")}
       ${sec(7, "Photo log *")}<div class="field"><label class="btn"><input type="file" accept="image/*" capture="environment" id="sv-cam" hidden>${svgI("camera")} Take photo</label> <label class="btn"><input type="file" accept="image/*" multiple id="sv-ph" hidden>Choose photos</label><div id="sv-photos">${photosHtml()}</div><small class="help">At least one photo. Write a short caption under each; captions go into the PDF.</small></div>
-      ${sec(8, "Recommendation")}${sel("decision", "Go / no-go", SVR_DECISION)}<div class="grid2f">${inp("est_value", "Estimated value (USD)", { type: "number", mode: "numeric" })}${inp("quote_due", "Quotation due", { type: "date" })}</div>${inp("proposed_team", "Proposed team if awarded", { ph: "PM, QS, design, site" })}
+      ${sec(8, "Recommendation")}${sel("decision", "Go / no-go", SVR_DECISION)}<div class="grid2f">${inp("est_value", "Estimated value (USD)", { type: "number", mode: "numeric" })}${inp("quote_due", "Quotation deadline", { type: "date" })}</div>${inp("proposed_team", "Proposed team if awarded", { ph: "PM, QS, design, site" })}
       ${sec(9, "Follow-up actions")}<div id="sv-acts">${actRows()}</div><button type="button" class="btn small" id="sv-addact">+ Add action</button>
       <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">${isNew ? "Save site visit" : "Save changes"}</button></div></form>`;
     openModal(isNew ? "New site visit" : "Edit · " + v.svr_no, html, (m) => {
@@ -7493,7 +7612,7 @@
       ["Client wants", esc(v.requirements)], ["Budget", v.budget_min || v.budget_max ? esc(money(v.budget_min || 0) + " – " + money(v.budget_max || 0)) : ""], ["Timeline", esc(v.timeline)], ["Scope", esc((v.scopes || []).join(", "))],
       ["Site constraints", esc(cons.join(", "))], ["Measurements", esc([v.plot_size && "Plot " + v.plot_size, v.floors && v.floors + " floors", v.floor_height && "height " + v.floor_height, v.floor_area].filter(Boolean).join(" · "))],
       ["Risks", esc(v.risks)], ["Opportunities", esc(v.opportunities)], ["Recommendation", esc((SVR_DECISION.find((d) => d[0] === v.decision) || ["", v.decision || ""])[1]) + (v.est_value ? " · est. " + money(v.est_value) : "")],
-      v.quote_value ? ["Quotation", money(v.quote_value) + (v.quote_due ? " · due " + fmtDate(v.quote_due) : "")] : v.quote_due ? ["Quotation due", fmtDate(v.quote_due)] : null, v.lost_reason ? ["Lost because", esc(v.lost_reason)] : null, ["Proposed team", esc(v.proposed_team)]],
+      v.quote_value ? ["Quotation", money(v.quote_value) + (v.quote_due ? " · deadline " + fmtDate(v.quote_due) : "")] : v.quote_due ? ["Quotation deadline", fmtDate(v.quote_due)] : null, v.lost_reason ? ["Lost because", esc(v.lost_reason)] : null, ["Proposed team", esc(v.proposed_team)]],
       acts.join(""), `<h4>Existing condition by scope</h4>${condT}<h4>Follow-up actions</h4>${actT}<h4>Photo log</h4>${gallery(v.photos || [], "", v.captions || [])}`);
     const md = $("#modal"); if (md) { md.querySelector(".modal").classList.add("wide");
       md.querySelectorAll("[data-done]").forEach((cb) => cb.onchange = async () => { const list = (v.actions || []).map((a) => Object.assign({}, a)); list[cb.dataset.done].done = cb.checked; await patch("site_visits", v.id, { actions: list }, v.svr_no + ": " + list[cb.dataset.done].action + (cb.checked ? " done" : " reopened")); }); }
@@ -7508,7 +7627,7 @@
     const y = today().slice(0, 4), done = all.filter((v) => ["Won", "Lost"].includes(v.status) && String(v.visit_date).startsWith(y));
     const due = all.filter((v) => v.status === "Lead" && v.quote_due && daysUntil(v.quote_due) <= 7);
     return `<h1>Site visits</h1><p class="muted">Site Visit Reports (SVR) for possible new jobs. When a job is won, make it a project in one tap.</p>
-      <div class="tiles"><div class="tile"><small>Open leads</small><b>${all.filter((v) => v.status === "Lead").length}</b></div><div class="tile ${due.length ? "warn" : ""}"><small>Quotations due in 7 days</small><b>${due.length}</b></div>
+      <div class="tiles"><div class="tile"><small>Open leads</small><b>${all.filter((v) => v.status === "Lead").length}</b></div><div class="tile ${due.length ? "warn" : ""}"><small>Quotation deadlines in 7 days</small><b>${due.length}</b></div>
       <div class="tile"><small>Quoted, waiting</small><b>${all.filter((v) => v.status === "Quoted").length}</b></div><div class="tile"><small>Won ${y} (win rate)</small><b>${done.filter((v) => v.status === "Won").length} <small>${done.length ? Math.round(done.filter((v) => v.status === "Won").length * 100 / done.length) + "%" : ""}</small></b></div></div>
       ${M.html}${svrDraftCard(u)}${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
       ${table([{ label: "No.", get: (v) => `<small>${esc(v.svr_no)}</small>` }, { label: "Client", get: (v) => `<b>${esc(v.client)}</b><br><small>${esc(v.address)}</small>` }, { label: "Visit", get: (v) => fmtDate(v.visit_date) },
@@ -8288,7 +8407,7 @@
       risk: "Risks", opp: "Opportunity", photos: "Photo log", rec: "Recommendation", go: "Go / no-go", est: "Estimated value", team: "Proposed team if awarded", acts: "Follow-up actions", aAct: "Action", aWho: "Who", aBy: "By", aSt: "Status",
       open: "Open", done: "Done", conv: "When the job is awarded: the system turns this SVR into a new project (client, site pin, scope and photos copied), and the SVR stays linked as the first site report.",
       convDone: (c) => "Awarded: this SVR became project " + c + ".", sign: "Sign-off", sVisit: "Visited by", sQs: "QS / estimator", sAppr: "Approved by", sClient: "Client (optional)", sig: "Signature / date", md: "Managing Director",
-      recorded: "recorded on site", none: "—", status: { Lead: "LEAD", Quoted: "QUOTED", Won: "WON", Lost: "LOST" }, due: "QUOTE DUE",
+      recorded: "recorded on site", none: "—", status: { Lead: "LEAD", Quoted: "QUOTED", Won: "WON", Lost: "LOST" }, due: "QUOTE DEADLINE",
       condMap: {}, workMap: {}, decMap: { Go: "Go: prepare quotation", "More info": "Need more information", No: "Not for GID" }, consMap: Object.fromEntries(SVR_CONSTRAINTS),
       generated: "GID Management System · generated", page: (a, b) => "Page " + a + " of " + b, cont: "continued", lost: "Lost because" },
     km: { title: "របាយការណ៍ចុះពិនិត្យ និងស្ទង់ទីតាំង", form: "ទម្រង់ GID-SVR-B", details: "ព័ត៌មានការចុះពិនិត្យ", client: "អតិថិជន", contact: "ទំនាក់ទំនង", address: "អាសយដ្ឋានទីតាំង", gps: "ចំណុច GPS", visit: "កាលបរិច្ឆេទ / ម៉ោង", by: "ចុះពិនិត្យដោយ",
@@ -8297,7 +8416,7 @@
       risk: "ហានិភ័យ", opp: "ឱកាស", photos: "រូបថត", rec: "អនុសាសន៍", go: "សម្រេចចិត្ត", est: "តម្លៃប៉ាន់ស្មាន", team: "ក្រុមដែលស្នើ បើទទួលបានការងារ", acts: "សកម្មភាពបន្ត", aAct: "សកម្មភាព", aWho: "អ្នកទទួលខុសត្រូវ", aBy: "ត្រឹម", aSt: "ស្ថានភាព",
       open: "មិនទាន់", done: "រួចរាល់", conv: "ពេលទទួលបានការងារ៖ ប្រព័ន្ធបង្កើតគម្រោងថ្មីពី SVR នេះ (អតិថិជន ទីតាំង វិសាលភាព និងរូបថត) ហើយ SVR ក្លាយជារបាយការណ៍ទីតាំងដំបូងរបស់គម្រោង។",
       convDone: (c) => "ទទួលបានការងារ៖ SVR នេះបានក្លាយជាគម្រោង " + c + "។", sign: "ហត្ថលេខា", sVisit: "ចុះពិនិត្យដោយ", sQs: "QS / អ្នកប៉ាន់ស្មាន", sAppr: "អនុម័តដោយ", sClient: "អតិថិជន (មិនចាំបាច់)", sig: "ហត្ថលេខា / កាលបរិច្ឆេទ", md: "នាយកគ្រប់គ្រង",
-      recorded: "កត់ត្រានៅទីតាំង", none: "—", status: { Lead: "អតិថិជនសក្តានុពល", Quoted: "បានផ្ញើតារាងតម្លៃ", Won: "ទទួលបានការងារ", Lost: "មិនបានការងារ" }, due: "ផុតកំណត់តារាងតម្លៃ",
+      recorded: "កត់ត្រានៅទីតាំង", none: "—", status: { Lead: "អតិថិជនសក្តានុពល", Quoted: "បានផ្ញើតារាងតម្លៃ", Won: "ទទួលបានការងារ", Lost: "មិនបានការងារ" }, due: "ថ្ងៃផុតកំណត់តារាងតម្លៃ",
       condMap: { Good: "ល្អ", Fair: "មធ្យម", Poor: "ខ្សោយ", None: "គ្មាន" }, workMap: { "New construction": "សាងសង់ថ្មី", Renovation: "ជួសជុលកែលម្អ", "Fit-out": "តុបតែងខាងក្នុង", "MEP upgrade": "កែលម្អប្រព័ន្ធ MEP", "Assessment only": "វាយតម្លៃតែប៉ុណ្ណោះ" },
       decMap: { Go: "យល់ព្រម៖ រៀបចំតារាងតម្លៃ", "More info": "ត្រូវការព័ត៌មានបន្ថែម", No: "មិនសមស្របសម្រាប់ GID" },
       consMap: { truck: "ឡានធំចូលបាន", crane: "អាចប្រើស្ទូច", parking: "មានចំណតក្បែរ", neighbours: "ផ្ទះជិតខាង៖ គ្រប់គ្រងសំឡេង/ធូលី", power: "មានភ្លើង EDC", power3: "ភ្លើង 3 ហ្វាស", water: "ទឹករដ្ឋ", sewer: "ភ្ជាប់លូក្រុង", hours: "ម៉ោងការងារកំណត់ដោយសង្កាត់" },
@@ -8410,7 +8529,7 @@
       noMap: "Map not available offline", kReq: "CLIENT REQUIREMENTS", tReq: "What the client wants", words: "IN THE CLIENT'S WORDS", forGid: "SCOPE FOR GID", plot: "Plot", floors: "Floors", height: "Floor height", total: "Total area",
       kCond: "EXISTING CONDITION", tCond: "What we found, by scope", cScope: "Scope", cCond: "Condition", cSaw: "What we saw", keep: "keep", repair: "repair", replace: "replace",
       kCons: "SITE CONSTRAINTS", tCons: "Access, services and rules", kRisk: "RISKS AND OPPORTUNITIES", tRisk: "What to watch, what to win", risks: "RISKS", opps: "OPPORTUNITIES",
-      kPh: "PHOTO LOG", tPh: "What the site looks like", kRec: "RECOMMENDATION", tRec: "Our advice and next steps", decision: "DECISION", est: "Est. value", due: "Quote due", team: "PROPOSED TEAM",
+      kPh: "PHOTO LOG", tPh: "What the site looks like", kRec: "RECOMMENDATION", tRec: "Our advice and next steps", decision: "DECISION", est: "Est. value", due: "Quote deadline", team: "PROPOSED TEAM",
       aNo: "No.", aAct: "Action", aWho: "Who", aBy: "By", thanks: "Thank you", questions: "Questions", foot: "Green In Design · Site Visit Report", line: "Green In Design · Structure · Architecture · MEP · ELV",
       cReq: "YOUR REQUIREMENTS", tcReq: "Your project, as we understood it", asked: "WHAT YOU ASKED FOR", cFound: "WHAT WE FOUND", tcFound: "The site today", tcFound2: "The condition of the site today",
       notes: "SITE NOTES", tcNotes: "Access, services and rules", cView: "OUR VIEW", tcView: "What we suggest you consider", check: "POINTS TO CHECK", cPh: "PHOTOS", cNext: "NEXT STEPS", tcNext: "What happens next",
@@ -8421,7 +8540,7 @@
       noMap: "មិនមានផែនទីពេលគ្មានអ៊ីនធឺណិត", kReq: "តម្រូវការអតិថិជន", tReq: "អ្វីដែលអតិថិជនចង់បាន", words: "តាមសម្ដីអតិថិជន", forGid: "វិសាលភាពសម្រាប់ GID", plot: "ដី", floors: "ជាន់", height: "កម្ពស់ជាន់", total: "ផ្ទៃក្រឡាសរុប",
       kCond: "ស្ថានភាពបច្ចុប្បន្ន", tCond: "អ្វីដែលយើងបានឃើញ តាមផ្នែក", cScope: "ផ្នែក", cCond: "ស្ថានភាព", cSaw: "អ្វីដែលបានឃើញ", keep: "រក្សាទុក", repair: "ជួសជុល", replace: "ប្តូរថ្មី",
       kCons: "លក្ខខណ្ឌទីតាំង", tCons: "ផ្លូវចូល សេវា និងបទបញ្ជា", kRisk: "ហានិភ័យ និងឱកាស", tRisk: "អ្វីត្រូវប្រុងប្រយ័ត្ន អ្វីអាចឈ្នះ", risks: "ហានិភ័យ", opps: "ឱកាស",
-      kPh: "រូបថត", tPh: "ទិដ្ឋភាពទីតាំង", kRec: "អនុសាសន៍", tRec: "យោបល់ និងជំហានបន្ទាប់", decision: "ការសម្រេចចិត្ត", est: "តម្លៃប៉ាន់ស្មាន", due: "ផុតកំណត់តារាងតម្លៃ", team: "ក្រុមដែលស្នើ",
+      kPh: "រូបថត", tPh: "ទិដ្ឋភាពទីតាំង", kRec: "អនុសាសន៍", tRec: "យោបល់ និងជំហានបន្ទាប់", decision: "ការសម្រេចចិត្ត", est: "តម្លៃប៉ាន់ស្មាន", due: "ថ្ងៃផុតកំណត់តារាងតម្លៃ", team: "ក្រុមដែលស្នើ",
       aNo: "ល.រ", aAct: "សកម្មភាព", aWho: "អ្នកទទួលខុសត្រូវ", aBy: "ត្រឹម", thanks: "សូមអរគុណ", questions: "សំណួរ", foot: "Green In Design · របាយការណ៍ចុះពិនិត្យទីតាំង", line: "Green In Design · រចនាសម្ព័ន្ធ · ស្ថាបត្យកម្ម · MEP · ELV",
       cReq: "តម្រូវការរបស់លោកអ្នក", tcReq: "គម្រោងរបស់លោកអ្នក តាមការយល់ឃើញរបស់យើង", asked: "អ្វីដែលលោកអ្នកស្នើ", cFound: "អ្វីដែលយើងបានឃើញ", tcFound: "ទីតាំងបច្ចុប្បន្ន", tcFound2: "ស្ថានភាពទីតាំងបច្ចុប្បន្ន",
       notes: "កំណត់ចំណាំទីតាំង", tcNotes: "ផ្លូវចូល សេវា និងបទបញ្ជា", cView: "យោបល់របស់យើង", tcView: "អ្វីដែលយើងស្នើឱ្យពិចារណា", check: "ចំណុចត្រូវពិនិត្យ", cPh: "រូបថត", cNext: "ជំហានបន្ទាប់", tcNext: "អ្វីនឹងកើតឡើងបន្ទាប់",
@@ -9206,7 +9325,7 @@
     formModal(it.id ? "Update · " + it.title : "Add handover item", [
       { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: it.project_id || pid || state.project }, { name: "category", label: "Type", type: "select", options: HO_CATS, value: it.category || HO_CATS[0] },
       { name: "title", label: "Item", required: true, value: it.title || "" }, { name: "status", label: "Status", type: "select", options: ["Pending", "Received", "Handed over"], value: it.status || "Pending" },
-      { name: "due_date", label: "Due", type: "date", value: it.due_date || "" }, { name: "evidence", label: "File or photo (optional)", type: "evidence", help: "As-built PDF, signed handover note…" }, { name: "note", label: "Note", type: "textarea", value: it.note || "" }
+      { name: "due_date", label: "Deadline", type: "date", value: it.due_date || "" }, { name: "evidence", label: "File or photo (optional)", type: "evidence", help: "As-built PDF, signed handover note…" }, { name: "note", label: "Note", type: "textarea", value: it.note || "" }
     ], async (x) => {
       const ev = (it.evidence || []).concat(await storeEvidence(x.evidence || [], "handover")); x.evidence = ev; x.due_date = x.due_date || null; x.updated_by = u.id;
       if (it.id) await patch("handover_items", it.id, x, "Handover item " + x.title + ": " + x.status); else await save("handover_items", x, "Handover item added: " + x.title);
@@ -9245,7 +9364,7 @@
       ${table([{ label: "No.", get: (t) => `<small>${esc(t.test_no)}</small>` }, { label: "Test", get: (t) => `<b>${esc(TT[t.test_type].name)}</b><br><small>${esc(t.location)}</small>` }, pid ? null : { label: "Project", get: (t) => esc(projLabel(t.project_id)) }, { label: "System", get: (t) => esc(t.system) },
         { label: "Date", get: (t) => fmtDate(t.test_date) }, { label: "Lines", get: (t) => String((t.rows || []).length) }, { label: "Result", get: (t) => badge(t.result) }].filter(Boolean), tests, openTest)}
       <div class="sec-h"><h2>Handover pack</h2>${edit ? btn("Add item", () => hoItemForm(u, pid)) : ""}</div>
-      ${table([{ label: "Type", get: (h) => esc(h.category) }, { label: "Item", get: (h) => `<b>${esc(h.title)}</b>${(h.evidence || []).length ? " 📎" : ""}` }, pid ? null : { label: "Project", get: (h) => esc(projLabel(h.project_id)) }, { label: "Due", get: (h) => fmtDate(h.due_date) }, { label: "Status", get: (h) => badge(h.status) }].filter(Boolean), items, (h) => edit ? hoItemForm(u, pid, h) : null)}
+      ${table([{ label: "Type", get: (h) => esc(h.category) }, { label: "Item", get: (h) => `<b>${esc(h.title)}</b>${(h.evidence || []).length ? " 📎" : ""}` }, pid ? null : { label: "Project", get: (h) => esc(projLabel(h.project_id)) }, { label: "Deadline", get: (h) => fmtDate(h.due_date) }, { label: "Status", get: (h) => badge(h.status) }].filter(Boolean), items, (h) => edit ? hoItemForm(u, pid, h) : null)}
       <div class="sec-h"><h2>Warranties</h2>${edit ? btn("Add warranty", () => warrantyForm(u, pid)) : ""}</div>
       ${table([{ label: "Equipment / work", get: (w) => `<b>${esc(w.item)}</b>${w.note ? `<br><small>${esc(w.note)}</small>` : ""}` }, pid ? null : { label: "Project", get: (w) => esc(projLabel(w.project_id)) }, { label: "Supplier", get: (w) => esc(w.supplier) }, { label: "From", get: (w) => fmtDate(w.start_date) }, { label: "Until", get: (w) => fmtDate(w.end_date) }, { label: "Alert", get: wChip }].filter(Boolean), ws, (w) => edit ? warrantyForm(u, pid, w) : null)}`;
   }
@@ -9733,7 +9852,7 @@
     AP.busy = false; if ((location.hash || "#dashboard").startsWith("#dashboard")) renderKeep();
   }
   const apAge = (due) => { if (!due || due >= today()) return 0; const d = Math.round((dOf(today()) - dOf(due)) / 864e5); return d <= 30 ? 1 : d <= 60 ? 2 : d <= 90 ? 3 : 4; };
-  const AGE_CATS = ["Not due yet", "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late"];
+  const AGE_CATS = ["Before deadline", "1–30 days late", "31–60 days late", "61–90 days late", "Over 90 days late"];
   function arapData(u, pids, only) {
     const scoped = !!projectScope(u), inP = (pid) => only ? pid === only : !pid ? !scoped : pids.has(pid);
     const ar = db.invoices.filter((i) => i.direction === "Receivable" && i.status !== "Paid" && inP(i.project_id))
@@ -9781,7 +9900,7 @@
       }
     });
     return `<section class="card c8 arap"><div class="card-head"><h2>Receivable and payable</h2><div class="arap-h">${psel}<div class="seg">${seg("age", "By age")}${seg("month", "Monthly")}</div></div></div>
-      <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} due within 7 days</span>` : "nothing due this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
+      <div class="apks">${kp("Clients owe us", arT, arOver ? `<span class="dn">${money(arOver)} overdue</span>` : "none overdue", "ar")}${kp("We owe", apT, apWeek ? `<span class="wn">${money(apWeek)} deadline within 7 days</span>` : "no deadline this week", "ap")}${kp("Net", net, net >= 0 ? "receivable − payable" : '<span class="dn">we owe more</span>', net >= 0 ? "ok" : "bad")}</div>
       <div class="apks apks2">${kp("Total spent", spT, nB + (nB === 1 ? " bill" : " bills") + (only ? "" : " · all projects"), "sp")}${kp("Total paid", pdT, spT > 0 ? Math.round(pdT / spT * 1000) / 10 + "% of spent · " + money(Math.max(0, spT - pdT)) + " not paid" : "—", "pd")}</div>
       <div class="legend-row"><span><i style="background:var(--s2)"></i>${v === "age" ? "Clients owe us" : "Billed to clients"}</span><span><i style="background:#e0a100"></i>${v === "age" ? "We owe" : "Bills received"}</span><span class="aptools">${tools}</span></div>
       <div class="fig" id="arapfig"><svg role="img" aria-label="Receivable and payable"></svg><div class="tip"></div></div>
@@ -9789,7 +9908,7 @@
   }
   function apList(title, list) {
     const rows = list.slice().sort((a, b) => String(a.due || "").localeCompare(String(b.due || "")));
-    openModal(title, `<div class="tscroll"><table class="list"><thead><tr><th>Paid to / client</th><th>Bill no.</th><th>Project</th><th>Due</th><th class="num">Amount</th><th class="num">Balance</th><th>From</th></tr></thead><tbody>
+    openModal(title, `<div class="tscroll"><table class="list"><thead><tr><th>Paid to / client</th><th>Bill no.</th><th>Project</th><th>Deadline</th><th class="num">Amount</th><th class="num">Balance</th><th>From</th></tr></thead><tbody>
       ${rows.map((x) => `<tr ${x.go ? `data-act="${act(() => { closeModal(); x.go(); })}"` : ""}><td><b>${esc(x.party || "")}</b></td><td>${esc(x.no || "")}</td><td>${esc(x.pid ? projLabel(x.pid) : x.pname || "")}</td><td>${x.due ? fmtDate(x.due) : "—"}</td><td class="num">${money(x.amount)}</td><td class="num"><b>${money(x.bal)}</b></td><td>${esc(x.kind === "ar" ? "Client invoice" : x.src === "sheet" ? "Sheet row " + x.line + (x.tab ? " · " + x.tab : "") : "App bill")}</td></tr>`).join("") || '<tr><td colspan="7">Nothing here.</td></tr>'}</tbody></table></div>
       <div class="form-actions"><button class="btn" data-act="${act(closeModal)}">Close</button></div>`, (m) => { const mw = m.querySelector(".modal") || m; mw.classList.add("modal-wide"); });
   }
@@ -9836,7 +9955,7 @@
         + labels.map((l, i) => { const cx = pad.l + gw * i + gw / 2, x0 = cx - (series.length * (bw + 4) - 4) / 2;
           return series.map((s, j) => { const v = s.values[i] || 0, x = x0 + j * (bw + 4), h = Math.max(v ? 2 : 0, ih - (Y(v) - pad.t));
             return `<g class="bk" data-i="${i}" data-j="${j}" style="cursor:pointer"><rect x="${x}" y="${pad.t}" width="${bw}" height="${ih}" fill="transparent"/><rect x="${x}" y="${pad.t + ih - h}" width="${bw}" height="${h}" rx="4" fill="${s.color}"/>${v && !small ? `<text x="${x + bw / 2}" y="${pad.t + ih - h - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink)">${kk(v)}</text>` : ""}</g>`; }).join("")
-            + `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="${small ? 9.5 : 11.5}" fill="var(--muted)">${esc(tr(small ? l.replace(" days late", "d").replace("Not due yet", "Not due").replace("Over 90d", "90+d") : l))}</text>`; }).join("");
+            + `<text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="${small ? 9.5 : 11.5}" fill="var(--muted)">${esc(tr(small ? l.replace(" days late", "d").replace("Before deadline", "On time").replace("Over 90d", "90+d") : l))}</text>`; }).join("");
       svg.querySelectorAll(".bk").forEach((g) => {
         const i = +g.dataset.i, j = +g.dataset.j;
         g.addEventListener("pointerenter", () => { tip.innerHTML = `<b>${esc(labels[i])}</b><span><span><i style="background:${series[j].color}"></i>${esc(series[j].name)}</span>${esc(fmt(series[j].values[i] || 0))}</span>`;
@@ -10474,8 +10593,8 @@
         items: drawLate.map((d) => ({ a: d.doc_no + " rev " + d.revision, b: projLabel(d.project_id) + " · " + docDaysWithClient(d) + " days", go: () => openDoc(d) })) },
       { id: "plan", n: behind.length, label: behind.length === 1 ? "1 project behind plan" : behind.length + " projects behind plan", route: "projects", open: () => goTab("projects", "projects", "projects"),
         items: behind.map((x) => ({ a: x.p.code + " " + x.p.name, b: pc1(x.S.nowAct) + " vs plan " + pc1(x.S.planNow) + (x.S.behindWeeks ? " · about " + wkTxt(x.S.behindWeeks) + " behind" : ""), go: () => openProject(x.p) })) },
-      { id: "bills", n: billsDue.length, label: money(sum(billsDue, (x) => x.bal)) + " bills due in 7 days", route: "finance", open: () => go("finance"),
-        items: billsDue.map((x) => ({ a: (x.party || "") + (x.no ? " · " + x.no : ""), b: money(x.bal) + " · due " + fmtDate(x.due), go: x.go || (canGo("finance") ? () => go("finance") : null) })) },
+      { id: "bills", n: billsDue.length, label: money(sum(billsDue, (x) => x.bal)) + " bills, deadline in 7 days", route: "finance", open: () => go("finance"),
+        items: billsDue.map((x) => ({ a: (x.party || "") + (x.no ? " · " + x.no : ""), b: money(x.bal) + " · Deadline " + fmtDate(x.due), go: x.go || (canGo("finance") ? () => go("finance") : null) })) },
       { id: "stock", n: lowItems.length, label: lowItems.length === 1 ? "1 stock item below minimum" : lowItems.length + " stock items below minimum", route: "stock", open: () => goTab("stock", "stock", "list"),
         items: lowItems.map((x) => ({ a: x.it.name, b: x.q + " " + x.it.unit + " · min " + x.it.min_qty, go: canGo("stock") ? () => goTab("stock", "stock", "list") : null })) },
       { id: "away", n: awayN.length, label: awayN.length === 1 ? "1 report away from site this month" : awayN.length + " reports away from site this month", route: "daily", open: () => goTab("daily", "daily", "site"),
@@ -10523,7 +10642,7 @@
       const blk = (title, n, body, sub) => `<div class="dz-blk"><div class="dz-bh"><h4>${esc(title)}</h4><b>${n}</b></div>${sub ? `<p class="muted small">${sub}</p>` : ""}<ul class="dz-list">${body || '<li class="muted small">None.</li>'}</ul></div>`;
       const giveOk = canAssignTasks(u);
       designHtml = `<div class="dz-design">
-        ${blk("Drawings due this week", dueDocs.length, dueDocs.slice(0, 6).map((d) => li(d.doc_no + " " + d.title, `${esc(projLabel(d.project_id))} · ${esc(d.status)} · <span class="${d.due_date < T0 ? "dn" : ""}">${d.due_date < T0 ? "overdue " : "due "}${esc(fmtDate(d.due_date))}</span>`, () => openDoc(d))).join("") + (dueDocs.length > 6 ? `<li class="more"><a class="link" href="#docs">+${dueDocs.length - 6} more</a></li>` : ""), "Not yet approved or issued")}
+        ${blk("Drawing deadlines this week", dueDocs.length, dueDocs.slice(0, 6).map((d) => li(d.doc_no + " " + d.title, `${esc(projLabel(d.project_id))} · ${esc(d.status)} · <span class="${d.due_date < T0 ? "dn" : ""}">${d.due_date < T0 ? "overdue " : "deadline "}${esc(fmtDate(d.due_date))}</span>`, () => openDoc(d))).join("") + (dueDocs.length > 6 ? `<li class="more"><a class="link" href="#docs">+${dueDocs.length - 6} more</a></li>` : ""), "Not yet approved or issued")}
         ${blk("Designers free now", freeD.length + "/" + dExp.length, freeD.map((x) => li(x.s.name, "no open task" + (x.d.ws ? " · " + esc(wsText(x.d.ws)) : ""), () => designerTasksWin(u, x.s), giveOk ? `<button type="button" class="btn small primary" data-act="${act(() => newTask(u, x.s.id))}">Give a task</button>` : "")).join(""))}
         ${blk("Waiting for the client", withC.length, withC.slice(0, 6).map((d) => { const n = docDaysWithClient(d); return li(d.doc_no + " rev " + d.revision + " " + d.title, `${esc(projLabel(d.project_id))} · <span class="${n >= DOC_WAIT_DAYS ? "dn" : ""}">${n} days</span>`, () => openDoc(d)); }).join("") + (withC.length > 6 ? `<li class="more"><a class="link" href="#docs">+${withC.length - 6} more</a></li>` : ""),
           withC.filter((d) => docDaysWithClient(d) >= DOC_WAIT_DAYS).length + " over 7 days")}
@@ -10638,10 +10757,10 @@
       if (p.handover_date) { L("projects", "m-proj", "Deadline", "Handover to client", projFull(p.id), p.id, w, g, p.handover_date, x);
         if (Number(p.dlp_months) > 0) L("projects", "m-proj", "Deadline", "Defects liability ends", projFull(p.id), p.id, w, g, isoAddMonths(p.handover_date, p.dlp_months), x); }
     }
-    db.tasks.filter((t) => t.status !== "Done").forEach((t) => { const w = [t.assignee_id, t.created_by]; if (ok("projects", t.project_id, w) || isPMof(u, t.project_id) && navVisible(u, "projects") && inScope(u, t.project_id)) L("projects", "m-task", "Deadline", "Task due", t.title, t.project_id, [t.assignee_id], () => openTask(t), t.due_date, { tbl: "tasks", rid: t.id }); });
-    db.documents.filter((x) => ["Draft", "In review"].includes(x.status)).forEach((x) => { if (ok("docs", x.project_id, [x.owner_id])) L("docs", "m-docs", "Deadline", "Drawing due", x.doc_no + " " + x.title, x.project_id, [x.owner_id], () => openDoc(x), x.due_date, { tbl: "documents", rid: x.id }); });
+    db.tasks.filter((t) => t.status !== "Done").forEach((t) => { const w = [t.assignee_id, t.created_by]; if (ok("projects", t.project_id, w) || isPMof(u, t.project_id) && navVisible(u, "projects") && inScope(u, t.project_id)) L("projects", "m-task", "Deadline", "Task deadline", t.title, t.project_id, [t.assignee_id], () => openTask(t), t.due_date, { tbl: "tasks", rid: t.id }); });
+    db.documents.filter((x) => ["Draft", "In review"].includes(x.status)).forEach((x) => { if (ok("docs", x.project_id, [x.owner_id])) L("docs", "m-docs", "Deadline", "Drawing deadline", x.doc_no + " " + x.title, x.project_id, [x.owner_id], () => openDoc(x), x.due_date, { tbl: "documents", rid: x.id }); });
     db.claims.forEach((c) => { if (!ok("cost", c.project_id, [])) return; (c.history || []).forEach((h) => L("cost", "m-cost", "Progress claim", claimRef(c) + " · " + h.action, projFull(c.project_id) + " · " + (c.period || ""), c.project_id, [h.by], () => openClaim(c), dateInPP(h.at), { tbl: "claims", rid: c.id })); });
-    db.invoices.filter((i) => i.status !== "Paid").forEach((i) => { if (ok("finance", i.project_id, [])) L("finance", "m-fin", "Deadline", i.direction === "Receivable" ? "Client payment due" : "Bill due", i.inv_no + " " + i.party, i.project_id, [], () => openInvoice(i), i.due_date); });
+    db.invoices.filter((i) => i.status !== "Paid").forEach((i) => { if (ok("finance", i.project_id, [])) L("finance", "m-fin", "Deadline", i.direction === "Receivable" ? "Client payment deadline" : "Bill deadline", i.inv_no + " " + i.party, i.project_id, [], () => openInvoice(i), i.due_date); });
     db.inspections.forEach((i) => { if (ok("qaqc", i.project_id, [i.inspector_id])) L("qaqc", "m-qa", "Inspection", "QA/QC inspection", i.title, i.project_id, [i.inspector_id], () => openInspection(i), i.insp_date, { done: i.result !== "Open", tbl: "inspections", rid: i.id }); });
     db.defects.filter((f) => f.status === "Open").forEach((f) => { if (ok("qaqc", f.project_id, [f.assigned_to, f.raised_by])) L("qaqc", "m-qa", "Deadline", "Defect fix by", f.description, f.project_id, [f.assigned_to], () => openDefect(f), f.due_date, { tbl: "defects", rid: f.id }); });
     db.safety.forEach((x) => { if (ok("safety", x.project_id, [x.reported_by])) L("safety", "m-safe", "Other", "Safety · " + x.rec_type, x.description, x.project_id, [x.reported_by], () => openSafety(x), x.rec_date); });
@@ -10652,11 +10771,11 @@
     db.subcontractors.filter((s) => s.status === "Active").forEach((s) => { if (ok("subs", "", [])) L("subs", "m-subs", "Deadline", "Insurance ends", s.name, "", [], () => openSub(s), s.insurance_until); });
     db.tests.forEach((t) => { if (!ok("handover", t.project_id, [t.tested_by])) return; L("handover", "m-hand", "Inspection", "Test " + t.test_no, t.system + " · " + (t.location || ""), t.project_id, [t.tested_by], () => openTest(t), t.test_date, { done: t.result !== "Open", tbl: "tests", rid: t.id });
       if (t.calib_until) L("handover", "m-hand", "Deadline", "Instrument calibration ends", (t.instrument || "") + " " + (t.instrument_sn || ""), t.project_id, [t.tested_by], () => openTest(t), t.calib_until); });
-    db.handover_items.filter((h) => h.status === "Pending").forEach((h) => { if (ok("handover", h.project_id, [])) L("handover", "m-hand", "Deadline", "Handover item due", h.title, h.project_id, [], () => go("handover"), h.due_date); });
+    db.handover_items.filter((h) => h.status === "Pending").forEach((h) => { if (ok("handover", h.project_id, [])) L("handover", "m-hand", "Deadline", "Handover item deadline", h.title, h.project_id, [], () => go("handover"), h.due_date); });
     db.warranties.forEach((w) => { if (ok("handover", w.project_id, [])) L("handover", "m-hand", "Deadline", "Warranty ends", w.item, w.project_id, [], () => go("handover"), w.end_date); });
     if (svrAccess(u)) db.site_visits.forEach((v) => { const w = split(v.visited_by).concat([v.author_id]);
       L("svr", "m-svr", "Site visit", "Site visit (SVR)", v.svr_no + " · " + v.client, v.project_id, w, () => openSvr(v), v.visit_date, { time: v.time_from || "", tbl: "site_visits", rid: v.id });
-      if (["Lead", "Quoted"].includes(v.status)) { if (v.quote_due) L("svr", "m-svr", "Deadline", "Quotation due", v.svr_no + " · " + v.client, "", w, () => openSvr(v), v.quote_due);
+      if (["Lead", "Quoted"].includes(v.status)) { if (v.quote_due) L("svr", "m-svr", "Deadline", "Quotation deadline", v.svr_no + " · " + v.client, "", w, () => openSvr(v), v.quote_due);
         (v.actions || []).filter((a) => !a.done && a.by).forEach((a) => L("svr", "m-svr", "Deadline", "Site visit action", a.action, "", [a.who], () => openSvr(v), a.by)); } });
     db.purchase_orders.forEach((po) => { const rq = byId("requests", po.request_id), w = [rq && rq.requester_id, po.delivered_by].filter(Boolean); if (!ok("procurement", po.project_id, w)) return;
       if (po.delivered_at) L("procurement", "m-proc", "Other", "Delivered", po.po_no + " " + po.description, po.project_id, w, () => openPO(po), dateInPP(po.delivered_at));
@@ -10675,7 +10794,7 @@
     return out;
   }
   // v62 (asked by Jack): no tasks on the calendar; from other pages only QA/QC inspections, drawing due dates, leave days and site visits
-  const CAL_LINKED = (x) => (x.mod === "qaqc" && x.type === "Inspection") || (x.mod === "docs" && x.label === "Drawing due") || x.cls === "m-leave" || (x.mod === "svr" && x.type === "Site visit");
+  const CAL_LINKED = (x) => (x.mod === "qaqc" && x.type === "Inspection") || (x.mod === "docs" && x.label === "Drawing deadline") || x.cls === "m-leave" || (x.mod === "svr" && x.type === "Site visit");
   function scheduleItems(u) {
     const ev = db.events.filter((e) => canSeeEvent(u, e)).map((e) => ({ kind: "event", ev: e, d: String(e.date || "").slice(0, 10), type: e.type, cls: "t-" + (EV_CLS[e.type] || "other"), label: e.type, title: e.title,
       pid: e.project_id || "", time: e.all_day ? "" : e.start_time || "", mine: e.organiser_id === u.id || e.created_by === u.id || evAttendees(e).includes(u.id), done: e.status !== "Planned", cancelled: e.status === "Cancelled", go: () => openEvent(e) }));
@@ -10891,7 +11010,7 @@
     const typeSel = `<select data-change-tab="schedType" aria-label="Type"><option value="">All types</option>${EV_TYPES.map((t) => `<option value="${esc(t)}" ${ty === t ? "selected" : ""}>${esc(t)}</option>`).join("")}<option value="linked" ${ty === "linked" ? "selected" : ""}>From other pages</option></select>`;
     const bar = T.cur === "holidays" ? "" : `<div class="toolbar sch-tools"><div class="seg">${seg("mine", "Mine")}${seg("projects", "My projects")}${seg("all", "Everyone")}</div>${projectFilter(u)}${typeSel}<span class="grow"></span>${canAddEvent(u) ? btn("New event", () => eventForm(u), "primary") : ""}</div>`;
     const body = T.cur === "holidays" ? holidaysView(u) : T.cur === "month" ? monthView(u, items) : agendaView(u, items);
-    return `<h1>Schedule</h1><p class="muted">Meetings, site walks, client visits, inspections, drawing due dates, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.</p>
+    return `<h1>Schedule</h1><p class="muted">Meetings, site walks, client visits, inspections, drawing deadlines, site visits and leave, with Cambodia's public holidays in red. Tasks are in Tasks and My work.</p>
       ${T.cur === "holidays" ? "" : schedTodayCard(u, items)}${T.html}${bar}${body}`;
   };
   // Small "Today's schedule" card for My work and the Dashboard
@@ -11563,7 +11682,7 @@
         + coT(["Test", "System", "Type", "Result"], n("tests").map((x) => [x.test_no, x.system, x.test_type, x.result])),
       coH(11, "Safety") + coT(["Date", "Type", "Description", "Status"], n("safety").map((x) => [fmtDate(x.rec_date), x.rec_type, x.description, x.status])),
       coH(12, "Stock used on this project") + coT(["Date", "Item", "Qty", "Move", "Ref"], n("stock_moves").map((x) => [fmtDate(x.move_date), (byId("stock_items", x.item_id) || {}).name, x.qty, x.move_type, x.ref])),
-      coH(13, "Tasks, meetings, warranties") + coT(["Task", "Assigned to", "Due", "Status"], n("tasks").map((x) => [x.title, staffName(x.assignee_id), fmtDate(x.due_date), x.status]))
+      coH(13, "Tasks, meetings, warranties") + coT(["Task", "Assigned to", "Deadline", "Status"], n("tasks").map((x) => [x.title, staffName(x.assignee_id), fmtDate(x.due_date), x.status]))
         + coT(["Meeting", "Type", "Date"], n("events").map((x) => [x.title, x.type, fmtDate(x.date)])) + coT(["Warranty", "Supplier", "Until"], n("warranties").map((x) => [x.item, x.supplier, fmtDate(x.end_date)])),
       coH(14, "History") + coT(["When", "Who", "Action", "Details"], hist.sort((a, b) => 0))];
     const photos = [];

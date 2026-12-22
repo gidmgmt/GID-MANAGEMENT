@@ -7,9 +7,9 @@
 // dashRows(rows)               the rows the dashboard needs (same shape as before + tab).
 // buildBook(lib, read, opts)   one tab per project code, every row in the tab of its project, never a row lost.
 
-export const AP_TAB_HEAD = ["Paid to", "Bill no.", "Bill date", "Due date", "Amount (USD)", "Paid (USD)", "Note"];
+export const AP_TAB_HEAD = ["Paid to", "Bill no.", "Bill date", "Deadline", "Amount (USD)", "Paid (USD)", "Note"];
 export const AP_UNSORTED = "Unsorted";
-const UNSORTED_HEAD = ["Paid to", "Project code", "Bill no.", "Bill date", "Due date", "Amount (USD)", "Paid (USD)", "Note"];
+const UNSORTED_HEAD = ["Paid to", "Project code", "Bill no.", "Bill date", "Deadline", "Amount (USD)", "Paid (USD)", "Note"];
 const KEYS = ["party", "project", "no", "date", "due", "amount", "paid", "note"];
 const DATE_FMT = "d-mmm-yyyy", MONEY_FMT = "$#,##0.00";
 const WIDTHS = { party: 30, project: 18, no: 14, date: 13, due: 13, amount: 15, paid: 15, note: 40 };
@@ -41,7 +41,7 @@ function findHead(aoa) {
 function mapCols(row) {
   const head = row.map(low), used = new Set(), C = {};
   const pick = (k, re) => { const i = head.findIndex((h, j) => h && !used.has(j) && re.test(h)); C[k] = i; if (i >= 0) used.add(i); };
-  pick("date", /bill date|invoice date|^date/); pick("due", /due/);
+  pick("date", /bill date|invoice date|^date/); pick("due", /due|deadline/);
   pick("paid", /^paid( \(|$)|paid \(usd|amount paid/); pick("party", /paid to|supplier|payee|name/);
   pick("project", /project/); pick("no", /bill no|invoice no|bill|invoice|^no\.?$|number/);
   pick("amount", /amount|total/); pick("note", /note|remark/);
