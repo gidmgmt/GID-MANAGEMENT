@@ -3,7 +3,7 @@ dependencies { implementation 'com.google.androidbrowserhelper:androidbrowserhel
 android {
   namespace 'com.greenindesign.gid'
   compileSdk 34
-  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 4; versionName '2.1' }
+  defaultConfig { applicationId 'com.greenindesign.gid'; minSdk 24; targetSdk 34; versionCode 5; versionName '2.2' }
   // GID's own permanent key (keystore/gid.p12, locked with the GitHub secret GID_KEY_PASS)
   signingConfigs { gid {
     storeFile file('../keystore/gid.p12'); storeType 'pkcs12'

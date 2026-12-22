@@ -25,6 +25,8 @@ jobs:
               -storepass "$GID_KEY_PASS" -keypass "$GID_KEY_PASS" -dname "CN=Green In Design, O=GID, L=Phnom Penh, C=KH"
           fi
       - run: gradle :app:assembleRelease --no-daemon
+      - name: Check the Android notification question is in the app
+        run: unzip -p app/build/outputs/apk/release/app-release.apk 'classes*.dex' | grep -a -c NotificationPermissionRequestActivity
         env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }
       - name: Save APK to this branch
         env: { GID_KEY_PASS: "${{ secrets.GID_KEY_PASS }}" }

@@ -23,6 +23,8 @@
         <data android:scheme="https" android:host="gidmgmt.github.io" android:pathPrefix="/GID-MANAGEMENT"/>
       </intent-filter>
     </activity>
+    <!-- Android 13+: shows Android's own "Allow notifications?" question when GID asks for pop-ups -->
+    <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" android:exported="false"/>
     <!-- lets Chrome show GID's web pop-ups as notifications of this app (with the GID icon) -->
     <service android:name="com.google.androidbrowserhelper.trusted.DelegationService" android:enabled="true" android:exported="true">
       <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_notification"/>
