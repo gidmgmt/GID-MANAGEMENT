@@ -1337,7 +1337,18 @@
   // and once blocked, the app window keeps blocking. So a download only starts by itself while the tap still counts; otherwise
   // the Download button starts it (a fresh tap, with a fresh link), and "Open in new tab" always works through the browser's own PDF viewer.
   const tapStillCounts = () => !navigator.userActivation || navigator.userActivation.isActive;
+  // v116: GID's own Android app 3.0 (no Chrome): window.GIDNative is the app (pop-ups, icon number, saving files)
+  function natApp() {
+    try { const n = window.GIDNative; if (!n || typeof n.info !== "function") return null; const i = JSON.parse(n.info() || "{}"); return i && i.app === "gid" ? n : null; } catch (e) { return null; }
+  }
   function saveBlobNow(blob, name) {
+    const nat = natApp();
+    if (nat && typeof nat.saveFile === "function") {
+      const fr = new FileReader();
+      fr.onload = () => { const s = String(fr.result || ""); if (!nat.saveFile(s.slice(s.indexOf(",") + 1), String(name || "GID-file"), blob.type || "application/octet-stream")) toast("Could not save the file on this phone.", true); };
+      fr.onerror = () => toast("Could not save the file on this phone.", true);
+      fr.readAsDataURL(blob); return;
+    }
     const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = name; a.rel = "noopener"; a.style.display = "none";
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 120000);
   }
@@ -1347,7 +1358,7 @@
     // iPhone: no automatic download (in the installed app it can leave the app on a PDF page with no way back);
     // the Save / Share button opens the iPhone share sheet: Save to Files, Telegram, Mail…
     if (!isIOS() && tapStillCounts()) try { saveBlobNow(blob, fileName); } catch (e) { /* the button below still works */ }
-    const close = `<button class="btn" data-act="${act(modalBack)}">Close</button>`, dl = btn("Download PDF", () => saveBlobNow(blob, fileName), "primary"), open = `<a class="btn" href="${url}" target="_blank" rel="noopener">Open in new tab</a>`;
+    const close = `<button class="btn" data-act="${act(modalBack)}">Close</button>`, dl = btn("Download PDF", () => saveBlobNow(blob, fileName), "primary"), open = natApp() ? "" : `<a class="btn" href="${url}" target="_blank" rel="noopener">Open in new tab</a>`;
     if (!isPhoneView()) {
       // no preview frame when the browser has no PDF viewer: the frame would start a second download, which browsers block
       const prev = navigator.pdfViewerEnabled === false ? `<p>Your PDF is ready.</p><p class="muted small">${esc(fileName)}</p>` : `<iframe class="pdf" src="${url}" title="PDF preview"></iframe>`;
@@ -2790,6 +2801,7 @@
   const APPB = { last: -1 };
   function appBadge(n) {
     if (n === APPB.last) return; APPB.last = n;
+    try { const nat = natApp(); if (nat && typeof nat.setBadge === "function") nat.setBadge(n); } catch (e) { /* old app */ }
     try { if ("setAppBadge" in navigator) { const p = n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); if (p && p.catch) p.catch(() => {}); } } catch (e) { /* not supported */ }
   }
   // the sound (picked by Jack: "F Kalimba"): three soft plucked notes going up, with a light echo
@@ -2848,11 +2860,11 @@
   const pushCan = () => { try { return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window; } catch (e) { return false; } };
   const pushIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const pushStandalone = () => { try { return !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches)); } catch (e) { return false; } };
-  const pushNeedsHome = () => pushIOS() && !pushStandalone();
-  const pushPerm = () => { try { return window.Notification ? Notification.permission : "default"; } catch (e) { return "default"; } };
+  const pushNeedsHome = () => !natApp() && pushIOS() && !pushStandalone();
+  const pushPerm = () => { try { const nat = natApp(); if (nat) return String(nat.notifyState() || "default"); return window.Notification ? Notification.permission : "default"; } catch (e) { return "default"; } };
   const pushAccount = (u) => !!u && Store.mode === "supabase" && accountMode() && !!Store.client;
   // the feature is shown: staff account + key from the server + (browser can push, or an iPhone that first needs the Home Screen)
-  const pushShown = (u) => pushAccount(u) && !!PUSH.key && (pushCan() || pushNeedsHome());
+  const pushShown = (u) => pushAccount(u) && !!PUSH.key && (!!natApp() || pushCan() || pushNeedsHome());
   const pushIsOn = (u) => lsGet(pushPick(u)) === "1" && pushPerm() === "granted" && !pushNeedsHome();
   async function pushRpc(name, args) {
     if (!Store.client) return { data: null, error: { message: "no client" } };
@@ -2897,9 +2909,45 @@
     }
     lsSet("gid-push-ep", sub.endpoint); lsSet("gid-push-owner", u.id); PUSH.sentAt = Date.now();
   }
+  // v116: events from the GID app (window.GIDNativeEvent(name, value)): notify answer, push address, a pop-up arrived
+  const NATW = { notify: [], token: [] };
+  const natWait = (k, ms) => new Promise((ok) => { const t = setTimeout(() => ok(null), ms); NATW[k].push((v) => { clearTimeout(t); ok(v); }); });
+  window.GIDNativeEvent = (name, val) => {
+    try {
+      if (name === "notify" || name === "token") { const l = NATW[name].splice(0); l.forEach((f) => f(val)); if (name === "token" && state.user) { const u = me(); if (pushIsOn(u)) natSend(u, val).catch(() => {}); } }
+      else if (name === "push-test") pushTestArrived();
+      else if (name === "push") badgeSoon();
+      else if (name === "save-failed") toast("Could not save the file on this phone.", true);
+    } catch (e) { /* ignore */ }
+  };
+  async function natToken(nat, ms) {
+    let t = String(nat.pushToken() || "");
+    if (!t) t = String(await natWait("token", ms) || nat.pushToken() || "");
+    return t;
+  }
+  async function natSend(u, token) {
+    const r = await pushRpc("gid_push_subscribe_app", { p_token: token, p_ua: String(navigator.userAgent || "").slice(0, 300) });
+    let d = r.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { /* keep */ } }
+    if (r.error || !d || d.ok === false) throw new Error(d && d.error === "not_signed_in" ? "Your sign-in has ended. Sign in again, then turn this on." : "The server did not save this device. Try again later.");
+    lsSet("gid-push-ep", "fcmapp:" + token); lsSet("gid-push-owner", u.id); PUSH.sentAt = Date.now();
+  }
+  async function natEnable(u, nat) {
+    let perm = pushPerm();
+    if (perm !== "granted") { const w = natWait("notify", 60000); nat.askNotify(); perm = String(await w || pushPerm()); }
+    if (perm === "denied") return "denied";
+    if (perm !== "granted") return "off";
+    try {
+      const t = await natToken(nat, 20000);
+      if (!t) throw new Error("This phone has no pop-up address from Google yet. Check the internet, then try again.");
+      await natSend(u, t);
+      lsSet(pushPick(u), "1"); lsSet("gid-push-asked-" + u.id, "1");
+      return "on";
+    } catch (e) { return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
+  }
   // turn on (must start from a tap: the browser asks the person). Result: "on" | "ios" | "denied" | "off" | "error:<message>"
   async function pushEnable(u) {
     if (!pushShown(u)) return "error:Pop-up notifications are not available here.";
+    { const nat = natApp(); if (nat) return natEnable(u, nat); }
     if (pushNeedsHome()) return "ios";
     let ask;
     try { ask = pushPerm() === "granted" ? Promise.resolve("granted") : new Promise((ok) => { const r = Notification.requestPermission(ok); if (r && r.then) r.then(ok, () => ok("default")); }); }
@@ -2920,6 +2968,13 @@
   }
   // take this device off: tell the server (when the sign-in still works) and drop the browser's push address
   async function pushForget(u, server, off) {
+    if (Store.mode === "supabase" && natApp()) {
+      const ep = lsGet("gid-push-ep");
+      if (server && ep) await pushRpc("gid_push_unsubscribe", { p_endpoint: ep });
+      lsSet("gid-push-ep", null); lsSet("gid-push-owner", null);
+      if (u && off) lsSet(pushPick(u), "0");
+      return;
+    }
     if (Store.mode !== "supabase" || !pushCan()) return;
     let sub = null;
     try { const reg = await pushReg(false); sub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; } catch (e) { sub = null; }
@@ -2934,6 +2989,17 @@
   async function pushSync(force) {
     const u = state.user ? me() : null; if (!pushAccount(u)) return;
     const had = PUSH.key; await pushKeyLoad(force);
+    const nat = natApp();
+    if (PUSH.key && nat) {
+      // the app: drop an address left by another person; send ours again on every start while pop-ups are on
+      try {
+        const owner = lsGet("gid-push-owner");
+        if (owner && owner !== u.id) await pushForget(null, false);
+        if (pushIsOn(u)) { const t = await natToken(nat, 15000); if (t) await natSend(u, t); }
+      } catch (e) { /* next time */ }
+      if (!!had !== !!PUSH.key) pushRepaint(u);
+      return;
+    }
     if (!PUSH.key || !pushCan()) { if (!!had !== !!PUSH.key) pushRepaint(u); return; }
     try {
       // the server ties a device to the sign-in session: send it again on every app start / sign-in while it is on
@@ -2962,7 +3028,7 @@
     if (!pushShown(u)) return "";
     const ios = pushNeedsHome(), denied = !ios && pushPerm() === "denied";
     return `<label class="snd-row"><input type="checkbox" id="push-tg"${pushIsOn(u) ? " checked" : ""}><span class="snd-t"><b>Pop-up notifications on this device</b><small>New alerts pop up on this phone or computer, also when GID is closed.</small></span></label>
-      <div class="push-help" id="push-help"${ios || denied ? "" : " hidden"}>${ios ? pushHelpHtml(PUSH_IOS) : denied ? pushHelpHtml(PUSH_DENIED) : ""}</div>
+      <div class="push-help" id="push-help"${ios || denied ? "" : " hidden"}>${ios ? pushHelpHtml(PUSH_IOS) : denied ? pushHelpHtml(natApp() ? PUSH_OFF : PUSH_DENIED) : ""}</div>
       ${pushIsOn(u) ? `<div class="push-test"><button type="button" class="btn primary small" id="push-test-b">${svgI("send")} Send me a test pop-up</button><small>Arrives in 10 seconds with sound. Close GID now to test it the way staff get alerts.</small><div class="push-test-st" id="push-test-st" aria-live="polite" hidden></div></div>` : ""}`;
   }
   // v114 (asked by Jack): a test pop-up for myself, 10 s after the tap, on every device where I turned pop-ups on (not Telegram)
@@ -2986,7 +3052,7 @@
     const show = (lines) => { if (helpEl) { helpEl.innerHTML = pushHelpHtml(lines); helpEl.hidden = false; translateNow(helpEl); } else openModal("Pop-up notifications", `<div class="push-help">${pushHelpHtml(lines)}</div>`); };
     if (res === "on") { if (helpEl) { helpEl.hidden = true; helpEl.innerHTML = ""; } toast("Pop-up notifications are on for this device."); }
     else if (res === "ios") show(PUSH_IOS);
-    else if (res === "denied") show(PUSH_DENIED);
+    else if (res === "denied") show(natApp() ? PUSH_OFF : PUSH_DENIED);
     else if (res === "off") show(PUSH_OFF);
     else if (String(res).startsWith("error:")) toast(String(res).slice(6), true);
   }
@@ -3044,12 +3110,13 @@
     if (fresh && soundOn(u) && Date.now() - AUD.last >= 4000) { AUD.last = Date.now(); playChime(); }
   }
   setInterval(() => { if (state.user) badgeSoon(); }, 5000);
+  function pushTestArrived() { badgeSoon(); const u = state.user ? me() : null; if (u && soundOn(u)) { AUD.last = Date.now(); playChime(); } const st = document.getElementById("push-test-st"); if (st) { st.hidden = false; st.className = "push-test-st ok"; st.textContent = tr("Test pop-up arrived on this device ✓"); } }
   try {
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("message", (e) => {
       const d = e.data || {};
       if (d.type === "gid-badge") badgeSoon();
       // v114: my test pop-up came while GID is open: play the chime too (if sound is on) and say it worked
-      else if (d.type === "gid-push-test") { badgeSoon(); const u = state.user ? me() : null; if (u && soundOn(u)) { AUD.last = Date.now(); playChime(); } const st = document.getElementById("push-test-st"); if (st) { st.hidden = false; st.className = "push-test-st ok"; st.textContent = tr("Test pop-up arrived on this device ✓"); } }
+      else if (d.type === "gid-push-test") pushTestArrived();
       // v112: a tap on a pop-up opens that page here (only links inside GID: "#route")
       else if (d.type === "gid-open" && typeof d.url === "string" && /^#[^\s<>"']*$/.test(d.url) && state.user) { if (location.hash !== d.url) location.hash = d.url; else render(); }
       else if (d.type === "gid-push-renew" && state.user) pushSync(true);

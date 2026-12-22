@@ -1834,3 +1834,9 @@ Object.assign(window.GID_KM, {
   "Test pop-up arrived on this device ✓": "សារលោតឡើងសាកល្បងបានមកដល់ឧបករណ៍នេះ ✓"
 });
 window.GID_KM_PATTERNS.unshift([/^Please wait (\d+) seconds before the next test\.$/, (m) => "សូមរង់ចាំ " + m[1] + " វិនាទី មុនការសាកល្បងបន្ទាប់។"]);
+
+// v116: GID's own Android app
+Object.assign(window.GID_KM, {
+  "Could not save the file on this phone.": "មិនអាចរក្សាទុកឯកសារនៅលើទូរស័ព្ទនេះបានទេ។",
+  "This phone has no pop-up address from Google yet. Check the internet, then try again.": "ទូរស័ព្ទនេះមិនទាន់មានអាសយដ្ឋានសារលោតឡើងពី Google នៅឡើយទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្ដងទៀត។"
+});

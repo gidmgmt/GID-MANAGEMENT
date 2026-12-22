@@ -7,7 +7,9 @@
 //   - No secrets to set: Supabase provides SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. The hook secret
 //     (private.settings push_hook_secret) is made inside SQL by update-v112.sql and never shown. The VAPID keys are made by
 //     /setup and kept in private.settings (vapid_public / vapid_private); the private key is never returned.
-//   - Files: index.ts (this), webpush.js (pure encryption / VAPID / payload, tested by tests/test_v112_push.mjs).
+//   - v116: secret FCM_SERVICE_ACCOUNT (Firebase service account JSON, set by Jack in Supabase → Edge Functions → Secrets)
+//     for GID's own Android app; endpoints "fcmapp:<token>" are sent through Firebase (fcm.js).
+//   - Files: index.ts (this), fcm.js, webpush.js (pure encryption / VAPID / payload, tested by tests/test_v112_push.mjs).
 //   - Not for browsers: no CORS headers. Only the database (pg_net) calls it.
 //
 // Routes (POST, header x-gid-hook required on both):
@@ -19,10 +21,13 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { generateVapidKeys, buildPayload, urgencyOf, pushRequest, isPushEndpoint } from "./webpush.js";
+import { isAppEndpoint, readServiceAccount, sendApp } from "./fcm.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SR_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const DEFAULT_SUBJECT = "https://gidmgmt.github.io/GID-MANAGEMENT/";
+// v116: GID's own Android app (endpoint "fcmapp:<token>") goes through Firebase with this service account (secret, never shown)
+const FCM_SA = readServiceAccount(Deno.env.get("FCM_SERVICE_ACCOUNT"));
 const db = createClient(SB_URL, SR_KEY, { auth: { persistSession: false } });
 
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
@@ -37,7 +42,7 @@ async function rpc(name: string, args: Record<string, unknown>) {
 async function setup(hook: string) {
   const st = await rpc("gid_push_setup_state", { p_hook: hook });
   if (!st?.ok) return json({ ok: false, error: "hook" }, 401);
-  if (st.ready) return json({ ok: true, created: false, public_key: st.public_key });
+  if (st.ready) return json({ ok: true, created: false, public_key: st.public_key, fcm: !!FCM_SA });
   const k = await generateVapidKeys();
   const r = await rpc("gid_push_save_keys", { p_hook: hook, p_public: k.publicKey, p_private: k.privateKey });
   if (!r?.ok) return json({ ok: false, error: r?.error || "save" }, 500);
@@ -57,6 +62,14 @@ async function deliver(hook: string, job: any, payload: unknown, urgency: string
   const vapid = { publicKey: job.vapid_public, privateKey: job.vapid_private, subject: job.subject || DEFAULT_SUBJECT };
   const ok: string[] = [], gone: string[] = [], failed: string[] = [];
   await Promise.all((job.subs || []).map(async (s: { id: string; endpoint: string; p256dh: string; auth: string }) => {
+    if (isAppEndpoint(s.endpoint)) {
+      if (!FCM_SA) { failed.push(s.id); console.warn("push app: FCM_SERVICE_ACCOUNT not set"); return; }
+      try {
+        const r = await sendApp(FCM_SA, s.endpoint, payload, urgency);
+        if (r === "ok") ok.push(s.id); else if (r === "gone") gone.push(s.id); else { failed.push(s.id); console.warn("push app refused", r); }
+      } catch (e) { failed.push(s.id); console.warn("push app error", String((e as Error)?.message || e).slice(0, 120)); }
+      return;
+    }
     if (!isPushEndpoint(s.endpoint)) { gone.push(s.id); return; }
     try {
       const { url, init } = await pushRequest(s, payload, vapid, { ttl: 86400, urgency });

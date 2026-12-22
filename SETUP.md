@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 116
+- GID's own Android app **3.0** (no Chrome): GID runs inside the app; pop-ups come straight from Google's alert service (Firebase), shown by the app as a banner with sound and the number on the GID icon. Camera, gallery, location, microphone and file downloads work inside the app. Install it over the old app (no uninstall).
+- Firebase project "GID Management" (gid-management-6233e); the secret key is only in Supabase → Edge Functions → Secrets (FCM_SERVICE_ACCOUNT).
+- Database: `supabase/update-v116.sql` (done). Edge Function `gid-push` updated (Firebase sender).
+- No Reset demo needed.
+
 ## Version 115
 - Fix: the GID chime no longer plays when GID opens or comes back to the screen (what arrived meanwhile was already announced by the pop-up). It still plays for new alerts while GID is open.
 - Android app 2.6: the GID home-screen icon shows the number of waiting GID pop-ups on Huawei / Honor phones; opening GID clears it.
