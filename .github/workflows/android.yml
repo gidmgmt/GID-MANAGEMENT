@@ -21,6 +21,7 @@ jobs:
           mkdir -p apk
           cp app/build/outputs/apk/release/app-release.apk apk/GID.apk
           git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
-          git add apk/GID.apk
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | grep 'SHA256:' | sed 's/.*SHA256: //' > apk/SHA256.txt || true
+          git add apk/GID.apk apk/SHA256.txt
           git commit -m "APK build [skip ci]" || true
           git push
