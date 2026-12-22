@@ -71,8 +71,20 @@ async def main():
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
         await pg.mouse.click(5, 790)  # a first tap (unlocks sound in real browsers)
 
-        # a new alert from someone else: number 1 + chime
+        # v115: news that comes in while GID is opening: counted, but no chime (quiet 8 s after start)
         pg2 = await ctx.new_page(); await pg2.goto("http://localhost/privacy.html")
+        await pg.reload(); await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(1500)
+        o0 = await pg.evaluate("window.__osc"); now = await pg.evaluate("new Date().toISOString()")
+        await pg2.evaluate(PUSH, ["notifications", {"id": "t115q", "to_id": "s01", "actor_id": "s02", "title": "While opening", "body": "x", "tbl": "requests", "record_id": "", "read": False, "at": now, "kind": "info", "module": "requests"}])
+        await pg.wait_for_timeout(1500)
+        n, t = await title_n(pg)
+        check(n == 1 and await pg.evaluate("window.__osc") == o0, f"v115: alert while GID opens counts (1) but no chime ({t!r})")
+        await pg.click("#bell"); await pg.wait_for_selector("#drawer")
+        await pg.get_by_role("button", name="Mark all as read").click(); await pg.wait_for_timeout(600)
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(8000)
+        await pg.mouse.click(5, 790)
+        await pg.evaluate("window.__osc = 0")
+        # a new alert from someone else: number 1 + chime
         now = await pg.evaluate("new Date().toISOString()")
         await pg2.evaluate(PUSH, ["notifications", {"id": "t111a", "to_id": "s01", "actor_id": "s02", "title": "Test alert", "body": "x", "tbl": "requests", "record_id": "", "read": False, "at": now, "kind": "info", "module": "requests"}])
         await pg.wait_for_timeout(1500)

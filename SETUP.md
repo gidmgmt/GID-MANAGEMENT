@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 115
+- Fix: the GID chime no longer plays when GID opens or comes back to the screen (what arrived meanwhile was already announced by the pop-up). It still plays for new alerts while GID is open.
+- Android app 2.6: the GID home-screen icon shows the number of waiting GID pop-ups on Huawei / Honor phones; opening GID clears it.
+- No database change. No Reset demo needed.
+
 ## Version 114
 - New in My account, under "Pop-up notifications on this device": the button **Send me a test pop-up**. About 10 seconds after the tap, a pop-up "GID test ✓" arrives with the phone's notification sound on every phone or computer where you turned pop-ups on. Close GID after tapping to test it the way staff get alerts; if GID stays open, the Kalimba chime plays too. It is not saved as an alert and not sent to Telegram. Once a minute per person.
 - Database: run `supabase/update-v114.sql` (done). Edge Function `gid-push` updated (route /test).

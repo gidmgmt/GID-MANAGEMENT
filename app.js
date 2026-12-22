@@ -3010,7 +3010,11 @@
       <span class="push-ask-b">${btn("Turn on", async () => { if (PUSH.busy) return; PUSH.busy = true; let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } done(); pushTell(res, null); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
   }
   // what is new for me: unread alerts + unread chat messages (ids), counted again ~300 ms after any change
-  const BADGE = { t: 0, who: "", seen: null, startAt: Date.now() };
+  // v115 (bug, Jack): no chime while GID is opening or coming back to the screen: what came in meanwhile was already
+  // announced by the pop-up; count it quietly for 8 s after start and after each return to the screen
+  const BADGE = { t: 0, who: "", seen: null, startAt: Date.now(), quietUntil: Date.now() + 8000 };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") BADGE.quietUntil = Date.now() + 8000; });
+  window.addEventListener("pageshow", () => { BADGE.quietUntil = Date.now() + 8000; });
   function badgeSoon() { clearTimeout(BADGE.t); BADGE.t = setTimeout(badgeNow, 300); }
   function badgeClear() {
     clearTimeout(BADGE.t); BADGE.who = ""; BADGE.seen = null;
@@ -3036,6 +3040,7 @@
     const fresh = alerts.some((x) => !BADGE.seen.has("n:" + x.id) && x.actor_id !== u.id && recent(x.at || x.created_at))
       || chats.some((m) => !BADGE.seen.has("c:" + m.id) && !looking(m.room_id) && recent(m.created_at));
     BADGE.seen = ids;
+    if (Date.now() < BADGE.quietUntil || document.visibilityState === "hidden") return;
     if (fresh && soundOn(u) && Date.now() - AUD.last >= 4000) { AUD.last = Date.now(); playChime(); }
   }
   setInterval(() => { if (state.user) badgeSoon(); }, 5000);
