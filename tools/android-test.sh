@@ -4,7 +4,7 @@
 set -u
 APK=app/build/outputs/apk/release/app-release.apk
 OUT=test-out; mkdir -p $OUT
-fail() { echo "TEST FAILED: $1"; adb logcat -d > $OUT/logcat.txt; adb exec-out screencap -p > $OUT/fail.png; exit 1; }
+fail() { echo "TEST FAILED: $1"; adb logcat -d > $OUT/logcat.txt; grep -iE "greenindesign|GrantPermission|permission|TwaLauncher|LauncherActivity|FATAL" $OUT/logcat.txt | tail -60; adb exec-out screencap -p > $OUT/fail.png; exit 1; }
 resumed() { adb shell dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity" ; }
 shot() { adb exec-out screencap -p > $OUT/$1.png; }
 tap_text() { # tap a button by its text

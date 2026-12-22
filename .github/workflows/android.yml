@@ -29,13 +29,6 @@ jobs:
         run: |
           set -o pipefail
           gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tee build.log
-      - name: Save the error message when the build fails
-        if: failure()
-        run: |
-          mkdir -p apk; grep -iE "error|what went wrong|failed|exception" build.log | tail -60 > apk/build-error.txt || true
-          git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
-          mkdir -p apk/test; cp test-out/*.png test-out/logcat.txt apk/test/ 2>/dev/null || true
-          git add apk/build-error.txt apk/test; git commit -m "APK build error [skip ci]" || true; git push || true
       - name: Check the notification icon is a PNG picture (a vector icon crashes pop-ups)
         run: |
           A=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2
@@ -69,3 +62,10 @@ jobs:
           git add -A apk/test; git add apk/GID.apk apk/SHA256.txt keystore/gid.p12
           git commit -m "APK build [skip ci]" || true
           git push
+      - name: Save the error message when the build fails
+        if: failure()
+        run: |
+          mkdir -p apk; grep -iE "error|what went wrong|failed|exception" build.log | tail -60 > apk/build-error.txt || true
+          git config user.name "gid-build"; git config user.email "gid-build@users.noreply.github.com"
+          mkdir -p apk/test; cp test-out/*.png test-out/logcat.txt apk/test/ 2>/dev/null || true
+          git add apk/build-error.txt apk/test; git commit -m "APK build error [skip ci]" || true; git push || true
