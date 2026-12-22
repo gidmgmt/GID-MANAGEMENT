@@ -19,10 +19,18 @@ final class GidBadge {
     set(c, n);
   }
 
+  static String launcher(Context c) {
+    try {
+      android.content.Intent i = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+      if (i != null && i.getComponent() != null) return i.getComponent().getClassName();
+    } catch (Throwable t) { }
+    return "com.greenindesign.gid.MainActivity";
+  }
+
   static void set(Context c, int n) {
     Bundle b = new Bundle();
     b.putString("package", c.getPackageName());
-    b.putString("class", "com.greenindesign.gid.GidLauncher");
+    b.putString("class", launcher(c)); // the home-screen activity (3.0 had the old app's name here, so Huawei showed no number)
     b.putInt("badgenumber", Math.max(0, n));
     for (String host : new String[]{"com.huawei.android.launcher.settings", "com.hihonor.android.launcher.settings"}) {
       try { c.getContentResolver().call(Uri.parse("content://" + host + "/badge/"), "change_badge", null, b); }
