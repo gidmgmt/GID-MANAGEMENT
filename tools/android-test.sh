@@ -36,7 +36,11 @@ adb shell dumpsys package com.greenindesign.gid | grep -q "POST_NOTIFICATIONS: g
 echo "$R" | grep -q com.android.chrome || fail "GID did not open in Chrome"
 # test phone's Chrome is brand new: get past its welcome screens (a staff phone has done this already)
 for t in "Use without an account" "No thanks" "No, thanks" "Got it" "Accept & continue" "Done"; do tap_text "$t" && sleep 4; done
-sleep 15; shot 2b-gid-loaded; R=$(resumed); echo "gid page: $R"
+sleep 15; R=$(resumed)
+# a brand-new Chrome sometimes goes back to the home screen after its welcome pages: tap the GID icon again, as a person would
+if echo "$R" | grep -q nexuslauncher; then echo "after Chrome welcome: home screen, tapping GID again"
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n com.greenindesign.gid/.GidLauncher; sleep 15; R=$(resumed); fi
+shot 2b-gid-loaded; echo "gid page: $R"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml $OUT/ui.xml >/dev/null 2>&1
 echo "$R" | grep -qi "CustomTab\|TrustedWeb\|webapps" || fail "GID page did not open as the app (got: $R)"
 grep -qiE "Sign in|Demo passkey|Create account|GID" $OUT/ui.xml || fail "GID sign-in screen not visible"
