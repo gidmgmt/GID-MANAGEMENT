@@ -32,7 +32,7 @@ jobs:
       - name: Check the notification icon is a PNG picture (a vector icon crashes pop-ups)
         run: |
           A=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt2
-          $A dump resources app/build/outputs/apk/release/app-release.apk | grep -A8 "drawable/ic_notification" | tee icon.txt
+          $A dump resources app/build/outputs/apk/release/app-release.apk | awk '/drawable\/ic_notification$/{f=1;print;next} f&&/resource 0x/{f=0} f' | tee icon.txt
           grep -q "\.png" icon.txt && ! grep -q "\.xml" icon.txt
       - name: Enable KVM for the test phone
         run: |
