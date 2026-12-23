@@ -32,6 +32,12 @@ final class GidBadge {
     b.putString("package", c.getPackageName());
     b.putString("class", launcher(c)); // the home-screen activity (3.0 had the old app's name here, so Huawei showed no number)
     b.putInt("badgenumber", Math.max(0, n));
+    // Samsung (and some other launchers): the older badge message; harmless where it is not used
+    try {
+      android.content.Intent i = new android.content.Intent("android.intent.action.BADGE_COUNT_UPDATE");
+      i.putExtra("badge_count", Math.max(0, n)); i.putExtra("badge_count_package_name", c.getPackageName()); i.putExtra("badge_count_class_name", launcher(c));
+      c.sendBroadcast(i);
+    } catch (Throwable t) { }
     for (String host : new String[]{"com.huawei.android.launcher.settings", "com.hihonor.android.launcher.settings"}) {
       try { c.getContentResolver().call(Uri.parse("content://" + host + "/badge/"), "change_badge", null, b); }
       catch (Throwable t) { /* not this launcher */ }

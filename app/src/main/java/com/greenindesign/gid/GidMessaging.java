@@ -66,6 +66,14 @@ public class GidMessaging extends FirebaseMessagingService {
 
   @Override public void onMessageReceived(RemoteMessage msg) {
     Map<String, String> d = msg.getData();
+    // 3.2: a quiet number update (the person read alerts or chat somewhere else): no pop-up, only the icon number
+    if ("1".equals(d.get("quiet"))) {
+      int q = 0; try { q = Math.max(0, Integer.parseInt(d.get("n"))); } catch (Exception e) { return; }
+      if (q == 0) { try { NotificationManagerCompat.from(this).cancelAll(); } catch (Exception e) { } }
+      GidBadge.set(this, q);
+      MainActivity mq = MainActivity.live; if (mq != null) mq.event("push", "");
+      return;
+    }
     String title = cut(d.get("title"), 120), body = cut(d.get("body"), 400), url = d.get("url"), tag = cut(d.get("tag"), 120);
     if (title.isEmpty() && msg.getNotification() != null) { title = cut(msg.getNotification().getTitle(), 120); body = cut(msg.getNotification().getBody(), 400); }
     if (title.isEmpty()) title = "GID Management System";
