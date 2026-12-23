@@ -55,7 +55,7 @@ def count(p): return len([c for c in CALLS if p in c[0]])
 
 async def sign_in(pg):
     await pg.wait_for_selector("#gin", timeout=15000)
-    await pg.fill("#li", "012345678"); await pg.fill("#lp", "good1234"); await pg.click("#gin .gate-go")
+    await pg.fill("#li", "012345678"); await pg.click("#gin .gate-go"); await pg.fill("#lp", "good1234"); await pg.click("#gin .gate-go")
     await pg.wait_for_selector(".rail", timeout=15000)
 
 async def main():

@@ -72,7 +72,7 @@ async def main():
         ctx, pg = await shared_page(b)
         await pg.wait_for_selector("#gin", timeout=15000)
         await pg.fill("#li", "012 000 111")
-        await pg.click("#lforgot")
+        await pg.click("#gin .gate-go"); await pg.click("#lforgot")
         await pg.wait_for_selector("#gfg")
         ok("forgot: phone carried over", await pg.input_value("#fl") == "012 000 111")
         await pg.click("#gfg .gate-go"); await pg.wait_for_timeout(600)

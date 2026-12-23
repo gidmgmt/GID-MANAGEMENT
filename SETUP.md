@@ -185,6 +185,12 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 121
+- New sign-in screen (chosen by Jack): slogan on one side, sign-in card on the other, moving green water behind. Night is the normal look; the button beside EN / Khmer gives Auto, Day or Night (kept on that phone or computer, only for the sign-in screen).
+- One question at a time: phone number, then password. Create account asks five short questions.
+- EN / Khmer: slide the knob to change the language.
+- Accounts, passwords and sign-in rules are the same. People already signed in stay signed in. No database change. No Reset demo needed.
+
 ## Version 120
 - S-curve actual line = exactly the overall % the team saved each week (ORCHID: 54, 69, 73, 81.8), no recalculation with newer weights. No database change. No Reset demo needed.
 

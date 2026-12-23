@@ -2,6 +2,8 @@
 // Left: the English text on the screen. Right: the Khmer text shown when a person chooses ខ្មែរ.
 // To correct a word, change the Khmer on the right and upload the folder again.
 window.GID_KM = {
+  // v121 sign-in screen
+  "Welcome back": "សូមស្វាគមន៍", "Sign in to continue to your work.": "ចូលប្រើ ដើម្បីបន្តការងាររបស់អ្នក។", "HR or the System Admin approves your account.": "HR ឬអ្នកគ្រប់គ្រងប្រព័ន្ធ អនុម័តគណនីរបស់អ្នក។", "Demo": "សាកល្បង", "What is your phone number?": "លេខទូរស័ព្ទរបស់អ្នក?", "And your password?": "ពាក្យសម្ងាត់របស់អ្នក?", "Every site.": "គ្រប់ការដ្ឋាន", "Every team.": "គ្រប់ក្រុម", "One place.": "នៅកន្លែងតែមួយ", "Reports, approvals, drawings, money and chat for the whole GID team.": "របាយការណ៍ ការអនុម័ត គំនូរ ថវិកា និងការជជែក សម្រាប់ក្រុម GID ទាំងមូល", "Auto": "ស្វ័យប្រវត្តិ", "Day": "ថ្ងៃ", "Night": "យប់", "Changes with the time": "ប្តូរតាមម៉ោង", "Bright": "ភ្លឺ", "Day or night": "ថ្ងៃ ឬយប់",
   // ---------- menu and screens ----------
   "Dashboard": "ផ្ទាំងគ្រប់គ្រង", "My work": "ការងាររបស់ខ្ញុំ", "Requests": "សំណើ", "Projects": "គម្រោង", "Daily report": "របាយការណ៍ប្រចាំថ្ងៃ",
   "Documents": "ឯកសារ", "Cost & Claims": "ចំណាយ និងការស្នើសុំទូទាត់", "Procurement": "លទ្ធកម្ម", "Stock": "ស្តុក", "Finance": "ហិរញ្ញវត្ថុ",
