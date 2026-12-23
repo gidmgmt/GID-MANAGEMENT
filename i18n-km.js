@@ -1635,7 +1635,7 @@ Object.assign(window.GID_KM, {
     [/^Week (\d+) · (\d{1,2} \w{3,4} \d{2,4})$/, (m) => "សប្តាហ៍ទី " + m[1] + " · " + date(m[2])],
     [/^Week (\d+)$/, (m) => "សប្តាហ៍ទី " + m[1]], [/^Week (\d+) \(closed Sunday\)$/, (m) => "សប្តាហ៍ទី " + m[1] + " (បិទថ្ងៃអាទិត្យ)"],
     [R("actual " + N + "%"), (m) => "ជាក់ស្តែង " + m[1] + "%"], [R("planned " + N + "%"), (m) => "ផែនការ " + m[1] + "%"],
-    [/^ticked by (.+)$/, (m) => "ធីកដោយ " + m[1]], [/^from the weekly report by (.+)$/, (m) => "ពីរបាយការណ៍ប្រចាំសប្តាហ៍ ដោយ " + m[1]],
+    [/^ticked by (.+)$/, (m) => "ធីកដោយ " + m[1]], [/^from the progress history, saved by (.+)$/, (m) => "ពីប្រវត្តិវឌ្ឍនភាព រក្សាទុកដោយ " + m[1]], [/^from the weekly report by (.+)$/, (m) => "ពីរបាយការណ៍ប្រចាំសប្តាហ៍ ដោយ " + m[1]],
     [/^(.+) \(not counted\)$/, (m, tr) => (tr(m[1]) || m[1]) + " (មិនគិត)"],
     // weekly editor / Update progress
     [R("Overall: " + N + "%(?: · planned " + N + "%)?"), (m) => "សរុប៖ " + m[1] + "%" + (m[2] ? " · ផែនការ " + m[2] + "%" : "")],

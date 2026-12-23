@@ -133,6 +133,10 @@
           out = out.concat(r.data || []);
           if (!r.data || r.data.length < 1000) break;
         }
+        if (t === "audit_log" && out.length >= cap) {   // v119: the progress history of the projects is always kept (S-curve, weekly reports)
+          const q = this.client.from(t).select("*").eq("tbl", "projects").like("summary", "% progress %").order(col, { ascending: false }).range(0, 999), r = await q;
+          if (!r.error) { const ids = new Set(out.map((x) => x.id)); out = out.concat((r.data || []).filter((x) => !ids.has(x.id))); }
+        }
         return { data: out, error: null };
       };
       const res = await Promise.all(names.map((t) => readAll(t)));
@@ -1741,16 +1745,40 @@
       return upd(row);
     }
   }
+  // v119 (bug, Jack: weekly report all 0%): progress saved before the weekly rows (v93) is only in the history
+  // ("CODE progress 73% (Structure 98%, ...)"). Oldest first: [{ at: date, by, total, packages: [{ scope, progress }] }]
+  function progressLog(pid) {
+    const rows = db.audit_log || [], c = progressLog.c;
+    if (!c || c.rows !== rows || c.n !== rows.length) progressLog.c = { rows, n: rows.length, by: {} };
+    const by = progressLog.c.by; if (by[pid]) return by[pid];
+    return (by[pid] = rows.filter((a) => a.tbl === "projects" && a.record_id === pid && / progress [\d.]+% \(/.test(a.summary || "")).map((a) => {
+      const m = / progress ([\d.]+)% \((.*?%)\)/.exec(a.summary); if (!m) return null;
+      const packages = [...m[2].matchAll(/(.+?) ([\d.]+)%(?:, |$)/g)].map((x) => ({ scope: x[1], progress: Number(x[2]) || 0 }));
+      return packages.length ? { ts: String(a.at || ""), at: dateInPP(a.at), by: a.actor_id, total: Number(m[1]) || 0, packages } : null;
+    }).filter(Boolean).sort((a, b) => a.ts.localeCompare(b.ts)));
+  }
+  // the progress known at the end of week we (Sunday): that week's row, else the newest of the row before it and the history up to that Sunday
+  function progressAt(p, we) {
+    const snap = snapAt(p.id, we); if (snap) return { packages: snap.packages || [], by: snap.updated_by || snap.entered_by || "" };
+    const b = snapBefore(p.id, we), l = progressLog(p.id).filter((x) => x.at <= we).slice(-1)[0];
+    if (l && (!b || l.at > String(b.week_end).slice(0, 10))) return { packages: l.packages, by: l.by, log: true, total: l.total };
+    return b ? { packages: b.packages || [], by: b.updated_by || b.entered_by || "" } : null;
+  }
+  // overall % of a history entry with today's weights (one basis for the whole curve and the reports); a missing trade = the total saved then
+  function logTotal(p, x) {
+    const W = tradeWeights(p).filter((t) => t.weight > 0), get = (sc) => x.packages.find((y) => y.scope === sc);
+    return W.length && W.every((t) => get(t.scope)) ? r1(weightedPct(W.map((t) => ({ weight: t.weight, progress: get(t.scope).progress })))) : r1(x.total);
+  }
   // one week of progress for the weekly client report (week Mon–Sat ↔ progress row of the Sunday after that Monday)
   function weekProgress(p, ws) {
-    const we = isoAdd(ws, 6), snap = snapAt(p.id, we), prev = snapBefore(p.id, we), any = snapsOf(p.id).length > 0, W = tradeWeights(p);
-    const prevRep = liveWeekly().filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
+    const we = isoAdd(ws, 6), snap = snapAt(p.id, we), now = progressAt(p, we), before = progressAt(p, isoAdd(we, -7)), W = tradeWeights(p);
+    const prevRep = liveWeekly().filter((w) => w.project_id === p.id && w.week_start < ws && Number(w.actual) > 0).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
     const recent = we >= sunOf(isoAdd(today(), -7));   // the last closed week or the open one
     const pk = (s, sc) => s && (s.packages || []).find((y) => y.scope === sc);
     const packages = W.map((x) => {
-      const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, a = pk(snap, x.scope), b = pk(prev, x.scope), r = prevRep && (prevRep.packages || []).find((y) => y.scope === x.scope);
-      // never today's progress for an older week: that week's row, else the row before it; old projects without any row use the project's progress only for a recent week
-      const progress = a ? Number(a.progress) || 0 : b ? Number(b.progress) || 0 : recent ? Number(sc.progress) || 0 : r ? Number(r.progress) || 0 : 0;   // v118: a recent week with no row yet uses the project's progress (was 0% when other rows existed)
+      const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, a = pk(now, x.scope), b = pk(before, x.scope), r = pk(prevRep, x.scope);
+      // that week's row or the history up to that week; the project's progress of today only when nothing older is known
+      const progress = a ? Number(a.progress) || 0 : r ? Number(r.progress) || 0 : recent ? Number(sc.progress) || 0 : 0;
       const last = b ? Number(b.progress) || 0 : r ? Number(r.progress) || 0 : progress;
       const pp = planPkgOf(p, x.scope), pl = pp ? tradePct(pp, we) : null;
       return { scope: x.scope, weight: x.weight, last: r1(last), progress: r1(progress), planned: pl == null ? null : r1(pl) };
@@ -1758,7 +1786,14 @@
     const pl = plannedFor(p, we);
     return { we, snap, packages, actual: r1(weightedPct(packages)), planned: pl == null ? null : r1(pl) };
   }
-  // v59 (asked by Jack): a weekly report can be removed (kept in the database as Removed, hidden everywhere)
+  // v119: a report not yet sent that was saved with 0% everywhere (made before the fix) shows the real progress of its week
+  function healWeekly(w) {
+    if (!w || w.status === "Sent to client" || Number(w.actual) > 0 || !(w.packages || []).length || w.packages.some((x) => Number(x.progress) > 0)) return w;
+    const p = byId("projects", w.project_id); if (!p) return w;
+    const WP = weekProgress(p, w.week_start); if (!(WP.actual > 0)) return w;
+    return Object.assign({}, w, { packages: WP.packages, actual: WP.actual, planned: WP.planned == null ? w.planned : WP.planned,
+      summary: String(w.summary || "").replace(/Overall progress is 0%/, "Overall progress is " + WP.actual + "%") });
+  }
   const liveWeekly = () => db.weekly_reports.filter((w) => !w.removed_at);
   const canRemoveWeekly = (u, w, p) => !!(u && w && !w.removed_at && (boss(u) || (canWeekly(u, p) && w.status !== "Sent to client")));
   const canWeekly = (u, p) => !!(u && p && (canUpdateProgress(u, p) || boss(u)));
@@ -1885,6 +1920,7 @@
     .wr-sign small{font-size:8px;color:#5d6e63;font-weight:700;text-transform:uppercase}.wr-sign span{border-top:1px dotted #9aa;padding-top:3px;font-size:8.5px}</style>`;
   const ensureWrCss = () => { if (document.getElementById("wr-css")) return; const d = document.createElement("div"); d.innerHTML = WR_CSS; const st = d.firstElementChild; st.id = "wr-css"; document.head.appendChild(st); };
   async function weeklyPdf(w, lang) {
+    w = healWeekly(w);
     ensureWrCss(); // in the page head, so every PDF page has the styles (not only the first)
     const L = WL[lang], p = byId("projects", w.project_id) || {}, no = weeklyNo(w), F = weeklyFacts(p, w.week_start);
     const ph = F.photos.slice(0, 6); // always the newest 6 photos of that week
@@ -1897,6 +1933,7 @@
   // the latest 6 photos are taken again whenever the report is saved, so the sheet always shows the newest photos of that week
   const weeklyPhotos = (w) => weeklyFacts(byId("projects", w.project_id) || {}, w.week_start).photos.map((x) => ({ src: x.src, cap: x.cap, date: x.date }));
   function weeklyEditor(u, p, rec, wsIn) {
+    rec = healWeekly(rec);
     const ws = rec ? rec.week_start : wsIn || weekMon(isoAdd(today(), -7)), base = rec ? JSON.parse(JSON.stringify(rec)) : weeklyDraft(p, ws);
     const f = Object.assign({}, base, { issues: (base.issues || []).map((x) => Object.assign({}, x)), packages: (base.packages || []).map((x) => Object.assign({}, x)), safety: Object.assign({ toolbox: 0, incidents: 0, near_miss: 0 }, base.safety || {}) });
     const F = weeklyFacts(p, ws), photos = F.photos;
@@ -1988,6 +2025,7 @@
     return { list: scopes.map((s, i) => ({ scope: s, amount: amt[s], sections: secs[s], weight: w[i] })), prelim, other, usual, total, boqTotal: rows.reduce((a, c) => a + (Number(c.budget) || 0), 0), n: rows.length };
   }
   function openWeekly(w) {
+    w = healWeekly(w);
     const u = me(), p = byId("projects", w.project_id) || {}, no = weeklyNo(w), edit = canWeekly(u, p), md = boss(u);
     const sheet = `<div class="wk-sheet rp-host-inline">${WR_CSS}${weeklyBlocks(w, "en").map((b) => `<div class="rp-blk">${b}</div>`).join("")}
       <h2 class="wr-h">Progress photographs</h2><div class="wk-ph">${weeklyFacts(p, w.week_start).photos.map((x) => `<figure><img src="${esc(x.src)}" alt="" loading="lazy"><figcaption>${esc(x.cap || "")} <small>${esc(fmtDate(x.date))}</small></figcaption></figure>`).join("")}</div></div>`;
@@ -1995,7 +2033,7 @@
     const acts = (edit ? btn("Edit", () => { closeModal(); weeklyEditor(u, p, w); }) : "") + btn("PDF English", () => weeklyPdf(w, "en")) + btn("PDF ខ្មែរ", () => weeklyPdf(w, "km")) + btn("Presentation", () => openPresentation(w))
       + (md && !w.md_reviewed_by ? btn("Mark reviewed", async () => { await patch("weekly_reports", w.id, { md_reviewed_by: u.id, md_reviewed_at: nowIso() }, no + " reviewed by the MD"); closeModal(); render(); toast("Marked reviewed: the sheet now shows Approved by"); }, "primary") : "")
       + (canRemoveWeekly(u, w, p) ? btn("Remove", () => removeWeekly(w)) : "")
-      + (edit && w.status !== "Sent to client" ? btn("Mark sent to client", async () => { await patch("weekly_reports", w.id, { status: "Sent to client", sent_at: nowIso() }, no + " sent to the client"); closeModal(); render(); toast("Marked as sent to the client"); }) : "");
+      + (edit && w.status !== "Sent to client" ? btn("Mark sent to client", async () => { await patch("weekly_reports", w.id, { status: "Sent to client", sent_at: nowIso(), packages: w.packages, actual: w.actual, planned: w.planned, summary: w.summary }, no + " sent to the client"); closeModal(); render(); toast("Marked as sent to the client"); }) : "");
     openModal(no + " · " + (p.code || ""), st + sheet + `<div class="form-actions">${acts}</div>`, (m) => { const mw = m.querySelector(".modal") || m.closest(".modal") || m; mw.classList.add("modal-wide"); });
   }
   function removeWeekly(w) {
@@ -2009,7 +2047,7 @@
     const projs = myProjects(u).filter((p) => p.status !== "Completed" || liveWeekly().some((w) => w.project_id === p.id));
     const lastWs = weekMon(isoAdd(today(), -7)), md = boss(u);
     const due = projs.filter((p) => canWeekly(u, p) && !liveWeekly().some((w) => w.project_id === p.id && w.week_start === lastWs) && db.daily_reports.some((d) => d.project_id === p.id && d.report_date >= lastWs && d.report_date <= isoAdd(lastWs, 5)));
-    const rows = liveWeekly().filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
+    const rows = liveWeekly().filter((w) => projs.some((p) => p.id === w.project_id)).filter(byProjectFilter).map(healWeekly).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)) || String(a.project_id).localeCompare(String(b.project_id)));
     const newBtn = projs.some((p) => canWeekly(u, p)) ? btn("New weekly report", () => {
       const list = projs.filter((p) => canWeekly(u, p));   // v79: always asks project and day (one project is chosen already)
       formModal("New weekly report", [{ name: "project_id", label: "Project", type: "select", options: list.map((p) => [p.id, p.code + " " + p.name]), required: true },
@@ -2291,6 +2329,7 @@
   }
   // ---- choose slides, order, own slides ----
   function openPresentation(w) {
+    w = healWeekly(w);
     const u = me(), p = byId("projects", w.project_id) || {}, edit = canWeekly(u, p);
     let list = slidesOf(w), lang = window.I18N && I18N.lang === "km" ? "km" : "en", sel = 0;
     const name = (s) => s.k === "custom" ? (s.title || "My slide") : SL.en[s.k];
@@ -10450,11 +10489,14 @@
     const byWe = new Map(snaps.map((x) => [String(x.week_end).slice(0, 10), x])), firstSnap = snaps.length ? String(snaps[0].week_end).slice(0, 10) : null;
     // v118 (bug, Jack: ORCHID flat at 0 then a jump): a weekly report saved with 0% (made for a week that had no progress row) is not a
     // real point, and progress never goes down, so a report above the first saved row is not used either
+    const plog = progressLog(p.id);   // v119: real progress saved before the weekly rows
     const firstVal = snaps.length ? Number(snaps[0].actual) || 0 : Infinity;
     const imp = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && Number(w.actual) > 0 && Number(w.actual) <= firstVal && isoAdd(w.week_start, 6) <= tWe);
     weeks.forEach((w) => {
       const x = byWe.get(w.we);
       if (x) { w.act = r1(x.actual); w.imported = !!x.imported; w.by = x.updated_by || x.entered_by || ""; return; }
+      if ((!firstSnap || w.we < firstSnap) && w.we <= tWe) { const l = plog.filter((y) => y.at <= w.we).slice(-1)[0], v = l ? logTotal(p, l) : 0;
+        if (v > 0 && v <= firstVal) { w.act = v; w.log = true; w.by = l.by || ""; return; } }
       if (!firstSnap || w.we < firstSnap) { const r = imp.find((y) => isoAdd(y.week_start, 6) === w.we); if (r) { w.act = r1(r.actual); w.imported = true; w.by = r.prepared_by || ""; } }
     });
     const cur = weeks.findIndex((w) => w.we === tWe);
@@ -10578,7 +10620,7 @@
     const open = w.we === S.openWe, head = open ? "Week " + w.n : w.we < S.openWe ? "Week " + w.n + " (closed Sunday)" : "Week " + w.n;
     if (w.act != null) parts.push(sp("actual " + r1(w.act) + "%"));
     if (w.plan != null) parts.push(sp("planned " + r1(w.plan) + "%"));
-    if (w.act != null && w.by && !w.cache && !w.est) parts.push(sp((w.imported ? "from the weekly report by " : "saved by ") + staffName(w.by)));
+    if (w.act != null && w.by && !w.cache && !w.est) parts.push(sp((w.imported ? "from the weekly report by " : w.log ? "from the progress history, saved by " : "saved by ") + staffName(w.by)));
     if (w.cache) parts.push(sp("from the project's progress (no weekly save yet)"));
     if (w.est) parts.push(sp("estimate: follows the plan shape, no progress saved that week"));
     if (w.hol) parts.push(sp(w.hol + " (not counted)"));
