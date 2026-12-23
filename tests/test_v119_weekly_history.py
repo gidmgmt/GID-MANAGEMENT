@@ -55,6 +55,8 @@ async def main():
             await pg.wait_for_timeout(300); await pg.screenshot(path="/tmp/v119-curve.png")
             ys = await pg.evaluate("[...document.querySelectorAll('.fig svg')].flatMap(s => [...s.querySelectorAll('.scv-dot')]).map(c => +c.getAttribute('cy'))")
             check(len(ys) == 4 and ys == sorted(ys, reverse=True), f"S-curve: 4 real points, rising {ys}")
+            lab = await pg.evaluate("(() => { const s = [...document.querySelectorAll('.fig svg')].find(s => s.querySelector('.scv-dot')); const y = t => +[...s.querySelectorAll('text')].find(e => e.textContent === t).getAttribute('y') - 4; const y0 = y('0%'), y1 = y('100%'); return [...s.querySelectorAll('.scv-dot')].map(c => Math.round((y0 - +c.getAttribute('cy')) / (y0 - y1) * 1000) / 10); })()")
+            check(all(abs(a - b) < .3 for a, b in zip(lab, [54, 69, 73, 81.8])), f"S-curve points = exactly what the team saved {lab}")
             await ctx.close()
         for e in errs: check(False, "page error " + e)
         await b.close()

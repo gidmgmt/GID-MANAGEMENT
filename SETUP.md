@@ -185,6 +185,9 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 120
+- S-curve actual line = exactly the overall % the team saved each week (ORCHID: 54, 69, 73, 81.8), no recalculation with newer weights. No database change. No Reset demo needed.
+
 ## Version 119
 - Weekly client report fixed: it showed 0% for every trade when the week had no weekly progress row. It now uses the progress really saved up to that week, from the history (ORCHID week 51 = 73%, the week before 68.6%). Drafts saved with 0% correct themselves; reports already sent to the client are never changed.
 - S-curve: weeks before weekly saving began use the same saved history instead of an estimate.

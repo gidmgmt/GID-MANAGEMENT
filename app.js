@@ -1764,11 +1764,6 @@
     if (l && (!b || l.at > String(b.week_end).slice(0, 10))) return { packages: l.packages, by: l.by, log: true, total: l.total };
     return b ? { packages: b.packages || [], by: b.updated_by || b.entered_by || "" } : null;
   }
-  // overall % of a history entry with today's weights (one basis for the whole curve and the reports); a missing trade = the total saved then
-  function logTotal(p, x) {
-    const W = tradeWeights(p).filter((t) => t.weight > 0), get = (sc) => x.packages.find((y) => y.scope === sc);
-    return W.length && W.every((t) => get(t.scope)) ? r1(weightedPct(W.map((t) => ({ weight: t.weight, progress: get(t.scope).progress })))) : r1(x.total);
-  }
   // one week of progress for the weekly client report (week Mon–Sat ↔ progress row of the Sunday after that Monday)
   function weekProgress(p, ws) {
     const we = isoAdd(ws, 6), snap = snapAt(p.id, we), now = progressAt(p, we), before = progressAt(p, isoAdd(we, -7)), W = tradeWeights(p);
@@ -10495,8 +10490,8 @@
     weeks.forEach((w) => {
       const x = byWe.get(w.we);
       if (x) { w.act = r1(x.actual); w.imported = !!x.imported; w.by = x.updated_by || x.entered_by || ""; return; }
-      if ((!firstSnap || w.we < firstSnap) && w.we <= tWe) { const l = plog.filter((y) => y.at <= w.we).slice(-1)[0], v = l ? logTotal(p, l) : 0;
-        if (v > 0 && v <= firstVal) { w.act = v; w.log = true; w.by = l.by || ""; return; } }
+      if ((!firstSnap || w.we < firstSnap) && w.we <= tWe) { const l = plog.filter((y) => y.at <= w.we).slice(-1)[0], v = l ? r1(l.total) : null;   // v120: the overall % exactly as the team saved it
+        if (v != null) { w.act = v; w.log = true; w.by = l.by || ""; return; } }
       if (!firstSnap || w.we < firstSnap) { const r = imp.find((y) => isoAdd(y.week_start, 6) === w.we); if (r) { w.act = r1(r.actual); w.imported = true; w.by = r.prepared_by || ""; } }
     });
     const cur = weeks.findIndex((w) => w.we === tWe);
