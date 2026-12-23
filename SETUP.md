@@ -185,6 +185,11 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 118
+- S-curve fixed: a weekly report saved with 0% (made for a week with no progress saved) no longer pulls the actual line down to 0%. Projects that started saving progress late (like ORCHID) now show a smooth line from the start (early weeks marked as estimates).
+- A new weekly report for last week or this week uses the project's progress when that week has no saved progress (it showed 0% before).
+- No database change. No Reset demo needed.
+
 ## Version 117
 - **Bug fixed: new alerts missing from the bell for everyone.** The server sends at most 1000 rows per request, so GID loaded only 1000 of the 4000+ alerts (not the newest). GID now loads every table in pages of 1000, alerts and the activity log newest first.
 - Pop-up notifications are **on for everyone** by default. In GID's own Android app (3.2) the phone asks "Allow notifications?" by itself after sign-in. In a browser that already allows them, GID turns them on by itself; otherwise the "Get pop-up alerts" card comes back every 3 days until they are on. (Anyone can still turn them off in My account.)

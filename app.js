@@ -1750,7 +1750,7 @@
     const packages = W.map((x) => {
       const sc = scopesOf(p).find((y) => y.scope === x.scope) || {}, a = pk(snap, x.scope), b = pk(prev, x.scope), r = prevRep && (prevRep.packages || []).find((y) => y.scope === x.scope);
       // never today's progress for an older week: that week's row, else the row before it; old projects without any row use the project's progress only for a recent week
-      const progress = a ? Number(a.progress) || 0 : b ? Number(b.progress) || 0 : !any && recent ? Number(sc.progress) || 0 : r ? Number(r.progress) || 0 : 0;
+      const progress = a ? Number(a.progress) || 0 : b ? Number(b.progress) || 0 : recent ? Number(sc.progress) || 0 : r ? Number(r.progress) || 0 : 0;   // v118: a recent week with no row yet uses the project's progress (was 0% when other rows existed)
       const last = b ? Number(b.progress) || 0 : r ? Number(r.progress) || 0 : progress;
       const pp = planPkgOf(p, x.scope), pl = pp ? tradePct(pp, we) : null;
       return { scope: x.scope, weight: x.weight, last: r1(last), progress: r1(progress), planned: pl == null ? null : r1(pl) };
@@ -10448,7 +10448,10 @@
     });
     // actual
     const byWe = new Map(snaps.map((x) => [String(x.week_end).slice(0, 10), x])), firstSnap = snaps.length ? String(snaps[0].week_end).slice(0, 10) : null;
-    const imp = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && isoAdd(w.week_start, 6) <= tWe);
+    // v118 (bug, Jack: ORCHID flat at 0 then a jump): a weekly report saved with 0% (made for a week that had no progress row) is not a
+    // real point, and progress never goes down, so a report above the first saved row is not used either
+    const firstVal = snaps.length ? Number(snaps[0].actual) || 0 : Infinity;
+    const imp = liveWeekly().filter((w) => w.project_id === p.id && w.actual != null && w.actual !== "" && Number(w.actual) > 0 && Number(w.actual) <= firstVal && isoAdd(w.week_start, 6) <= tWe);
     weeks.forEach((w) => {
       const x = byWe.get(w.we);
       if (x) { w.act = r1(x.actual); w.imported = !!x.imported; w.by = x.updated_by || x.entered_by || ""; return; }
