@@ -1840,3 +1840,13 @@ Object.assign(window.GID_KM, {
   "Could not save the file on this phone.": "មិនអាចរក្សាទុកឯកសារនៅលើទូរស័ព្ទនេះបានទេ។",
   "This phone has no pop-up address from Google yet. Check the internet, then try again.": "ទូរស័ព្ទនេះមិនទាន់មានអាសយដ្ឋានសារលោតឡើងពី Google នៅឡើយទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្ដងទៀត។"
 });
+
+// v117
+Object.assign(window.GID_KM, {
+  "Turning on…": "កំពុងបើក…",
+  "This phone's push service did not answer. Check the internet and try again.": "សេវាជូនដំណឹងរបស់ទូរស័ព្ទនេះមិនបានឆ្លើយតបទេ។ សូមពិនិត្យអ៊ីនធឺណិត ហើយព្យាយាមម្ដងទៀត។"
+});
+Object.assign(window.GID_KM, {
+  "Marking…": "កំពុងសម្គាល់…",
+  "Showing the newest 80 of {n}.": "កំពុងបង្ហាញ 80 ថ្មីបំផុត ក្នុងចំណោម {n}។"
+});

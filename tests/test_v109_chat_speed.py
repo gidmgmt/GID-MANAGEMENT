@@ -192,7 +192,7 @@ FAKE_JS = r"""(function () { window.supabase = { createClient: function (url, ke
     ["eq", "neq", "gt", "gte", "lt", "in", "is"].forEach(function (k) { p[k] = function (c, v) { st.filters.push([k, c, v]); return p; }; });
     p.or = function (x) { st.filters.push(["or", x]); return p; };
     p.select = function (c) { if (st.op === "select") st.cols = c || "*"; return p; };
-    p.limit = function (n) { st.limit = n; return p; }; p.order = function (c, o) { st.order = c; st.asc = !(o && o.ascending === false); return p; };
+    p.limit = function (n) { st.limit = n; return p; }; p.range = function () { return p; }; p.order = function (c, o) { st.order = c; st.asc = !(o && o.ascending === false); return p; };
     p.insert = function (r) { st.op = "insert"; st.body = Array.isArray(r) ? r : [r]; return p; };
     p.upsert = function (r) { st.op = "upsert"; st.body = Array.isArray(r) ? r : [r]; return p; };
     p.update = function (b) { st.op = "update"; st.body = b; return p; }; p["delete"] = function () { st.op = "delete"; return p; };

@@ -10,7 +10,7 @@
     }
     function q(t) {
       var res = { data: (db()[t] || []).slice(), error: null, status: 200 };
-      var p = { select: function () { return p; }, limit: function () { return p; }, order: function () { return p; }, eq: function () { return p; },
+      var p = { select: function () { return p; }, limit: function () { return p; }, range: function () { return p; }, order: function () { return p; }, eq: function () { return p; },
         neq: function () { return p; }, gt: function () { res.data = []; return p; }, insert: function () { return p; }, update: function () { return p; },
         delete: function () { return p; }, upsert: function () { return p; },
         then: function (a, b) { return call("/rest/v1/" + t).then(function () { return res; }, function () { return res; }).then(a, b); } };

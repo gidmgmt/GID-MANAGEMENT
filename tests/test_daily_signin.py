@@ -19,7 +19,7 @@ FAKE_SUPA = r"""(function(){
   var DB=null; function db(){ if(!DB) DB=window.GID.seed(); return DB; }
   window.__inserts=[];
   function q(t){ var res={data:(db()[t]||[]).slice(),error:null,status:200};
-    var p={select:function(){return p},limit:function(){return p},order:function(){return p},eq:function(){return p},neq:function(){return p},gt:function(){res.data=[];return p},
+    var p={select:function(){return p},limit:function(){return p},range:function(){return p},order:function(){return p},eq:function(){return p},neq:function(){return p},gt:function(){res.data=[];return p},
       insert:function(r){var l=Array.isArray(r)?r:[r]; window.__inserts.push([t,l]); res={data:l,error:null,status:201}; return p},update:function(){res={data:[],error:null,status:200};return p},delete:function(){return p},upsert:function(){return p},
       then:function(a,b){return Promise.resolve(res).then(a,b)}}; return p; }
   window.supabase={createClient:function(url,key){return {

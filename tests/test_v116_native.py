@@ -50,17 +50,19 @@ async def main():
     for s in S["db"]["staff"]: NAMES[s["id"]] = s["name"]
     async with async_playwright() as p:
         b = await p.chromium.launch(); errs = []
-        # turn on in the app
+        # v117: the app asks Android by itself after sign-in (no tap) and turns pop-ups on
         S["calls"].clear()
         ctx, pg = await page(b, errs, "s04")
+        await pg.wait_for_timeout(2500)
+        sub = rpcs("gid_push_subscribe_app")
+        check(await pg.evaluate("window.__nat.asked") == 1, "app asked Android for notifications by itself, once")
+        check(len(sub) >= 1 and sub[0].get("p_token") == TOKEN and "p_ua" in sub[0], f"Firebase address sent with gid_push_subscribe_app ({str(sub)[:80]})")
+        check(not rpcs("gid_push_subscribe"), "browser subscribe not used in the app")
+        diag = rpcs("gid_push_diag")
+        check(any("app-auto" == d.get("p_step") for d in diag) and any(d.get("p_step") == "app-enable" and "on" in d.get("p_detail", "") for d in diag), f"turn-on steps logged for the team ({[d.get('p_step') for d in diag]})")
         await pg.click("#who"); await pg.wait_for_selector("#modal"); await pg.wait_for_timeout(500)
         check(await pg.locator("#push-tg").count() == 1, "app: pop-up switch shown (no browser push needed)")
-        await pg.click("#push-tg"); await pg.wait_for_timeout(2500)
-        sub = rpcs("gid_push_subscribe_app")
-        check(await pg.evaluate("window.__nat.asked") == 1, "app asked Android for notifications once")
-        check(len(sub) == 1 and sub[0].get("p_token") == TOKEN and "p_ua" in sub[0], f"Firebase address sent with gid_push_subscribe_app ({str(sub)[:80]})")
-        check(not rpcs("gid_push_subscribe"), "browser subscribe not used in the app")
-        check(await pg.is_checked("#push-tg") and await pg.locator("#push-test-b").count() == 1, "switch on, test button shown")
+        check(await pg.is_checked("#push-tg") and await pg.locator("#push-test-b").count() == 1, "switch already on, test button shown")
         # test pop-up arrives while open
         await pg.evaluate("window.GIDNativeEvent('push-test', '#notifications')"); await pg.wait_for_timeout(400)
         st = await pg.locator("#push-test-st").inner_text()
@@ -83,18 +85,22 @@ async def main():
         un = rpcs("gid_push_unsubscribe")
         check(so and any(u.get("p_endpoint") == "fcmapp:" + TOKEN for u in un), f"sign-out takes the app address off ({str(un)[:90]})")
         await ctx.close()
-        # refused in Android
+        # refused in Android (asked by itself at start)
         S["calls"].clear()
         ctx, pg = await page(b, errs, "s04", answer="denied")
+        await pg.wait_for_timeout(1500)
+        check(await pg.evaluate("window.__nat.asked") == 1 and not rpcs("gid_push_subscribe_app"), "refused at start: nothing sent")
         await pg.click("#who"); await pg.wait_for_selector("#modal"); await pg.wait_for_timeout(500)
-        await pg.click("#push-tg"); await pg.wait_for_timeout(1500)
         t = await pg.locator("#push-help").inner_text()
-        check(not await pg.is_checked("#push-tg") and not rpcs("gid_push_subscribe_app") and "Apps" in t and "GID" in t, f"refused: switch off, nothing sent, Android app help ({t[:60]!r})")
+        check(not await pg.is_checked("#push-tg") and "Apps" in t and "GID" in t, f"refused: switch off, Android app help ({t[:60]!r})")
+        # asked only once per device: a refused person is not asked again at every start
+        await pg.reload(); await pg.wait_for_selector(".rail"); await pg.wait_for_timeout(2500)
+        check(await pg.evaluate("window.__nat.asked") == 0, "not asked again on the next start")
         await ctx.close()
         # Khmer
         ctx, pg = await page(b, errs, "s04", lang="km")
+        await pg.wait_for_timeout(2000)
         await pg.click("#who"); await pg.wait_for_selector("#modal"); await pg.wait_for_timeout(500)
-        await pg.click("#push-tg"); await pg.wait_for_timeout(2500)
         txt = await pg.locator(".push-test").inner_text()
         check("សាកល្បង" in txt, f"Khmer test button in the app ({txt[:30]!r})")
         await ctx.close()

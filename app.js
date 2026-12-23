@@ -120,7 +120,22 @@
       if (!db.chat_messages) db.chat_messages = [];
       if (!db.chat_reactions) db.chat_reactions = [];
       if (!db.push_subscriptions) db.push_subscriptions = [];
-      const res = await Promise.all(names.map((t) => this.client.from(t).select("*").limit(5000)));
+      // v117 (bug, Jack: "no notification today in the bell, for everyone"): the server gives at most 1000 rows per request,
+      // so with 4,000+ alerts the newest ones were never loaded. Every table is now read page by page (1000 at a time);
+      // alerts and the activity log newest first, up to a safe limit, so the latest are always there.
+      const NEWEST = { notifications: ["at", 8000], audit_log: ["at", 5000] };
+      const readAll = async (t) => {
+        const [col, cap] = NEWEST[t] || ["id", 50000];
+        let out = [];
+        for (let from = 0; from < cap; from += 1000) {
+          const r = await this.client.from(t).select("*").order(col, { ascending: !NEWEST[t] }).range(from, Math.min(cap, from + 1000) - 1);
+          if (r.error) return r;
+          out = out.concat(r.data || []);
+          if (!r.data || r.data.length < 1000) break;
+        }
+        return { data: out, error: null };
+      };
+      const res = await Promise.all(names.map((t) => readAll(t)));
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
         if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
@@ -2865,7 +2880,18 @@
   const pushAccount = (u) => !!u && Store.mode === "supabase" && accountMode() && !!Store.client;
   // the feature is shown: staff account + key from the server + (browser can push, or an iPhone that first needs the Home Screen)
   const pushShown = (u) => pushAccount(u) && !!PUSH.key && (!!natApp() || pushCan() || pushNeedsHome());
-  const pushIsOn = (u) => lsGet(pushPick(u)) === "1" && pushPerm() === "granted" && !pushNeedsHome();
+  // v117 (asked by Jack): pop-ups are ON for everyone unless the person turned them off on this device ("0")
+  const pushIsOn = (u) => lsGet(pushPick(u)) !== "0" && pushPerm() === "granted" && !pushNeedsHome();
+  const withT = (p, ms, v) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(v), ms))]);
+  // v117: what happened when this device tried to turn pop-ups on (the team reads it on the server to help a phone that "does nothing")
+  function pushEnv() {
+    const nat = natApp(); let sw = "no";
+    try { sw = !("serviceWorker" in navigator) ? "no" : navigator.serviceWorker.controller ? "on" : "off"; } catch (e) { /* keep */ }
+    return [nat ? "app" : "browser", "perm=" + pushPerm(), "push=" + (pushCan() ? 1 : 0), "sw=" + sw, "standalone=" + (pushStandalone() ? 1 : 0)].join(" ");
+  }
+  function pushDiag(step, detail) {
+    try { if (Store.mode !== "supabase" || !state.user) return; pushRpc("gid_push_diag", { p_step: String(step).slice(0, 40), p_detail: (pushEnv() + " | " + String(detail || "")).slice(0, 400), p_ua: String(navigator.userAgent || "").slice(0, 300) }).catch(() => {}); } catch (e) { /* never matters */ }
+  }
   async function pushRpc(name, args) {
     if (!Store.client) return { data: null, error: { message: "no client" } };
     try { return await Promise.race([Store.client.rpc(name, args || {}), new Promise((ok) => setTimeout(() => ok({ data: null, error: { message: "timeout" } }), 8000))]); }
@@ -2934,37 +2960,41 @@
   async function natEnable(u, nat) {
     let perm = pushPerm();
     if (perm !== "granted") { const w = natWait("notify", 60000); nat.askNotify(); perm = String(await w || pushPerm()); }
-    if (perm === "denied") return "denied";
-    if (perm !== "granted") return "off";
+    if (perm === "denied") { pushDiag("app-enable", "denied"); return "denied"; }
+    if (perm !== "granted") { pushDiag("app-enable", "no answer " + perm); return "off"; }
     try {
       const t = await natToken(nat, 20000);
       if (!t) throw new Error("This phone has no pop-up address from Google yet. Check the internet, then try again.");
       await natSend(u, t);
       lsSet(pushPick(u), "1"); lsSet("gid-push-asked-" + u.id, "1");
+      pushDiag("app-enable", "on");
       return "on";
-    } catch (e) { return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
+    } catch (e) { pushDiag("app-enable", "error " + (e && e.message ? e.message : e)); return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
   }
   // turn on (must start from a tap: the browser asks the person). Result: "on" | "ios" | "denied" | "off" | "error:<message>"
   async function pushEnable(u) {
     if (!pushShown(u)) return "error:Pop-up notifications are not available here.";
     { const nat = natApp(); if (nat) return natEnable(u, nat); }
-    if (pushNeedsHome()) return "ios";
+    if (pushNeedsHome()) { pushDiag("enable", "ios needs home screen"); return "ios"; }
     let ask;
     try { ask = pushPerm() === "granted" ? Promise.resolve("granted") : new Promise((ok) => { const r = Notification.requestPermission(ok); if (r && r.then) r.then(ok, () => ok("default")); }); }
     catch (e) { ask = Promise.resolve("default"); }
-    const perm = await ask;
-    if (perm === "denied") return "denied";
-    if (perm !== "granted") return "off";
+    // v117: some phones never answer (the question is hidden as a small bell, or blocked): stop waiting after 45 s
+    const perm = String(await withT(ask, 45000, "timeout"));
+    if (perm === "denied") { pushDiag("enable", "denied"); return "denied"; }
+    if (perm !== "granted") { pushDiag("enable", "no answer: " + perm); return "off"; }
     try {
-      const reg = await pushReg(true); if (!reg || !reg.pushManager) throw new Error("This browser cannot show pop-up notifications.");
+      const reg = await withT(pushReg(true), 15000, null); if (!reg || !reg.pushManager) throw new Error("This browser cannot show pop-up notifications.");
       const key = pushKeyBytes(PUSH.key);
-      let sub = await reg.pushManager.getSubscription();
+      let sub = await withT(reg.pushManager.getSubscription(), 10000, null);
       if (sub && sub.options && sub.options.applicationServerKey && !sameBytes(sub.options.applicationServerKey, key)) { try { await sub.unsubscribe(); } catch (e) { /* ignore */ } sub = null; }
-      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      if (!sub) sub = await withT(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }), 25000, null);
+      if (!sub) throw new Error("This phone's push service did not answer. Check the internet and try again.");
       await pushSend(u, sub);
       lsSet(pushPick(u), "1"); lsSet("gid-push-asked-" + u.id, "1");
+      pushDiag("enable", "on " + String(sub.endpoint || "").split("/")[2]);
       return "on";
-    } catch (e) { return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
+    } catch (e) { pushDiag("enable", "error " + (e && e.message ? e.message : e)); return "error:" + (e && e.message ? e.message : "Could not turn on pop-up notifications."); }
   }
   // take this device off: tell the server (when the sign-in still works) and drop the browser's push address
   async function pushForget(u, server, off) {
@@ -2996,7 +3026,12 @@
         const owner = lsGet("gid-push-owner");
         if (owner && owner !== u.id) await pushForget(null, false);
         if (pushIsOn(u)) { const t = await natToken(nat, 15000); if (t) await natSend(u, t); }
-      } catch (e) { /* next time */ }
+        // v117 (asked by Jack): in GID's own app, ask Android once by itself (no tap needed) unless the person turned pop-ups off
+        else if (lsGet(pushPick(u)) !== "0" && pushPerm() === "default" && !lsGet("gid-push-auto-" + u.id)) {
+          lsSet("gid-push-auto-" + u.id, "1"); pushDiag("app-auto", "asking");
+          const res = await natEnable(u, nat); if (res === "on") { pushRepaint(u); toast("Pop-up notifications are on for this device."); } // refused: no window; the switch in My account shows how to allow
+        }
+      } catch (e) { pushDiag("app-sync", "error " + (e && e.message ? e.message : e)); }
       if (!!had !== !!PUSH.key) pushRepaint(u);
       return;
     }
@@ -3007,7 +3042,7 @@
       const owner = lsGet("gid-push-owner");
       if (sub && owner && owner !== u.id) { await pushForget(null, false); sub = null; } // left by another person: never theirs here
       if (pushIsOn(u)) { if (sub) await pushSend(u, sub); else await pushEnable(u); } // permission already given: no question asked
-    } catch (e) { /* next time */ }
+    } catch (e) { pushDiag("sync", "error " + (e && e.message ? e.message : e)); }
     if (!!had !== !!PUSH.key) pushRepaint(u);
   }
   function pushRepaint(u) {
@@ -3063,17 +3098,19 @@
       if (PUSH.busy) { t.checked = !t.checked; return; }
       PUSH.busy = true; t.disabled = true;
       try {
-        if (t.checked) { const res = await pushEnable(u); t.checked = res === "on"; pushTell(res, help); if (res === "on") setTimeout(() => pushRepaint(u), 0); }
+        if (t.checked) { toast("Turning on…"); const res = await pushEnable(u); t.checked = res === "on"; pushTell(res, help); if (res === "on") { toast("Pop-up notifications are on for this device."); setTimeout(() => pushRepaint(u), 0); } }
         else { await pushForget(u, true, true); lsSet("gid-push-asked-" + u.id, "1"); if (help && !pushNeedsHome() && pushPerm() !== "denied") help.hidden = true; toast("Pop-up notifications are off for this device."); const tw = m.querySelector(".push-test"); if (tw) tw.remove(); }
       } finally { PUSH.busy = false; t.disabled = false; const c = document.getElementById("push-ask"); if (c && lsGet(pushPick(u)) !== null) c.remove(); }
     });
   }
   // the one-time card on the start page for staff who never chose (once per device and person)
   function pushAskHtml(u) {
-    if (!pushShown(u) || lsGet(pushPick(u)) !== null || lsGet("gid-push-asked-" + u.id) || (!pushNeedsHome() && pushPerm() === "denied")) return "";
-    const done = () => { lsSet("gid-push-asked-" + u.id, "1"); const c = document.getElementById("push-ask"); if (c) c.remove(); };
+    // v117: until pop-ups are on (or turned off on purpose), the card comes back 3 days after "Not now"
+    const snooze = Number(lsGet("gid-push-asked-" + u.id) || 0);
+    if (!pushShown(u) || lsGet(pushPick(u)) === "0" || pushIsOn(u) || (snooze > 1e12 && Date.now() - snooze < 3 * 864e5) || (!pushNeedsHome() && pushPerm() === "denied")) return "";
+    const done = () => { lsSet("gid-push-asked-" + u.id, String(Date.now())); const c = document.getElementById("push-ask"); if (c) c.remove(); };
     return `<section class="push-ask" id="push-ask"><span class="push-ask-ic">${svgI("bell")}</span><span class="push-ask-t"><b>Get pop-up alerts on this device?</b><small>See new approvals, tasks and chat messages even when GID is closed.</small></span>
-      <span class="push-ask-b">${btn("Turn on", async () => { if (PUSH.busy) return; PUSH.busy = true; let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } done(); pushTell(res, null); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
+      <span class="push-ask-b">${btn("Turn on", async (ev, el) => { if (PUSH.busy) return; PUSH.busy = true; const b = el; if (b) { b.disabled = true; b.textContent = tr("Turning on…"); } let res; try { res = await pushEnable(u); } finally { PUSH.busy = false; } done(); pushTell(res, null); if (res === "on") toast("Pop-up notifications are on for this device."); }, "primary small")}${btn("Not now", done, "small")}</span></section>`;
   }
   // what is new for me: unread alerts + unread chat messages (ids), counted again ~300 ms after any change
   // v115 (bug, Jack): no chime while GID is opening or coming back to the screen: what came in meanwhile was already
@@ -3239,22 +3276,33 @@
     </div>`;
   }
   function closeDrawer() { const d = $("#drawer"); if (d) d.remove(); }
+  // v117 (bug, Jack): "Mark all as read" marked only the 80 alerts shown, one by one (slow, the rest stayed unread):
+  // now one save for ALL my unread alerts (chat alerts excluded), then the list, the bell and the app icon agree
+  async function markAllRead(u) {
+    const mine = db.notifications.filter((x) => x.to_id === u.id && !x.read && x.kind !== "chat");
+    if (Store.mode === "supabase") {
+      let res; try { res = await Store.client.from("notifications").update({ read: true }).eq("to_id", u.id).or("read.is.null,read.eq.false").or("kind.is.null,kind.neq.chat"); } catch (e) { res = { error: e }; }
+      if (res && res.error) { for (let i = 0; i < mine.length; i += 20) await Promise.all(mine.slice(i, i + 20).map((n) => Store.update("notifications", n.id, { read: true }).catch(() => {}))); }
+      else { mine.forEach((n) => { n.read = true; }); SNAP.later(); }
+    } else { for (const n of mine) await Store.update("notifications", n.id, { read: true }); }
+    updateBell(); badgeSoon();
+  }
   function openDrawer(tab) {
     closeDrawer();
     const u = me(); tab = tab || "mine";
-    const notes = myNotes(u).slice(0, 80), unread = notes.filter((n) => !n.read).length;
+    const all = myNotes(u), notes = all.slice(0, 80), unread = all.filter((n) => !n.read).length; // count ALL unread, show the newest 80
     const feed = db.audit_log.filter((a) => { const mod = NOTE_MODULE[a.tbl]; if (!mod || !navVisible(u, mod)) return false; if (a.tbl === "accounts" && !canAccounts(u)) return false; const r = byId(a.tbl, a.record_id); if (a.tbl === "events" && !(r && canSeeEvent(u, r))) return false; return inScope(u, recordProject(a.tbl, r)); })
       .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 80)
       .map((a) => ({ id: a.id, title: a.summary || a.action, body: a.action + " · " + (MODULE_NAMES[NOTE_MODULE[a.tbl]] || "Settings"), actor_id: a.actor_id, at: a.at, tbl: a.tbl, record_id: a.record_id, read: true }));
     const d = document.createElement("div"); d.id = "drawer"; d.className = "drawer-wrap";
     d.innerHTML = `<aside class="drawer" role="dialog" aria-label="Notifications"><div class="dh"><h3>Notifications</h3><button class="x" data-act="${act(closeDrawer)}" aria-label="Close notifications">×</button></div>
       <div class="tabs"><button class="tab ${tab === "mine" ? "on" : ""}" data-act="${act(() => openDrawer("mine"))}">For me${unread ? ` <span class="dot">${unread}</span>` : ""}</button><button class="tab ${tab === "feed" ? "on" : ""}" data-act="${act(() => openDrawer("feed"))}">All activity</button><button class="tab ${tab === "set" ? "on" : ""}" data-act="${act(() => openDrawer("set"))}">Settings</button></div>
-      ${tab === "mine" ? `<div class="dbar"><span class="muted small">${unread} unread · ${esc(PREF_LABEL[notifyPref(u)])}</span>${unread ? `<button class="link" data-act="${act(async () => { for (const n of notes.filter((x) => !x.read)) await Store.update("notifications", n.id, { read: true }); updateBell(); openDrawer("mine"); })}">Mark all as read</button>` : ""}</div>
-        <ul class="notes">${notes.map((n) => noteItem(n)).join("") || `<li class="empty">Nothing yet. You'll be told here when something needs you or changes on your work.</li>`}</ul>`
+      ${tab === "mine" ? `<div class="dbar"><span class="muted small">${unread} unread · ${esc(PREF_LABEL[notifyPref(u)])}</span>${unread ? `<button class="link" data-act="${act(async (e, el) => { if (el) { el.disabled = true; el.textContent = tr("Marking…"); } await markAllRead(u); openDrawer("mine"); })}">Mark all as read</button>` : ""}</div>
+        <ul class="notes">${notes.map((n) => noteItem(n)).join("") || `<li class="empty">Nothing yet. You'll be told here when something needs you or changes on your work.</li>`}</ul>${all.length > notes.length ? `<p class="muted small" style="margin:8px 4px">${esc(tr("Showing the newest 80 of {n}.").replace("{n}", all.length))}</p>` : ""}`
       : tab === "feed" ? `<p class="muted small" style="margin:8px 4px">Every change in the modules and projects you can see, newest first.</p><ul class="notes">${feed.map((n) => noteItem(n, true)).join("") || '<li class="empty">No activity yet.</li>'}</ul>`
       : `<div class="nset"><p><b>Notify me about</b></p>${Object.keys(PREF_LABEL).map((k) => `<label class="radio"><input type="radio" name="np" value="${k}" ${notifyPref(u) === k ? "checked" : ""}><span><b>${esc(PREF_LABEL[k])}</b><small>${k === "mine" ? "Approvals waiting for me, my requests, my tasks, my reports and anything assigned to me." : k === "projects" ? "Plus every report, order, stock movement and drawing on the projects I manage or work on." : "Plus every activity in the modules I can see. Best for the MD and Project Director."}</small></span></label>`).join("")}
         <p class="muted small">You are always told when something needs your approval or action, whatever you choose here.</p>
-        ${"Notification" in window ? `<button class="btn" data-act="${act(async () => { try { const p = await Notification.requestPermission(); toast(p === "granted" ? "Phone and desktop alerts are on while the app is open." : "Alerts were not allowed by the browser."); } catch (e) { toast("This browser cannot show alerts here.", true); } })}">Turn on phone / desktop alerts</button>` : ""}${telegramBox(u)}</div>`}
+        ${pushShown(u) ? `<div class="push-box" id="push-box-d">${pushRowHtml(u)}</div>` : ""}${telegramBox(u)}</div>`}
     </aside>`;
     d.addEventListener("click", (e) => { if (e.target === d) closeDrawer(); });
     document.body.appendChild(d);
@@ -3263,6 +3311,7 @@
       if (c && tgStatus.ready && !tgLast.state) await checkTelegramResult(c, 1); else if ($("#drawer") && $("#tgbox")) openDrawer("set");
     });
     d.querySelectorAll('input[name="np"]').forEach((el) => el.addEventListener("change", async () => { await setNotifyPref(u, el.value); toast("Saved: " + PREF_LABEL[el.value]); }));
+    const pb = d.querySelector("#push-box-d"); if (pb) wirePushToggle(pb, u);
   }
   // Opening any record from anywhere marks its notifications as read
   openRequest = ((f) => (r, ...a) => { if (r) markSeen("requests", r.id); return f(r, ...a); })(openRequest);

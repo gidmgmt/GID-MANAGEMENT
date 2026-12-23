@@ -12,7 +12,7 @@
     function q(t) {
       var st = { op: "select", t: t, filters: [], body: null };
       var p = {
-        select: function () { return p; }, limit: function () { return p; }, order: function () { return p; },
+        select: function () { return p; }, limit: function () { return p; }, range: function () { return p; }, order: function () { return p; },
         eq: function (c, v) { st.filters.push(["eq", c, v]); return p; }, neq: function () { return p; },
         gt: function (c, v) { st.filters.push(["gt", c, v]); return p; },
         insert: function (rows) { st.op = "insert"; st.body = Array.isArray(rows) ? rows : [rows]; return p; },

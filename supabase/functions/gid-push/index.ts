@@ -17,7 +17,8 @@
 //   /send   { id: notification id } (sent by the trigger notifications_push) → Web Push to that person's live devices
 //           payload { title, body (≤180), url ("#chat/<room>" or "#notifications"), tag ("<tbl>:<record_id>"), n (badge) }
 //   /test   { id: private.push_tests id } (v114, sent by public.gid_push_test) → waits 10 s, then a test pop-up to that person's
-//           live devices: { title "GID test ✓", body, url "#notifications", tag "gid-test:<id>", test: true } (no badge change)
+//           live devices: { title "GID test ✓", body, url "#notifications", tag "gid-test:<id>", test: true, n (v117) }
+//   /badge  { staff } (v117, sent by private.gid_push_badge_kick after something was read) → { quiet: "1", n } to the app only
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { generateVapidKeys, buildPayload, urgencyOf, pushRequest, isPushEndpoint } from "./webpush.js";
@@ -95,8 +96,16 @@ async function sendTest(hook: string, id: number) {
   const job = await rpc("gid_push_test_job", { p_hook: hook, p_id: id });
   if (!job?.ok) return json({ ok: false, error: job?.error || "hook" }, job?.error === "hook" ? 401 : 400);
   if (job.skip) return json({ ok: true, skip: job.skip });
-  const payload = { title: "GID test ✓", body: "Pop-ups and sound work on this device.", url: "#notifications", tag: "gid-test:" + id, test: true };
+  const payload = { title: "GID test ✓", body: "Pop-ups and sound work on this device.", url: "#notifications", tag: "gid-test:" + id, test: true, n: Math.max(0, Number(job.badge) || 0) };
   return json(await deliver(hook, job, payload, "high"));
+}
+
+// v117: quiet number update for GID's own app (after the person read alerts or chat somewhere else); no pop-up
+async function sendBadge(hook: string, staff: string) {
+  const job = await rpc("gid_push_badge_job", { p_hook: hook, p_staff: staff });
+  if (!job?.ok) return json({ ok: false, error: job?.error || "hook" }, job?.error === "hook" ? 401 : 400);
+  if (job.skip) return json({ ok: true, skip: job.skip });
+  return json(await deliver(hook, job, { quiet: "1", n: Math.max(0, Number(job.badge) || 0) }, "normal"));
 }
 
 Deno.serve(async (req) => {
@@ -119,6 +128,13 @@ Deno.serve(async (req) => {
       const id = Number(body.id);
       if (!Number.isSafeInteger(id) || id <= 0) return json({ ok: false, error: "id" }, 400);
       return await sendTest(hook, id);
+    }
+    if (route === "/badge") {
+      let body: { staff?: unknown } = {};
+      try { body = await req.json(); } catch (_) { /* empty */ }
+      const staff = typeof body.staff === "string" ? body.staff.slice(0, 60) : "";
+      if (!/^[A-Za-z0-9_-]+$/.test(staff)) return json({ ok: false, error: "staff" }, 400);
+      return await sendBadge(hook, staff);
     }
     return json({ ok: false, error: "route" }, 404);
   } catch (e) {

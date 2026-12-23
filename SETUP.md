@@ -185,6 +185,15 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 117
+- **Bug fixed: new alerts missing from the bell for everyone.** The server sends at most 1000 rows per request, so GID loaded only 1000 of the 4000+ alerts (not the newest). GID now loads every table in pages of 1000, alerts and the activity log newest first.
+- Pop-up notifications are **on for everyone** by default. In GID's own Android app (3.2) the phone asks "Allow notifications?" by itself after sign-in. In a browser that already allows them, GID turns them on by itself; otherwise the "Get pop-up alerts" card comes back every 3 days until they are on. (Anyone can still turn them off in My account.)
+- The number on the GID app icon is right: the test pop-up carries the real number, and reading alerts or chat anywhere (computer, another phone) updates the icon quietly.
+- Bell list: counts ALL unread alerts (it counted only the 80 shown) and **Mark all as read** clears all of them in one go. The Settings tab shows the real pop-up switch.
+- Turning on can no longer hang: GID waits at most 45 s for the phone's answer, shows "Turning on…", and logs each try so the team can see why a phone failed.
+- Android app 3.2 (install over the old app). Database: `supabase/update-v117.sql`. Edge Function `gid-push` updated (route /badge).
+- No Reset demo needed.
+
 ## Version 116
 - GID's own Android app **3.0** (no Chrome): GID runs inside the app; pop-ups come straight from Google's alert service (Firebase), shown by the app as a banner with sound and the number on the GID icon. Camera, gallery, location, microphone and file downloads work inside the app. Install it over the old app (no uninstall).
 - Firebase project "GID Management" (gid-management-6233e); the secret key is only in Supabase → Edge Functions → Secrets (FCM_SERVICE_ACCOUNT).
