@@ -264,6 +264,7 @@
       this.readDone = no;
       if (!part) this.fullAt = this.dataAt;
       this.afterLoad();
+      await PHOTOS.check(this.accessKey(byId("staff", offWho()), db.app_settings));
       SNAP.later();
       setTimeout(() => flushOutbox(true), 2000);
     },
@@ -908,6 +909,13 @@
     },
     async drop(ref) { const u = this.url.get(ref); this.url.delete(ref); if (u) URL.revokeObjectURL(u); const k = offWho() + "|" + ref; await this.tx("readwrite", (p, m) => { p.delete(k); m.delete(k); }); },
     async clear() { this.gen++; this.waiting = []; this.busy.clear(); clearTimeout(this.t); this.url.forEach((u) => URL.revokeObjectURL(u)); this.url.clear(); await this.tx("readwrite", (p, m) => { p.clear(); m.clear(); }); },
+    // after every read of the data: another person, role, permission or price switch than when the photos were kept: all deleted
+    async check(key) {
+      if (!this.ok()) return;
+      const h = await tokHash(key); let was = null; try { was = localStorage.getItem("gid-ph-key"); } catch (e) { /* ignore */ }
+      if (h && h === was) return;
+      await this.clear(); try { localStorage.setItem("gid-ph-key", h); } catch (e) { /* ignore */ }
+    },
     // other people's photos, photos not opened for 30 days, and the oldest above 150 MB go
     async tidy() {
       const me_ = offWho() + "|"; if (!this.ok()) return;
@@ -1043,7 +1051,7 @@
   // the person this phone's data belongs to (state.user is set only after the data is loaded)
   const offWho = () => state.user || (accountMode() && AUTH().staff_id) || "";
   const SNAP = {
-    ok: () => !signOut.busy && Store.mode === "supabase" && accountMode() && !!offWho(),
+    ok: () => !signOut.busy && Store.mode === "supabase" && accountMode() && AUTH().remember !== false && !!offWho(), // v128: nothing stays on a computer where "Remember this device" is off
     later() { if (!this.ok() || this.t) return; this.t = setTimeout(() => { this.t = 0; this.write(); }, 4000); }, // at most every 4 s, never pushed back by busy saving
     async write() {
       if (!this.ok() || !Store.dataAt || Store.warm) return;
@@ -1073,6 +1081,8 @@
     if (!w || !w.staff_id) return null;
     const h = await tokHash(tok); return h && h === w.h ? w : null;
   }
+  // v128 security review: nobody is signed in on this phone (browser closed, sign-in ended): no data copy and no photos stay behind. Changes waiting to be sent stay.
+  async function forgetAll() { await forgetOffline(""); await OFFDB.tx("snap", "readwrite", (s) => s.clear()); }
   async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } clearTimeout(SNAP.t); SNAP.t = 0; if (sid) await SNAP.drop(sid); else await PHOTOS.clear(); }
 
   // fields that say which step a record is at: an offline change to one of them is sent only if the step is still the same
@@ -12134,7 +12144,7 @@
   }
   // This device was signed out: forget it, lock the app and tell the person why on the passkey screen
   async function devKick(status) {
-    if (devKick.done) return; devKick.done = true;
+    if (devKick.done) return; devKick.done = true; signOut.busy = true; // v128: nothing is kept on the phone from here on
     const acc = accountMode();
     try {
       localStorage.removeItem(DEV_ID_KEY);
@@ -12936,7 +12946,11 @@
         <p class="gate-err" role="alert">${esc(msg || NET_MSG)}</p><button class="btn primary gate-go" id="retry" type="button">Retry</button>
         ${accountMode() ? '<button class="btn gate-go gate-alt" id="outbtn" type="button">Sign out</button>' : ""}</div></main>`;
       $("#retry").onclick = () => { $("#app").innerHTML = '<div class="setup card"><p>Loading…</p></div>'; res(true); };
-      const o = $("#outbtn"); if (o) o.onclick = () => { dropSession(); if (window.GID_LOCK) window.GID_LOCK(); else location.reload(); };
+      const o = $("#outbtn"); if (o) o.onclick = async () => {
+        o.disabled = true; signOut.busy = true;
+        try { await forgetAll(); } catch (e) { /* ignore */ }
+        await Promise.race([endAccountSession(), new Promise((r) => setTimeout(r, 3000))]); // the server is told when it answers in time
+        dropSession(); if (window.GID_LOCK) window.GID_LOCK(); else location.reload(); };
       translateNow();
     });
   }
@@ -12999,6 +13013,7 @@
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
+    if (!accountMode() && CFG.SUPABASE_URL) { try { await forgetAll(); } catch (e) { /* ignore */ } }
     for (;;) {
       await gateOpen();
       const A = AUTH();
@@ -13399,14 +13414,14 @@
       if (loadErr) throw loadErr;
       if (Store.mode === "supabase" && !db.staff.length) { // v26: the shared database never loads demo data; no staff = not let in
         $("#app").innerHTML = `<main class="gate"><div class="gate-card"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior"><h1>Management System</h1><p class="gate-err" role="alert">Your sign-in could not open the company data. Please sign out and sign in again, or ask the System Admin.</p><button class="bt primary" id="outbtn">Sign out</button></div></main>`;
-        $("#outbtn").onclick = () => signOut(); translateNow(); return;
+        $("#outbtn").onclick = () => signOut(); translateNow(); appReady(); return;
       }
       if (accountMode()) {
         // Signed in with an account: always this person, never switched
         const A = AUTH(), st = byId("staff", A.staff_id);
         if (!st || st.left_on) {
           $("#app").innerHTML = `<main class="gate"><div class="gate-card"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior"><h1>Management System</h1><p class="gate-err" role="alert">Your account is not linked to a current staff profile. Ask HR.</p><button class="btn gate-go" id="outbtn" type="button">Sign out</button></div></main>`;
-          $("#outbtn").onclick = () => signOut(); translateNow(); return;
+          $("#outbtn").onclick = () => signOut(); translateNow(); appReady(); return;
         }
         state.user = st.id;
         rememberWho();
@@ -13424,7 +13439,7 @@
     } catch (e) {
       await gateOpen();
       if (e.code === "network" || /fetch|network|load failed|timeout/i.test(e.message || "")) { await netScreen(e.offMsg || NET_MSG); location.reload(); return; }
-      $("#app").innerHTML = `<div class="setup card"><h1>Could not start</h1><p>${esc(e.message)}</p><p class="muted">Check config.js and SETUP.md step 3.</p></div>`;
+      $("#app").innerHTML = `<div class="setup card"><h1>Could not start</h1><p>${esc(e.message)}</p><p class="muted">Check config.js and SETUP.md step 3.</p></div>`; appReady();
     }
   }
   start();

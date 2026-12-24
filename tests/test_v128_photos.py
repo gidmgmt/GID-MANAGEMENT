@@ -79,6 +79,21 @@ async def main():
         await pg.wait_for_timeout(300); await pg.locator("#who").click(); await pg.wait_for_timeout(400)
         await pg.locator("#modal .acct-menu .btn", has_text="Sign out").click(); await pg.wait_for_timeout(2500)
         check((await pg.evaluate(KEYS))[0] == [], "sign out: kept photos deleted")
+        # signed out in other ways: nothing stays (security review)
+        SNAPS = "() => new Promise((res) => { const r = indexedDB.open('gid-offline', 1); r.onsuccess = () => { const q = r.result.transaction('snap').objectStore('snap').getAllKeys(); q.onsuccess = () => { r.result.close(); res(q.result); }; }; })"
+        async def signin_and_keep(store="localStorage"):
+            await pg.evaluate(f"{store}.setItem('gid-session','tok-s09')"); await pg.reload(); await pg.wait_for_selector(".rail", timeout=20000)
+            await show(pg, R); await pg.wait_for_timeout(5500); return len((await pg.evaluate(KEYS))[0]), len(await pg.evaluate(SNAPS))
+        k = await signin_and_keep(); check(k == (2, 1), f"signed in again: kept {k}")
+        await pg.evaluate("localStorage.removeItem('gid-session')"); await pg.reload(); await pg.wait_for_selector("#gin"); await pg.wait_for_timeout(1500)
+        k = ((await pg.evaluate(KEYS))[0], await pg.evaluate(SNAPS)); check(k == ([], []), f"opened with nobody signed in: photos and data copy deleted {k}")
+        k = await signin_and_keep("sessionStorage"); check(k == (0, 0), f"'Remember this device' off: nothing kept {k}")
+        await pg.evaluate("sessionStorage.removeItem('gid-session')"); k = await signin_and_keep()
+        check(k == (2, 1), f"kept again {k}")
+        # the server cannot be reached and the saved sign-in does not match: Sign out on that screen
+        await pg.evaluate("localStorage.setItem('gid-off-who','{}')"); S["down"] = True; await pg.reload(); await pg.locator("#outbtn").click(timeout=30000)
+        await pg.wait_for_selector("#gin", timeout=15000); await pg.wait_for_timeout(500); S["down"] = False
+        k = ((await pg.evaluate(KEYS))[0], await pg.evaluate(SNAPS)); check(k == ([], []), f"Sign out on the 'Can't reach the server' screen: all deleted {k}")
         await ctx.close()
         # ---- intro: short for a signed-in phone, full before the sign-in screen
         os.environ["GID_TEST_SPLASH"] = "1"
