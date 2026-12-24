@@ -1868,3 +1868,18 @@ Object.assign(window.GID_KM, {
   "Prices hidden from site and design staff": "បានលាក់តម្លៃពីបុគ្គលិកការដ្ឋាន និងផ្នែករចនា", "Site and design staff can see prices": "បុគ្គលិកការដ្ឋាន និងផ្នែករចនាអាចឃើញតម្លៃ",
   "Route: PM → QS → Procurement, and the MD from USD 500": "ផ្លូវអនុម័ត៖ PM → QS → លទ្ធកម្ម និង MD ចាប់ពី 500 ដុល្លារ"
 });
+
+// v125: Chat, new look (design approved by Jack): attach panel, message menu, chat info
+Object.assign(window.GID_KM, {
+  "Attach": "ភ្ជាប់", "Files": "ឯកសារ",
+  "Send a request": "ផ្ញើសំណើ", "Send a site report": "ផ្ញើរបាយការណ៍ការដ្ឋាន", "Send a task": "ផ្ញើកិច្ចការ",
+  "No requests to send": "គ្មានសំណើសម្រាប់ផ្ញើ", "No site reports to send": "គ្មានរបាយការណ៍ការដ្ឋានសម្រាប់ផ្ញើ", "No tasks to send": "គ្មានកិច្ចការសម្រាប់ផ្ញើ",
+  "Make a task from this": "បង្កើតកិច្ចការពីសារនេះ", "See who reacted": "មើលអ្នកដែលបានប្រតិកម្ម", "See all": "មើលទាំងអស់", "Show less": "បង្ហាញតិចជាងមុន",
+  "Alerts from this chat": "ការជូនដំណឹងពីការជជែកនេះ", "Off: no red number and no alerts, except when someone mentions you": "បិទ៖ គ្មានលេខក្រហម និងគ្មានការជូនដំណឹង លើកលែងតែពេលមានគេហៅឈ្មោះអ្នក",
+  "Waiting for PM": "រង់ចាំ PM", "Waiting for QS": "រង់ចាំ QS", "Waiting for MD": "រង់ចាំនាយក", "Waiting for Procurement": "រង់ចាំផ្នែកលទ្ធកម្ម", "Waiting for Finance": "រង់ចាំផ្នែកហិរញ្ញវត្ថុ",
+  "Waiting for the department head": "រង់ចាំប្រធានផ្នែក", "Waiting for the line manager": "រង់ចាំអ្នកគ្រប់គ្រងផ្ទាល់", "Waiting for HR": "រង់ចាំ HR"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^(\d+) online now$/, (m) => "កំពុងអនឡាញ " + m[1] + " នាក់"],
+  [/^(\d+) member$/, (m) => "សមាជិក " + m[1] + " នាក់"]
+);

@@ -4029,7 +4029,7 @@
     chat_bad_emoji: "This emoji cannot be used.", chat_reaction_no_message: "This message is not available any more.", chat_bad_sticker: "This sticker cannot be sent." };
   const chatErr = (e) => { const s = String((e && e.message) || e || ""); const k = Object.keys(CHAT_ERR).find((x) => s.includes(x)); return k ? CHAT_ERR[k] : s; };
   function chatTitle(r, u) {
-    if (r.kind === "project") { const p = byId("projects", r.project_id); return (p ? p.code : r.title || "Project") + " · team"; }
+    if (r.kind === "project") { const p = byId("projects", r.project_id); return p ? p.name || p.code : r.title || "Project"; } // v125: the project name (its code is in Chat info)
     if (r.kind === "direct") { const o = chatOther(r, u); return o ? o.name : r.title || "Chat"; }
     return r.title || "Group";
   }
@@ -4045,14 +4045,15 @@
   }
   // the total on the Chat tab (muted chats are not counted)
   function chatUnread(u) { if (!u || !chatOk() || !canChat(u)) return 0; const ix = chatIndex(u); let n = 0; ix.rooms.forEach((r) => { if (!(chatMem(r.id, u.id) || {}).muted) n += ix.unread.get(r.id) || 0; }); return n; }
-  const CHAT_COLORS = ["#2e8540", "#2a63b8", "#b0522d", "#7b4bb7", "#a8761a", "#c0362c", "#1d7f86", "#5a6f12"];
-  const chatColor = (sid) => { let h = 0; String(sid || "").split("").forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return CHAT_COLORS[h % CHAT_COLORS.length]; };
+  const CHAT_COLORS = ["#2a7a3a", "#2a63b8", "#a3461f", "#7b4bb7", "#7a5a10", "#b3312a", "#1d6f76", "#5a6f12"]; // white letters readable on each; names: .nc0 to .nc7 in styles.css
+  const chatHue = (sid) => { let h = 0; String(sid || "").split("").forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return h % CHAT_COLORS.length; };
+  const chatColor = (sid) => CHAT_COLORS[chatHue(sid)];
   function chatAv(r, u, big) {
     const cls = "cav" + (big ? " lg" : "");
     if (r.kind === "direct") { const o = chatOther(r, u); return `<span class="cav-w">${avatar(o || { name: "?" }, cls)}${o && chatOnline(o.id) ? '<i class="on-dot" title="Online"></i>' : ""}</span>`; }
     const p = r.kind === "project" && byId("projects", r.project_id);
     const cm = p && /^GID-([A-Z0-9]+)-\d+$/i.exec(String(p.code)), txt = cm ? cm[1].slice(0, 3) : p ? initialsOf({ name: p.name }) : initialsOf({ name: r.title || "G" });
-    return `<span class="cav-w"><span class="${cls} k-${esc(r.kind)}">${esc(txt.toUpperCase())}</span></span>`;
+    return `<span class="cav-w"><span class="${cls} k-${esc(r.kind)}" style="background:${chatColor(r.project_id || r.id)}">${esc(txt.toUpperCase())}</span></span>`;
   }
   const chatSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB");
   const chatDur = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -4279,10 +4280,19 @@
     rooms.sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
     if (!rooms.length) return `<div class="empty">${f === "unread" ? "No unread messages" : q ? "No matches" : "No chats yet. Tap New to start one."}</div>`;
     return rooms.map((r) => { const l = ix.last.get(r.id), n = ix.unread.get(r.id) || 0, mu = (chatMem(r.id, u.id) || {}).muted;
-      const who = l && !l.removed_at && l.kind !== "system" && r.kind !== "direct" ? (l.sender_id === u.id ? "You" : (staffName(l.sender_id) || "").split(" ")[0]) : "";
+      const who = l && !l.removed_at && l.kind !== "system" && r.kind !== "direct" ? (l.sender_id === u.id ? "You" : (staffName(l.sender_id) || "").split(" ").pop()) : ""; // v125: the given name (it comes last)
       return `<a class="cl-row${r.id === state.chatRoom ? " on" : ""}${n ? " un" : ""}" href="#chat/${encodeURIComponent(r.id)}" data-room="${esc(r.id)}">${chatAv(r, u)}
-        <span class="cl-mid"><b class="cl-nm">${esc(chatTitle(r, u))}</b><small class="cl-p">${who ? `<i class="cl-who">${esc(who)}:</i> ` : ""}<span${l ? ' class="notr"' : ""}>${esc(chatPreview(l).slice(0, 90))}</span></small></span>
+        <span class="cl-mid"><b class="cl-nm${r.kind === "direct" ? "" : " notr"}">${esc(chatTitle(r, u))}</b><small class="cl-p">${who ? `<i class="cl-who">${esc(who)}:</i> ` : ""}<span${l ? ' class="notr"' : ""}>${esc(chatPreview(l).slice(0, 90))}</span></small></span>
         <span class="cl-end"><small>${esc(chatWhen(l ? l.created_at : ""))}</small>${mu ? `<i class="cl-mu" title="Muted">🔕</i>` : ""}${n ? `<span class="cl-n">${badgeTxt(n)}</span>` : ""}</span></a>`; }).join("");
+  }
+  // v125: the people at the top of the list: online first, then the people I wrote with last, then my teams. A tap opens our chat
+  function chatPeopleHtml(u) {
+    const ix = chatIndex(u), at = new Map(), ids = new Set();
+    ix.rooms.forEach((r) => { if (r.kind !== "direct") return; const o = chatOther(r, u); if (o) { ids.add(o.id); at.set(o.id, tms((ix.last.get(r.id) || r).created_at)); } });
+    ix.rooms.forEach((r) => { if (r.kind !== "direct") chatMembers(r.id).forEach((x) => ids.add(x.staff_id)); });
+    const list = [...ids].map((id) => byId("staff", id)).filter((s) => s && s.id !== u.id && canChat(s))
+      .sort((a, b) => (chatOnline(b.id) ? 1 : 0) - (chatOnline(a.id) ? 1 : 0) || (at.get(b.id) || 0) - (at.get(a.id) || 0) || a.name.localeCompare(b.name)).slice(0, 14);
+    return list.map((s) => `<button type="button" class="cl-face${chatOnline(s.id) ? " on" : ""}" data-face="${esc(s.id)}"><span class="cl-ring">${avatar(s, "av")}</span><span class="cl-fn">${esc(s.name)}</span></button>`).join("");
   }
   function chatPills(u) {
     const ix = chatIndex(u); let un = 0; ix.unread.forEach((v) => { if (v) un++; });
@@ -4312,6 +4322,15 @@
     return chatRefOk(ref) ? ref : "";
   }
   // label of a record card: from the real record when this person may open it, else the label stored with the message
+  const CHAT_REC_IC = { requests: "stock", daily_reports: "daily", tasks: "requests", documents: "docs" };
+  const CHAT_STEP = { PM: "Waiting for PM", QS: "Waiting for QS", MD: "Waiting for MD", PROC: "Waiting for Procurement", STORE: "Waiting for Procurement", FIN: "Waiting for Finance", HEAD: "Waiting for the department head", LINE: "Waiting for the line manager", HR: "Waiting for HR" };
+  // v125: the status on the card comes from the record itself, and only for a person who may open it
+  function chatRecCard(m) {
+    const rec = m.record, u = me(), r = CHAT_REC[rec.tbl] && byId(rec.tbl, rec.id), ok = r && u && chatRecOk(u, rec.tbl, r);
+    const st = !ok ? "" : rec.tbl === "requests" && r.status === "Pending" ? CHAT_STEP[((r.steps || [])[r.step_index] || {}).role] || "Pending" : String(r.status || "");
+    const cls = !ok ? "" : String(r.status || "").toLowerCase().replace(/[^a-z]+/g, "-");
+    return `<div class="cm-rec"><span class="cm-ri">${svgI(CHAT_REC_IC[rec.tbl] || "docs")}</span><span class="cm-rl notr">${esc(chatRecLabel(rec))}</span><span class="cm-rf">${st ? `<span class="badge b-${esc(cls)}">${esc(st)}</span>` : ""}<button type="button" class="cm-ro" data-rec="${esc(m.id)}">Open</button></span></div>`;
+  }
   function chatRecLabel(rec) {
     const u = me(), r = rec && CHAT_REC[rec.tbl] && byId(rec.tbl, rec.id);
     if (r && u && chatRecOk(u, rec.tbl, r)) {
@@ -4373,14 +4392,14 @@
       if (m.kind === "file") att.forEach((a) => { const h = chatFileHref(a.ref);
         inner += h ? `<a class="cm-file" href="${esc(h)}" target="_blank" rel="noopener" download="${esc(a.name || "file")}">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>${esc(chatSize(a.size))}</small></span></a>`
           : `<div class="cm-file">${svgI("clip")}<span><b class="notr">${esc(a.name || "File")}</b><small>File unavailable</small></span></div>`; });
-      if (m.kind === "record" && m.record) inner += `<div class="cm-rec"><span class="cm-rl">🔗 <span class="notr">${esc(chatRecLabel(m.record))}</span></span><button type="button" class="cm-ro" data-rec="${esc(m.id)}">Open →</button></div>`;
+      if (m.kind === "record" && m.record) inner += chatRecCard(m);
       if (m.kind === "sticker") inner += chatStkHtml(m.body);
       else if (m.body && m.kind !== "voice") inner += `<div class="cm-tx notr">${chatTextHtml(m, r.id, cx && cx.names)}</div>`;
     }
     const rx = m.removed_at || m._pending || m._failed ? "" : chatRxHtml(m, u, cx && cx.rx); // a deleted message shows no reactions
     const tick = mine ? (m._failed ? `<i class="cm-k fail" title="Not sent yet">!</i>` : m._pending ? `<i class="cm-k wait" title="Waiting to send">${svgI("clock")}</i>` : readBy(m) ? '<i class="cm-k read" title="Seen">✓✓</i>' : '<i class="cm-k" title="Sent">✓</i>') : "";
     const fail = m._failed && mine ? `<span class="cm-fail"><span>Not sent yet</span><button type="button" class="cm-retry" data-retry="${esc(m.id)}">Retry</button><button type="button" class="cm-drop" data-drop="${esc(m.id)}">Remove</button></span>` : "";
-    return `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}${m._failed ? " fail" : ""}" data-k="${esc(m.id)}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cb${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}${m.kind === "sticker" && !m.removed_at ? " stk" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n" style="color:${chatColor(s.id)}">${esc(s.name)}</b>` : ""}${inner}${rx}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span>${fail}</div>${mine && !m.removed_at && !m._pending && !m._failed ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
+    return `<div class="cm ${mine ? "me" : "them"}${first ? " first" : ""}${m._pending ? " pend" : ""}${m._failed ? " fail" : ""}" data-k="${esc(m.id)}" data-mid="${esc(m.id)}">${!mine && r.kind !== "direct" ? `<span class="cm-av">${first ? avatar(s, "av") : ""}</span>` : ""}<div class="cm-b"><div class="cb k-${esc(m.removed_at ? "del" : m.kind)}${m.kind === "photo" && !m.body && !m.removed_at ? " pic" : ""}${m.kind === "sticker" && !m.removed_at ? " stk" : ""}">${!mine && first && r.kind !== "direct" ? `<b class="cm-n nc${chatHue(s.id)}">${esc(s.name)}</b>` : ""}${inner}<span class="cm-t">${m.edited_at && !m.removed_at ? "<em>edited</em> " : ""}${esc(timeOf(m.created_at))}${tick}</span>${fail}</div>${rx}</div>${mine && !m.removed_at && !m._pending && !m._failed ? `<button type="button" class="cm-more" data-more="${esc(m.id)}" aria-label="Message options">⋯</button>` : ""}</div>`;
   }
   function chatItems(u, r) {
     const list = chatMsgs(r.id), others = chatMembers(r.id).filter((x) => x.staff_id !== u.id);
@@ -4409,8 +4428,39 @@
   }
   function chatSub(r, u) {
     if (r.kind === "direct") { const o = chatOther(r, u); return o ? (chatOnline(o.id) ? "Online" : o.title || "") : ""; }
-    const n = chatMembers(r.id).length, p = r.kind === "project" && byId("projects", r.project_id);
-    return n + " members" + (p && p.pm_id ? " · PM " + staffName(p.pm_id) : "");
+    const mem = chatMembers(r.id), n = mem.length, on = mem.filter((x) => x.staff_id !== u.id && chatOnline(x.staff_id)).length;
+    return on ? on + " online now" : n + (n === 1 ? " member" : " members");
+  }
+  // v125 (design approved by Jack): the "+" panel under the message box
+  function chatAttachHtml(u) {
+    const t = (k, ic, l, n) => `<button type="button" data-pick="${k}"><i class="cc-pi p${n}">${svgI(ic)}</i><span>${l}</span></button>`;
+    return (isPhoneView() ? t("camera", "camera", "Camera", 1) : "") + t("photo", "gallery", "Photos", 2) + t("file", "doc", "File", 3)
+      + (navVisible(u, CHAT_REC.requests) ? t("requests", "stock", "Request", 4) : "") + (navVisible(u, CHAT_REC.daily_reports) ? t("daily_reports", "daily", "Site report", 5) : "") + (navVisible(u, CHAT_REC.tasks) ? t("tasks", "requests", "Task", 6) : "");
+  }
+  function chatMenuShow(on) {
+    const menu = $("#chat-menu"), b = $("#chat-clip"), box = $("#chat-msgs"); if (!menu || menu.hidden === !on) return;
+    const near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (on) { chatEpClose(); const ta = $("#chat-in"); if (ta && isPhoneView()) ta.blur(); translateNow(menu); }
+    menu.hidden = !on; if (b) { b.classList.toggle("on", on); b.setAttribute("aria-expanded", String(on)); }
+    if (near) requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+  }
+  const chatMentionsIn = (rid, body) => chatMembers(rid).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== state.user && body.includes("@" + s.name)).map((s) => s.id);
+  // choose a request, site report or task to send as a card (only records this person may open; a project room shows that project)
+  function chatPickRec(rid, tbl) {
+    const u = me(), r = chatRoom(rid, u); if (!r || !CHAT_REC[tbl]) return;
+    const T = { requests: ["Send a request", "No requests to send"], daily_reports: ["Send a site report", "No site reports to send"], tasks: ["Send a task", "No tasks to send"] }[tbl]; if (!T) return;
+    const list = (db[tbl] || []).filter((x) => !x._pending && !x.removed_at && (!r.project_id || x.project_id === r.project_id) && !(tbl === "daily_reports" && x.kind === "Design") && !(tbl === "tasks" && x.status === "Done") && chatRecOk(u, tbl, x))
+      .sort((a, b) => String(b.report_date || b.created_at || "").localeCompare(String(a.report_date || a.created_at || ""))).map((x) => [x, chatRecLabel({ tbl, id: x.id })]);
+    const rowsH = (k) => list.filter(([, l]) => !k || l.toLowerCase().includes(k)).slice(0, 40).map(([x, l]) => `<button type="button" class="cp-row" data-send="${esc(x.id)}"><span class="cm-ri">${svgI(CHAT_REC_IC[tbl])}</span><span><b class="notr">${esc(l)}</b><small>${esc(x.status || "")}</small></span></button>`).join("") || `<div class="empty">${k ? "No matches" : T[1]}</div>`;
+    openModal(T[0], `<label class="cl-search cp-q">${svgI("search")}<input id="cr-q" type="search" placeholder="Search" aria-label="Search" autocomplete="off"></label><div class="cp-list" id="cr-list">${rowsH("")}</div>`, (m) => {
+      const l = $("#cr-list", m);
+      $("#cr-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
+      l.addEventListener("click", (e) => { const b = e.target.closest("[data-send]"); if (!b || l._sent) return; const x = list.find(([y]) => y.id === b.dataset.send); if (!x) return; l._sent = true;
+        // what is typed in the message box goes with the card
+        const U = CHAT.ui, ta = U && U.rid === rid && document.body.contains(U.ta) ? U.ta : null, body = ta ? ta.value.trim() : "";
+        if (ta) { ta.value = ""; CHAT.draft[rid] = ""; U.grow(); }
+        m._dirty = false; modalBack(); chatSend(rid, { kind: "record", body, mentions: chatMentionsIn(rid, body), record: { tbl, id: String(x[0].id), label: x[1].slice(0, 300) } }); });
+    });
   }
   SCREENS.chat = (u) => {
     if (!chatOk()) return `<h1>Chat</h1><div class="empty">Chat is not set up yet. Ask the System Admin to run the newest database update.</div>`;
@@ -4430,18 +4480,19 @@
         <div class="cr-msgs" id="chat-msgs">${chatMsgsHtml(u, r)}</div>
         <div class="cr-recbar" id="chat-recbar" hidden><i class="rec-dot"></i><b id="chat-rect">0:00</b><span class="rec-hint">‹ Slide left to cancel</span><button type="button" class="rec-x" id="chat-recx" aria-label="Cancel recording">✕</button></div>
         <div class="ep" id="chat-ep" hidden></div>
-        <div class="cr-comp" id="chat-comp"><div class="cc-menu" id="chat-menu" hidden><button type="button" data-pick="photo">${svgI("camera")}<span>Photo</span></button><button type="button" data-pick="file">${svgI("docs")}<span>File</span></button></div>
-          <button type="button" class="cc-clip" id="chat-clip" aria-label="Attach a photo or file">${svgI("clip")}</button>
-          <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="${esc(tr("Message"))}" aria-label="${esc(tr("Message"))}"></textarea></div>
-          <button type="button" class="cc-emo" id="chat-emo" aria-label="Emoji and stickers" aria-expanded="false" aria-controls="chat-ep">${EMO_ICON}</button>
+        <div class="cr-comp" id="chat-comp">
+          <button type="button" class="cc-clip" id="chat-clip" aria-label="Attach" aria-expanded="false" aria-controls="chat-menu">${svgI("plus")}</button>
+          <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="${esc(tr("Message"))}" aria-label="${esc(tr("Message"))}"></textarea>
+          <button type="button" class="cc-emo" id="chat-emo" aria-label="Emoji and stickers" aria-expanded="false" aria-controls="chat-ep">${EMO_ICON}</button></div>
           <button type="button" class="cc-send mic" id="chat-send" aria-label="Hold to record a voice message">${svgI("mic")}${svgI("send")}</button>
-          <input type="file" id="chat-ph" accept="image/*" multiple hidden><input type="file" id="chat-file" hidden></div></section>`
+          <input type="file" id="chat-ph" accept="image/*" multiple hidden><input type="file" id="chat-cam" accept="image/*" capture="environment" hidden><input type="file" id="chat-file" hidden></div>
+        <div class="cc-menu" id="chat-menu" hidden>${chatAttachHtml(u)}</div></section>`
       : `<section class="chat-room none"><div class="cm-empty">${svgI("chat")}<b>Choose a chat</b><small>Your project teams and people are on the left.</small></div></section>`;
     return `<h1>Chat</h1>
       <div class="chat-wrap${r ? " has-room" : ""}" id="chat-wrap">
         <section class="chat-list"><div class="cl-top"><label class="cl-search">${svgI("search")}<input id="chat-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(CHAT.q)}"></label>
           <button type="button" class="btn primary cl-new" id="chat-new" aria-label="New chat">${svgI("plus")}<span>New</span></button></div>
-          <div class="cl-pills" id="chat-pills">${chatPills(u)}</div><div class="cl-rows" id="chat-rows">${chatRowsHtml(u)}</div></section>
+          <div class="cl-faces" id="chat-faces">${chatPeopleHtml(u)}</div><div class="cl-pills" id="chat-pills">${chatPills(u)}</div><div class="cl-rows" id="chat-rows">${chatRowsHtml(u)}</div></section>
         ${room}</div>`;
   };
   // update only what changed (the text being typed and the scroll place stay)
@@ -4449,6 +4500,7 @@
     const u = me(), w = $("#chat-wrap"); if (!w || !u) { updateBell(); return; }
     const rows = $("#chat-rows"), pills = $("#chat-pills");
     if (rows) { const h = chatRowsHtml(u); if (rows._h !== h) { rows.innerHTML = h; rows._h = h; translateNow(rows); } }
+    const faces = $("#chat-faces"); if (faces) { const h = chatPeopleHtml(u); if (faces._h !== h) { const x = faces.scrollLeft; faces.innerHTML = h; faces._h = h; faces.scrollLeft = x; translateNow(faces); } }
     if (pills) { const h = chatPills(u); if (pills._h !== h) { pills.innerHTML = h; pills._h = h; translateNow(pills); } }
     const box = $("#chat-msgs"), r = state.chatRoom && chatRoom(state.chatRoom, u), room = $("#chat-room");
     if (box && r && room && room.dataset.room === r.id) {
@@ -4471,6 +4523,8 @@
     $("#chat-new").addEventListener("click", () => chatNew());
     w.addEventListener("click", (e) => {
       const pill = e.target.closest("[data-cf]"); if (pill) { CHAT.f = pill.dataset.cf; chatPaint(); return; }
+      const face = e.target.closest("[data-face]"); if (face) { if (face.disabled) return; face.disabled = true;
+        chatDirect(face.dataset.face).then((id) => go("chat/" + encodeURIComponent(id))).catch((x) => toast(chatErr(x), true)).finally(() => { face.disabled = false; }); return; }
       const lb = e.target.closest("[data-lb]"); if (lb) { const m = byId("chat_messages", lb.dataset.lb); if (m && !m.removed_at) { const ph = (m.attachments || []).filter((a) => a && (m.kind === "photo" || /^image\//.test(a.type || ""))), ok = ph.map((a) => a.ref).filter((x) => chatRefOk(x, "image")), i = Number(lb.dataset.i) || 0;
         if (ok.length) lightbox(ok, Math.max(0, ok.indexOf((ph[i] || {}).ref))); } return; }
       const rec = e.target.closest("[data-rec]"); if (rec) { const m = byId("chat_messages", rec.dataset.rec); if (m && m.record) chatOpenRec(m.record); return; }
@@ -4480,7 +4534,7 @@
       const more = e.target.closest("[data-more]"); if (more) { const m = byId("chat_messages", more.dataset.more); if (m) chatMsgMenu(m); return; }
       const pl = e.target.closest(".cm-play"); if (pl) { chatPlay(pl.closest(".cm-voice")); return; }
       if (e.target.closest("[data-older]")) { chatOlder(state.chatRoom); return; }
-      const mn = $("#chat-menu"); if (mn && !mn.hidden && !e.target.closest("#chat-menu, #chat-clip")) mn.hidden = true;
+      const mn = $("#chat-menu"); if (mn && !mn.hidden && !e.target.closest("#chat-menu, #chat-clip")) chatMenuShow(false);
     });
     const box = $("#chat-msgs"); if (!box) return;
     const rid = state.chatRoom; { const hs = new Map(chatItems(u, chatRoom(rid, u))); for (const el of box.children) el._h = hs.get(el.dataset.k); } box.scrollTop = box.scrollHeight;
@@ -4494,7 +4548,7 @@
       const chip = e.target.closest("[data-rx]");
       if (chip) { lp = setTimeout(() => { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip, true); }, 500); return; }
       const c = e.target.closest(".cm .cb"); if (!c || e.target.closest("button, a, audio")) return;
-      const id = c.parentElement.dataset.mid;
+      const id = c.closest(".cm").dataset.mid;
       lp = setTimeout(() => { const m = byId("chat_messages", id); if (m) chatMsgPop(m, c, true); }, 500);
     });
     ["pointerup", "pointercancel", "pointerleave", "scroll"].forEach((ev) => box.addEventListener(ev, () => { clearTimeout(lp); if (ev !== "scroll" && CHAT.press) { CHAT.press = false; if (CHAT.later && !$("#cm-pop")) setTimeout(() => chatPaint(), 0); } }, { passive: true }));
@@ -4502,7 +4556,7 @@
       const chip = e.target.closest("[data-rx]");
       if (chip) { e.preventDefault(); if (!$("#cm-pop")) { CHAT.rxHeld = Date.now(); chatRxWho(chip.dataset.rx, chip.dataset.e, chip); } return; }
       const c = e.target.closest(".cm .cb"); if (!c || e.target.closest("a[href], audio")) return;
-      e.preventDefault(); if (!$("#cm-pop")) { const m = byId("chat_messages", c.parentElement.dataset.mid); if (m) chatMsgPop(m, c); }
+      e.preventDefault(); if (!$("#cm-pop")) { const m = byId("chat_messages", c.closest(".cm").dataset.mid); if (m) chatMsgPop(m, c); }
     });
     const ta = $("#chat-in"), send = $("#chat-send"), at = $("#chat-at"), menu = $("#chat-menu");
     ta.value = CHAT.draft[rid] || "";
@@ -4523,17 +4577,18 @@
     ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isPhoneView()) { e.preventDefault(); sendText(); } if (e.key === "Escape") at.hidden = true; });
     const sendText = async () => {
       const body = ta.value.trim(); if (!body) return;
-      const mentions = chatMembers(rid).map((x) => byId("staff", x.staff_id)).filter((s) => s && s.id !== u.id && body.includes("@" + s.name)).map((s) => s.id);
+      const mentions = chatMentionsIn(rid, body);
       ta.value = ""; CHAT.draft[rid] = ""; grow(); at.hidden = true; CHAT.typedAt = Date.now();
       chatSend(rid, { kind: "text", body, mentions }); // shows at once; a failed send stays in the room with Retry
     };
     send.addEventListener("click", () => { if (ta.value.trim()) sendText(); else if (!CHAT.rec && !send._held) toast("Hold the mic to record a voice message"); send._held = false; });
     chatVoiceWire(send, rid);
     CHAT.ui = { ta, grow, rid }; chatEpWire(rid);
-    $("#chat-clip").addEventListener("click", () => { menu.hidden = !menu.hidden; if (!menu.hidden) translateNow(menu); });
-    menu.addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (!b) return; menu.hidden = true; $(b.dataset.pick === "photo" ? "#chat-ph" : "#chat-file").click(); });
-    $("#chat-ph").addEventListener("change", async (e) => { menu.hidden = true; const files = [...e.target.files]; e.target.value = ""; if (files.length) await chatPhotos(rid, files, ta, grow); });
-    $("#chat-file").addEventListener("change", async (e) => { menu.hidden = true; const f = e.target.files[0]; e.target.value = ""; if (f) await chatFile(rid, f); });
+    $("#chat-clip").addEventListener("click", () => chatMenuShow(menu.hidden));
+    menu.addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (!b) return; const k = b.dataset.pick; chatMenuShow(false);
+      if (CHAT_REC[k]) chatPickRec(rid, k); else $(k === "camera" ? "#chat-cam" : k === "photo" ? "#chat-ph" : "#chat-file").click(); });
+    ["#chat-ph", "#chat-cam"].forEach((k) => $(k).addEventListener("change", async (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) await chatPhotos(rid, files, ta, grow); }));
+    $("#chat-file").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await chatFile(rid, f); });
     $("#chat-info").addEventListener("click", () => chatInfo(rid));
   }
   function chatPlay(v) {
@@ -4723,7 +4778,8 @@
     const p = document.createElement("div"); p.className = "cm-pop" + (cls ? " " + cls : ""); p.id = "cm-pop"; p.innerHTML = html;
     room.appendChild(bg); room.appendChild(p); translateNow(p);
     const rr = room.getBoundingClientRect(), ar = anchor.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
-    let top = ar.top - rr.top - ph - 8; if (top < 60) top = ar.bottom - rr.top + 8;
+    const lift = p.querySelector(".pop-c"); // phone: the held message stays where it is, between the reactions and the list
+    let top = lift ? ar.top - rr.top - lift.offsetTop : ar.top - rr.top - ph - 8; if (!lift && top < 60) top = ar.bottom - rr.top + 8;
     top = Math.max(8, Math.min(top, rr.height - ph - 8));
     const right = !!anchor.closest(".cm.me");
     let left = right ? ar.right - rr.left - pw : ar.left - rr.left; left = Math.max(8, Math.min(left, rr.width - pw - 8));
@@ -4739,22 +4795,30 @@
     const u = me(); if (!m || m.removed_at || m._pending || m.kind === "system" || !chatMem(m.room_id, u.id)) return;
     const own = m.sender_id === u.id;
     const on = new Set(chatRx().filter((x) => x.message_id === m.id && x.staff_id === u.id && !x.removed_at).map((x) => x.emoji));
-    const html = `<div class="rx-bar">${CHAT_QUICK.map((e) => `<button type="button" class="rx-q${on.has(e) ? " on" : ""}" data-rq="${esc(e)}" aria-label="React">${esc(e)}</button>`).join("")}<button type="button" class="rx-q rx-plus" data-rq="+" aria-label="More emoji">+</button></div>`
-      + (own ? `<div class="cm-pop-acts">${m.kind === "text" ? `<button type="button" data-pa="edit">Edit</button>` : ""}<button type="button" class="danger" data-pa="del">Delete</button></div>` : "");
+    const txt = m.kind !== "sticker" && m.kind !== "voice" ? String(m.body || "").trim() : "", li = (k, ic, l, c) => `<button type="button" data-pa="${k}"${c ? ` class="${c}"` : ""}>${svgI(ic)}<span>${l}</span></button>`;
+    const acts = (txt ? li("copy", "copy", "Copy text") : "") + (txt && canAssignTasks(u) ? li("task", "requests", "Make a task from this") : "") + (chatRxGroups(m, u).length ? li("who", "people", "See who reacted") : "")
+      + (own && m.kind === "text" ? li("edit", "pen", "Edit") : "") + (own ? li("del", "trash", "Delete", "danger") : "");
+    let lift = "";
+    if (isPhoneView()) { const c = anchor.cloneNode(true); c.querySelectorAll("audio, .cm-fail").forEach((x) => x.remove()); c.style.width = Math.ceil(anchor.getBoundingClientRect().width) + "px"; lift = `<div class="cm ${own ? "me" : "them"} pop-c" inert>${c.outerHTML}</div>`; }
+    const html = `<div class="rx-bar">${CHAT_QUICK.map((e) => `<button type="button" class="rx-q${on.has(e) ? " on" : ""}" data-rq="${esc(e)}" aria-label="React">${esc(e)}</button>`).join("")}<button type="button" class="rx-q rx-plus" data-rq="+" aria-label="More emoji">+</button></div>` + lift + (acts ? `<div class="cm-pop-acts">${acts}</div>` : "");
     chatPopShow(html, anchor, (b) => {
       chatPopClose();
       if (b.dataset.rq === "+") { chatEpOpen("react", m.id); return; }
       if (b.dataset.rq) { chatReact(m, b.dataset.rq); return; }
-      const cur = byId("chat_messages", m.id); if (!cur || cur.sender_id !== me().id || cur.removed_at) return;
+      const cur = byId("chat_messages", m.id); if (!cur || cur.removed_at) return;
+      if (b.dataset.pa === "copy") { Promise.resolve().then(() => navigator.clipboard.writeText(txt)).then(() => toast("Copied")).catch(() => toast("Could not copy", true)); return; }
+      if (b.dataset.pa === "task") { const r = byId("chat_rooms", cur.room_id) || {}; newTask(me(), "", { title: txt.replace(/\s+/g, " ").slice(0, 160), project_id: r.project_id || "" }); return; }
+      if (b.dataset.pa === "who") { chatRxWho(cur.id, "", anchor); return; }
+      if (cur.sender_id !== me().id) return;
       if (b.dataset.pa === "edit" && cur.kind === "text") chatEdit(cur);
       if (b.dataset.pa === "del") chatDeleteAsk(cur);
-    }, "", held);
+    }, "msg", held);
   }
   function chatRxWho(mid, e, anchor, held) {
     const u = me(), m = byId("chat_messages", mid); if (!m || m.removed_at) return;
-    const g = chatRxGroups(m, u).find((x) => x.e === e); if (!g) return;
-    const html = `<div class="rx-who"><div class="rx-who-h"><span class="rx-e">${esc(e)}</span><b>${g.who.length}</b></div>${g.who.map((id) => { const s = byId("staff", id) || { name: "?" };
-      return `<div class="rx-who-r">${avatar(s, "av")}<span>${id === u.id ? "You" : esc(s.name)}</span></div>`; }).join("")}</div>`;
+    const gs = chatRxGroups(m, u).filter((x) => !e || x.e === e); if (!gs.length) return; // no emoji given = everyone who reacted
+    const html = gs.map((g) => `<div class="rx-who"><div class="rx-who-h"><span class="rx-e">${esc(g.e)}</span><b>${g.who.length}</b></div>${g.who.map((id) => { const s = byId("staff", id) || { name: "?" };
+      return `<div class="rx-who-r">${avatar(s, "av")}<span>${id === u.id ? "You" : esc(s.name)}</span></div>`; }).join("")}</div>`).join("");
     chatPopShow(html, anchor, null, "who", held);
   }
   document.addEventListener("keydown", (e) => {
@@ -4810,7 +4874,7 @@
     }
   }
   function chatEpOpen(mode, target) {
-    const ep = $("#chat-ep"), box = $("#chat-msgs"); if (!ep) return;
+    const ep = $("#chat-ep"), box = $("#chat-msgs"); if (!ep) return; chatMenuShow(false);
     const near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     EMO.mode = mode === "react" ? "react" : "insert"; EMO.target = target || "";
     ep.hidden = false; const b = $("#chat-emo"); if (b) { b.classList.add("on"); b.setAttribute("aria-expanded", "true"); }
@@ -4844,7 +4908,7 @@
       else chatEpOpen("insert");
     });
     // a tap on the box to type brings the phone keyboard back instead of the panel
-    ta.addEventListener("focus", () => { if (!ep.hidden && isPhoneView()) chatEpClose(); });
+    ta.addEventListener("focus", () => { if (isPhoneView()) { chatMenuShow(false); if (!ep.hidden) chatEpClose(); } });
     ep.addEventListener("mousedown", (e) => { if (!e.target.closest("input")) e.preventDefault(); }); // the cursor stays in the message box
     ep.addEventListener("click", (e) => {
       const t = e.target.closest("[data-ept]"); if (t) { EMO.tab = t.dataset.ept; chatEpRender(); return; }
@@ -4914,12 +4978,36 @@
     const u = me(), r = chatRoom(rid, u); if (!r) return;
     const mine = chatMem(rid, u.id), admin = r.kind === "group" && mine && mine.role === "admin";
     const mem = chatMembers(rid).map((x) => [x, byId("staff", x.staff_id)]).filter(([, s]) => s).sort((a, b) => a[1].name.localeCompare(b[1].name));
-    openModal("Chat info", `<div class="ci-head">${chatAv(r, u, true)}<b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></div>
-      <label class="ci-mute"><input type="checkbox" id="ci-mute"${mine && mine.muted ? " checked" : ""}><span><b>Mute this chat</b><small>No red number for this chat</small></span></label>
-      <h4>Members (${mem.length})</h4><div class="cp-list">${mem.map(([x, s]) => `<div class="cp-row">${chatPersonRow(s, x.role === "admin" ? " · Admin" : "")}${admin && s.id !== u.id ? `<button type="button" class="btn small danger" data-act="${act(() => chatRemoveMember(rid, x.id))}">Remove</button>` : ""}</div>`).join("")}</div>
+    const p = r.kind === "project" && byId("projects", r.project_id), on = mem.filter(([, x]) => x.id !== u.id && chatOnline(x.id)).length;
+    const sub = r.kind === "direct" ? esc(chatSub(r, u)) : (p ? `<span class="notr">${esc(p.code)}</span> · ` : "") + `<span>${mem.length + (mem.length === 1 ? " member" : " members")}</span>` + (on ? ` · <span>${on} online now</span>` : "");
+    openModal("Chat info", `<div class="ci-head">${chatAv(r, u, true)}<b${r.kind === "direct" ? "" : ' class="notr"'}>${esc(chatTitle(r, u))}</b><small>${sub}</small></div>
+      <label class="ci-box ci-mute"><span class="ci-ic">${svgI("bell")}</span><span><b>Alerts from this chat</b><small>Off: no red number and no alerts, except when someone mentions you</small></span><input type="checkbox" role="switch" id="ci-mute"${mine && mine.muted ? "" : " checked"}></label>
+      <div id="ci-files"></div>
+      <section class="ci-box"><h4>Members (${mem.length})</h4><div class="ci-mem">${mem.map(([x, s]) => `<div class="cp-row">${chatPersonRow(s, x.role === "admin" ? " · Admin" : "")}${chatOnline(s.id) ? '<em class="ci-on">Online</em>' : ""}${admin && s.id !== u.id ? `<button type="button" class="btn small danger" data-act="${act(() => chatRemoveMember(rid, x.id))}">Remove</button>` : ""}</div>`).join("")}</div></section>
       ${admin ? `<div class="form-actions">${btn("Add people", () => chatAddPeople(rid), "primary")}</div>` : ""}`, (m) => {
-      $("#ci-mute", m).addEventListener("change", async (e) => { try { await Store.update("chat_members", mine.id, { muted: e.target.checked }); chatPaint(); } catch (x) { toast(chatErr(x), true); } });
+      $("#ci-mute", m).addEventListener("change", async (e) => { const c = e.target; try { await Store.update("chat_members", mine.id, { muted: !c.checked }); chatPaint(); } catch (x) { c.checked = !c.checked; toast(chatErr(x), true); } });
+      chatInfoFiles(rid, $("#ci-files", m));
     });
+  }
+  // v125: the photos and files of this chat (newest 200 messages with one; the ones already here show first)
+  async function chatInfoFiles(rid, box) {
+    if (!box) return; const all = { photo: false, file: false }; let rows = chatMsgs(rid).filter((x) => !x._pending && !x._failed);
+    const paint = () => {
+      const live = rows.filter((x) => !x.removed_at).sort((a, b) => tms(b.created_at) - tms(a.created_at)), att = (k) => [].concat(...live.filter((x) => x.kind === k).map((x) => (Array.isArray(x.attachments) ? x.attachments : []).filter((a) => a && typeof a === "object").map((a) => [a, x])));
+      const ph = att("photo").map(([a]) => a.ref).filter((x) => chatRefOk(x, "image")), fl = att("file").map(([a, x]) => [a, chatFileHref(a.ref), x]).filter((x) => x[1]);
+      const more = (k, n, few) => (n > few ? `<button type="button" class="ci-all" data-all="${k}">${all[k] ? "Show less" : "See all"}</button>` : "");
+      box.innerHTML = (ph.length ? `<section class="ci-box"><h4><span>Photos</span>${more("photo", ph.length, 6)}</h4><div class="ci-ph">${ph.slice(0, all.photo ? 200 : 6).map((x, i) => `<button type="button" data-ph="${i}" aria-label="Open photo ${i + 1}"><img src="${esc(x)}" alt="Photo ${i + 1}" loading="lazy"></button>`).join("")}</div></section>` : "")
+        + (fl.length ? `<section class="ci-box"><h4><span>Files</span>${more("file", fl.length, 3)}</h4>${fl.slice(0, all.file ? 200 : 3).map(([a, h, x]) => `<a class="cm-file" href="${esc(h)}" target="_blank" rel="noopener" download="${esc(a.name || "file")}">${svgI("doc")}<span><b class="notr">${esc(a.name || "File")}</b><small>${esc(chatSize(a.size))} · ${esc(fmtDate(dateInPP(x.created_at)))}</small></span></a>`).join("")}</section>` : "");
+      box._ph = ph; translateNow(box);
+    };
+    box.addEventListener("click", (e) => { const a = e.target.closest("[data-all]"); if (a) { all[a.dataset.all] = !all[a.dataset.all]; paint(); return; } const b = e.target.closest("[data-ph]"); if (b) lightbox(box._ph, Number(b.dataset.ph) || 0); });
+    paint();
+    if (Store.mode !== "supabase" || !Store.client || offlineNow()) return;
+    try { // read for this window only: never mixed into the conversation (its "Load older messages" goes by the oldest one here)
+      const { data, error } = await Store.client.from("chat_messages").select("*").eq("room_id", rid).in("kind", ["photo", "file"]).order("created_at", { ascending: false }).limit(200);
+      if (error || !Array.isArray(data) || !document.body.contains(box)) return;
+      const ids = new Set(data.map((x) => x.id)); rows = data.concat(rows.filter((x) => !ids.has(x.id))); paint();
+    } catch (e) { /* the ones already here stay */ }
   }
   const chatIsAdmin = (rid) => { const r = byId("chat_rooms", rid), m = chatMem(rid, state.user); return !!r && r.kind === "group" && !!m && m.role === "admin"; };
   async function chatRemoveMember(rid, mid) {
@@ -4951,7 +5039,7 @@
     const u = me(); await chatSync();
     const ix = chatIndex(u), rooms = ix.rooms.slice().sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
     const rowsH = (k) => rooms.filter((r) => !k || chatTitle(r, u).toLowerCase().includes(k)).map((r) => `<button type="button" class="cp-row" data-to="${esc(r.id)}">${chatAv(r, u)}<span><b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></span></button>`).join("") || '<div class="empty">No chats yet</div>';
-    openModal("Send to chat", `<div class="cm-rec share"><span class="cm-rl">🔗 <span class="notr">${esc(label)}</span></span></div>
+    openModal("Send to chat", `<div class="cm-rec share"><span class="cm-ri">${svgI(CHAT_REC_IC[tbl] || "docs")}</span><span class="cm-rl notr">${esc(label)}</span></div>
       <label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
       <label class="cl-search cp-q">${svgI("search")}<input id="cs-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label><div class="cp-list" id="cs-list">${rowsH("")}</div>`, (m) => {
       const l = $("#cs-list", m);
@@ -5878,7 +5966,7 @@
   // v40: designers work for every project, even when they are not listed on its team: they choose from all company projects
   const allActiveProjects = () => db.projects.filter((p) => !p.archived_on).map((p) => [p.id, p.code + " " + p.name]);
   const taskProjectOptions = (u) => { const own = projectOptions(u); return isDesigner(u) || !own.length ? allActiveProjects() : own; };
-  function newTask(u, forWho) {
+  function newTask(u, forWho, from) { // from (v125) = {title, project_id}: a task made from a chat message
     const rowHtml = () => `<div class="mt-row"><input class="mt-title" list="task-presets" placeholder="Pick or type a task" aria-label="Task" autocomplete="off">
       <select class="mt-who" aria-label="Assign to"></select><input class="mt-due" type="date" value="${today()}" aria-label="Deadline">
       <select class="mt-pri" aria-label="Priority"><option>Normal</option><option>High</option></select><button type="button" class="btn small mt-rm" aria-label="Remove task">×</button></div>`;
@@ -5892,7 +5980,7 @@
       <div class="mt-picks" hidden></div>
       <p class="muted small">Each person gets an alert for their task as soon as you save.</p>`;
     formModal("New tasks", [
-      { name: "project_id", label: "Project", type: "select", options: taskProjectOptions(u).concat([[OTHER_PROJECT, "Other project (type the name)"]]), required: true, value: state.project }
+      { name: "project_id", label: "Project", type: "select", options: taskProjectOptions(u).concat([[OTHER_PROJECT, "Other project (type the name)"]]), required: true, value: (from && from.project_id) || state.project }
     ], async (v) => {
       if (!canAssignTasks(u)) throw new Error("You can't give out tasks.");
       const m = document.getElementById("mform"), own = selfTasksOnly(u), pname = (m.querySelector("#mt-pname") || { value: "" }).value.trim();
@@ -5905,7 +5993,7 @@
       const where = v.project_id === OTHER_PROJECT ? { project_id: "", project_name: pname } : { project_id: v.project_id, project_name: "" };
       for (const r of rows) await save("tasks", Object.assign({}, where, { status: "To do", created_by: u.id }, r), "New task: " + r.title);
       toast(rows.length === 1 ? "1 task assigned" : rows.length + " tasks assigned");
-    }, "Save and assign", { extraHtml: extra, onReady: (m) => {
+    }, "Save and assign", { extraHtml: extra, noDraft: !!from, onReady: (m) => {
       m.querySelector(".modal").classList.add("wide");
       const ps = m.querySelector('select[name="project_id"]'), box = m.querySelector(".mt-rows"), picks = m.querySelector(".mt-picks");
       const pidNow = () => (ps.value === OTHER_PROJECT ? "" : ps.value);
@@ -5916,6 +6004,7 @@
         if (typeof translateNow === "function") translateNow(sel); };
       const addRow = (title) => { box.insertAdjacentHTML("beforeend", rowHtml()); const r = box.lastElementChild; fillWho(r.querySelector(".mt-who")); if (title) r.querySelector(".mt-title").value = title; if (typeof translateNow === "function") translateNow(r); return r; };
       box.querySelectorAll(".mt-who").forEach(fillWho);
+      if (from && from.title) box.querySelector(".mt-title").value = from.title;
       if (forWho) { const w = box.querySelector(".mt-who"); if (w && [...w.options].some((o) => o.value === forWho)) { w.value = forWho; w.dispatchEvent(new Event("change", { bubbles: true })); } } // v62: Give a task from the designers' panel
       box.addEventListener("change", (e) => { const w = e.target.closest(".mt-who"); if (!w) return; w.closest(".mt-row").querySelector(".mt-title").setAttribute("list", isDesignStaff(w.value) ? "task-presets-design" : "task-presets"); });
       const pnBox = m.querySelector(".mt-pname"), showPn = () => { pnBox.hidden = ps.value !== OTHER_PROJECT; };
@@ -10246,6 +10335,10 @@
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
     play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+    gallery: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4 16 5-5 5 5 2-2 4 4"/><circle cx="15" cy="9" r="1.2"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+    pen: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     back: '<path d="M15 18l-6-6 6-6"/>',
@@ -13018,6 +13111,7 @@
     const tabbar = `<nav class="tabbar" aria-label="Quick menu">${tabs.slice(0, 3).map(([r, l]) => `<a href="#${r}" class="${r === route ? "on" : ""}" data-badge="${r}">${svgI(r)}<span>${l}</span>${nb(r, mods[r])}</a>`).join("")}
       ${canChat(u) ? `<a href="#chat" class="${route === "chat" ? "on" : ""}" data-badge="chat">${svgI("chat")}<span>Chat</span>${nb("chat", mods.chat)}</a>` /* v103: Chat replaces Alerts; the bell is at the top */ : `<button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>`}
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${(medalInfo(u) || {}).tier ? `<span class="tb-me">${avatarM(u, "av")}</span>` : svgI("menu")}<span>Menu</span></button></nav>`;
+    document.body.classList.toggle("chat-pg", route === "chat");
     document.body.classList.toggle("chat-in", route === "chat" && !!state.chatRoom);
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
