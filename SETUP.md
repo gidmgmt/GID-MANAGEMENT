@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 126
+- Chat: Reply to a message. Hold a message (right click on a computer) and choose Reply. The answer shows who and what it answers; a tap on that line goes to the first message. It works for text, photos, files, voice, stickers and records.
+- If the first message is deleted, the answer says "Message deleted". Its words are not kept in the answer.
+- Do these **in this order**: (1) run `supabase/update-v126.sql` (its answer must be true and 1); (2) put the v126 app online. Phones still on version 125 keep working in between.
+- To go back: put version 125 online again, then run `supabase/undo-v126.sql`. No message is changed either way.
+- No Reset demo needed.
+
 ## Version 125
 - New look for Chat (design 1 "Fresh", chosen by Jack), on phone and computer, light and dark, English and Khmer.
 - The chat list: people on top (online first, a tap opens a private chat), larger buttons, and the project name instead of the code. The code is in Chat info.

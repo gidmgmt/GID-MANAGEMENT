@@ -1884,3 +1884,8 @@ window.GID_KM_PATTERNS.unshift(
   [/^(\d+) online now$/, (m) => "កំពុងអនឡាញ " + m[1] + " នាក់"],
   [/^(\d+) member$/, (m) => "សមាជិក " + m[1] + " នាក់"]
 );
+
+// v126: Chat, reply to a message
+Object.assign(window.GID_KM, {
+  "Reply": "ឆ្លើយតប", "Cancel reply": "បោះបង់ការឆ្លើយតប", "Message not available": "សារមិនមានទៀតទេ", "This message is too old to show here.": "សារនេះចាស់ពេក មិនអាចបង្ហាញនៅទីនេះបានទេ។"
+});

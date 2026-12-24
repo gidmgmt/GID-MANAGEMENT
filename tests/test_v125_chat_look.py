@@ -65,7 +65,7 @@ async def phone(b):
     # hold menu
     await pg.fill("#chat-in", "Paint level 3 corridor"); await pg.click("#chat-send"); await pg.wait_for_timeout(400)
     mine = await pg.evaluate(f"{DB}.chat_messages.filter((x) => x.body === 'Paint level 3 corridor').pop().id")
-    await hold(pg, mine); check(await acts(pg) == ["copy", "task", "edit", "del"], "my text: copy, task, edit, delete")
+    await hold(pg, mine); check(await acts(pg) == ["reply", "copy", "task", "edit", "del"], "my text: reply, copy, task, edit, delete")
     check(await pg.locator("#cm-pop .pop-c .cb").count() == 1, "phone: the held message is shown")
     await pg.locator("#cm-pop [data-pa=copy]").click(); await pg.wait_for_timeout(200)
     check(await pg.evaluate("window.__copied") == "Paint level 3 corridor", "Copy text")
