@@ -32,6 +32,11 @@
 
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) SETTINGS.durationMs = 1800;
+  // v128 (asked by Jack): people who are signed in see a SHORT intro made for about 1 second: dots fly into the logo, the name
+  // comes up, the page opens. Nobody signed in on this phone: the full intro above, unchanged. The short one moves only with
+  // CSS transforms and opacity, so it stays smooth while the phone is busy starting the app.
+  var saved = function (k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k); } catch (e) { return ""; } };
+  var short = !reduce && !!(saved("gid-session") || saved("gid-pass"));
 
   if (!document.getElementById("gs-font")) {
     var lf = document.createElement("link");
@@ -41,9 +46,9 @@
   }
 
   // timing (seconds) — when the solid logo appears and the text starts
-  var T_LOGO = 2.35, T_TEXT = 2.55;
+  var T_LOGO = short ? 0.46 : 2.35, T_TEXT = short ? 0.5 : 2.55;
 
-  var css = `
+  var css = (`
 #gid-splash{position:fixed;inset:0;z-index:2147483000;overflow:hidden;display:flex;align-items:center;justify-content:center;
   background:radial-gradient(120% 90% at 50% 45%,#12331f 0%,#081a10 45%,#030a06 100%);color:#eaf3ec;
   font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;
@@ -97,7 +102,27 @@
 @keyframes gsChip{to{opacity:1;transform:none}}
 @media (max-width:480px){#gid-splash .gs-services{gap:6px}#gid-splash .gs-chip{font-size:9.5px;letter-spacing:.12em;padding:5px 9px}}
 @media (prefers-reduced-motion:reduce){#gid-splash *{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
-`.replace(/LOGO_URL/g, LOGO);
+` + (short ? `
+#gid-splash{transition:opacity .32s ease-out}
+#gid-splash .gs-grid{animation:gsIn .5s ease forwards}
+#gid-splash .gs-aura{animation-duration:.7s}
+#gid-splash .gs-logo{filter:none;transform:scale(.94);animation:gsPop .34s ${T_LOGO}s cubic-bezier(.2,.9,.3,1.25) forwards}
+#gid-splash .gs-ring{animation-duration:.7s}
+#gid-splash .gs-dot{position:absolute;border-radius:50%;opacity:0;will-change:transform,opacity;animation:gsFly .5s cubic-bezier(.16,.8,.3,1) both,gsGone .22s ${T_LOGO + 0.1}s ease-out forwards}
+#gid-splash .gs-title .ch{filter:none;transform:translateY(10px);animation-duration:.28s}
+#gid-splash .gs-rule{width:min(280px,70vw);transform:scaleX(0);animation:gsRuleS .34s ${T_TEXT + 0.18}s cubic-bezier(.2,.8,.2,1) forwards}
+#gid-splash .gs-sub{letter-spacing:.38em;animation:gsIn .3s ${T_TEXT + 0.2}s ease forwards}
+#gid-splash .gs-bottom{animation:gsIn .3s .1s ease forwards}
+#gid-splash .gs-bar{width:38%;transform:translateX(-110%);transition:none;animation:gsGlide 1.1s .1s cubic-bezier(.45,0,.55,1) infinite}
+#gid-splash.gs-exit .gs-stage{transform:scale(1.06);transition:transform .32s ease-in}
+#gid-splash.gs-exit .gs-logo{animation:none;opacity:1;transform:none}
+#gid-splash.gs-exit .gs-stage>*:not(.gs-markbox){opacity:1!important}
+@keyframes gsPop{to{opacity:1;transform:none}}
+@keyframes gsFly{from{opacity:0;transform:translate(var(--x),var(--y)) scale(.5)}35%{opacity:1}to{opacity:1;transform:none}}
+@keyframes gsGone{to{opacity:0}}
+@keyframes gsRuleS{to{transform:none}}
+@keyframes gsGlide{to{transform:translateX(275%)}}
+` : "")).replace(/LOGO_URL/g, LOGO);
 
   var style = document.createElement("style");
   style.id = "gid-splash-style"; style.textContent = css;
@@ -108,7 +133,8 @@
       return '<span class="ch" style="animation-delay:' + (start + i * step).toFixed(2) + 's">' + c + "</span>";
     }).join("");
   }
-  var chips = SETTINGS.services.map(function (s, i) {
+  var LS = short ? 0.018 : 0.06; // seconds between two letters
+  var chips = short ? "" : SETTINGS.services.map(function (s, i) {
     return '<span class="gs-chip" style="animation-delay:' + (T_TEXT + 1.05 + i * 0.13).toFixed(2) + 's">' + s + "</span>";
   }).join("");
 
@@ -118,18 +144,18 @@
   root.setAttribute("aria-label", "Loading GID " + SETTINGS.appName);
   root.innerHTML =
     '<div class="gs-grid"></div><div class="gs-aura"></div><canvas></canvas>' +
-    (SETTINGS.allowSkip ? '<div class="gs-skip">Tap to skip</div>' : "") +
+    (SETTINGS.allowSkip && !short ? '<div class="gs-skip">Tap to skip</div>' : "") +
     '<div class="gs-stage">' +
       '<div class="gs-markbox"><span class="gs-ring"></span><div class="gs-logo"></div></div>' +
-      '<h1 class="gs-title"><span class="w gs-green">' + letters("GREEN", T_TEXT, 0.06) + "</span>" +
-        '<span class="w gs-rest">' + letters("IN", T_TEXT + 0.3, 0.06) + "</span>" +
-        '<span class="w gs-rest">' + letters("DESIGN", T_TEXT + 0.42, 0.06) + "</span></h1>" +
+      '<h1 class="gs-title"><span class="w gs-green">' + letters("GREEN", T_TEXT, LS) + "</span>" +
+        '<span class="w gs-rest">' + letters("IN", T_TEXT + LS * 5, LS) + "</span>" +
+        '<span class="w gs-rest">' + letters("DESIGN", T_TEXT + LS * 7, LS) + "</span></h1>" +
       '<div class="gs-rule"></div><div class="gs-sub">Interior &amp; Exterior</div>' +
-      '<div class="gs-services">' + chips + "</div>" +
+      (short ? "" : '<div class="gs-services">' + chips + "</div>") +
     "</div>" +
     '<div class="gs-bottom"><div class="gs-app">GID ' + SETTINGS.appName + "</div>" +
       '<div class="gs-track"><div class="gs-bar"></div></div>' +
-      '<div class="gs-meta"><span class="gs-status">' + SETTINGS.statusSteps[0] + '</span><span class="gs-pct">0%</span></div>' +
+      (short ? "" : '<div class="gs-meta"><span class="gs-status">' + SETTINGS.statusSteps[0] + '</span><span class="gs-pct">0%</span></div>') +
     "</div>";
 
   var prevOverflow = document.documentElement.style.overflow;
@@ -259,6 +285,7 @@
   var done = false;
   function finish() {
     if (done) return; done = true;
+    if (short) { root.classList.add("gs-exit"); setTimeout(gone, 330); return; }
     // burst the logo back into particles
     var b = root.querySelector(".gs-logo").getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
     parts.forEach(function (p) {
@@ -268,18 +295,30 @@
     });
     phase = "exit";
     root.classList.add("gs-exit");
-    setTimeout(function () {
-      cancelAnimationFrame(raf); root.remove(); style.remove();
-      document.documentElement.style.overflow = prevOverflow;
-      window.dispatchEvent(new CustomEvent("gid:splash-done"));
-    }, 850);
+    setTimeout(gone, 850);
   }
+  function gone() {
+    cancelAnimationFrame(raf); root.remove(); style.remove();
+    document.documentElement.style.overflow = prevOverflow;
+    window.dispatchEvent(new CustomEvent("gid:splash-done"));
+  }
+  // the short intro: about 60 dots taken from the logo itself, each flying in to its own place
+  function shortDots() {
+    var box = root.querySelector(".gs-markbox"), o = box.getBoundingClientRect(), all = buildTargets(), n = Math.min(60, all.length), far = Math.min(W0(), 520) * 0.62, html = "";
+    for (var i = 0; i < n; i++) {
+      var t = all[Math.floor((i + Math.random()) * all.length / n)], a = Math.random() * 6.283, r = far * (0.5 + Math.random() * 0.6), z = (4 + Math.random() * 4).toFixed(1);
+      html += '<i class="gs-dot" style="left:' + (t.x - o.left - z / 2).toFixed(1) + "px;top:" + (t.y - o.top - z / 2).toFixed(1) + "px;width:" + z + "px;height:" + z + "px;background:" + t.c +
+        ";--x:" + (Math.cos(a) * r).toFixed(0) + "px;--y:" + (Math.sin(a) * r).toFixed(0) + 'px"></i>';
+    }
+    box.insertAdjacentHTML("beforeend", html);
+  }
+  function W0() { return root.clientWidth || 390; }
 
   function start() {
     cv = root.querySelector("canvas"); ctx = cv.getContext("2d");
     t0 = performance.now();
-    initProgress();
-    img.onload = function () {
+    if (short) img.onload = shortDots; else initProgress();
+    if (!short) img.onload = function () {
       setup();
       window.addEventListener("resize", setup);
       // re-measure once the title font has loaded (the logo may shift slightly)
@@ -290,13 +329,13 @@
     root.addEventListener("pointermove", function (e) { pointer.x = e.clientX; pointer.y = e.clientY; });
     root.addEventListener("pointerleave", function () { pointer.x = pointer.y = -9999; });
     setTimeout(finish, SETTINGS.durationMs);
-    // v127: signed-in staff: leave as soon as the first page is ready (at least 0.9 s, so it never flashes)
-    var began = Date.now(), early = function () { setTimeout(finish, Math.max(0, 900 - (Date.now() - began))); };
+    // v127: signed-in staff: leave as soon as the first page is ready (at least 1 s, so the short intro is complete)
+    var began = Date.now(), early = function () { setTimeout(finish, Math.max(0, 1000 - (Date.now() - began))); };
     if (window.GID_APP_READY) early(); else window.addEventListener("gid:app-ready", early, { once: true });
     if (SETTINGS.allowSkip) setTimeout(function () {
       root.addEventListener("click", finish);
       window.addEventListener("keydown", finish, { once: true });
-    }, 700);
+    }, short ? 100 : 700);
   }
 
   // start once everything above is ready

@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 128
+- Photos a person has already seen are kept on that phone and open at once the next time, also with no internet. A photo the person sends is kept straight away.
+- They are deleted when the person signs out, when someone else signs in on that phone, and when the person's role, a permission or the price switch changes. Photos not opened for 30 days go, and at most 150 MB is used. PDFs and voice messages are not kept.
+- A new short intro for people who are signed in: the dots fly into the logo and the name appears in about 1 second, then GID opens. Before the sign-in screen the full intro plays as before.
+- No database change. No Reset demo needed. To go back: put version 127 online again under a new number.
+
 ## Version 127
 - GID opens much faster on a phone that has used it before: the last saved data shows first, then the newest data replaces it a moment later. A button tapped in that moment waits for the newest data.
 - The sign-in is still checked first. If prices were hidden, or the person's role or permissions changed, the saved copy is deleted and everything is read again. Signing out deletes it, as before.

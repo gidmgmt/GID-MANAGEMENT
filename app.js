@@ -839,12 +839,15 @@
       const nm = String(name || "file").replace(/[^\w.-]+/g, "_"), kind = nm.replace(/[-.].*$/, "").toLowerCase();
       const folder = [projLabel(UPLOAD_PROJECT) || "General", UPLOAD_FOLDER[kind] || ROUTE_FOLDER[state.route] || "Files", today().slice(0, 7)].join("/");
       const j = await filesCall("/upload", { headers: { "content-type": blob.type || "application/octet-stream", "x-file-name": today() + "-" + uid().slice(0, 6) + "-" + nm, "x-folder": folder }, body: blob });
+      PHOTOS.put(j.ref || "od:" + j.id, blob).catch(() => {}); // v128: the sender sees his own photo at once
       return j.ref || "od:" + j.id;
     }
     const path = today() + "/" + uid() + "-" + String(name || "file").replace(/[^\w.-]+/g, "_");
     const { error } = await Store.client.storage.from(BUCKET).upload(path, blob, { contentType: blob.type });
     if (error) throw new Error("Upload failed: " + error.message);
-    return Store.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    const pub = Store.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    PHOTOS.put(pub, blob).catch(() => {});
+    return pub;
   }
   // od: references → short private links (cached for 25 minutes), for pictures, links and backgrounds on screen and in PDFs
   const OD_CACHE = new Map(); // full reference ("od:…" or "gd:…") → { url, exp }
@@ -866,17 +869,79 @@
       cloud.forEach((r) => { const url = (j.urls || {})[r] || (r.startsWith("od:") && (j.urls || {})[r.slice(3)]); if (url) OD_CACHE.set(r, { url, exp: now + 25 * 60000 }); });
     } catch (e) { /* shown as a broken picture; tried again next time */ } }
   }
+  // ---------- v128 (speed, asked by Jack): photos already seen are kept on this phone ----------
+  // IndexedDB "gid-photos": key <staff>|<reference>. Only pictures, only staff accounts, only shown when a record on screen carries
+  // the reference. All deleted with the saved copy of the data: sign-out, refused sign-in, another person, a role / permission / price change.
+  const PHOTOS = {
+    db: null, url: new Map(), gen: 0, waiting: [], running: 0, busy: new Set(), MAX: 150 * 1048576, ONE: 4 * 1048576, DAYS: 30,
+    ok: () => SNAP.ok(),
+    open() {
+      if (!this.db) this.db = new Promise((res) => { try { const r = indexedDB.open("gid-photos", 1);
+        r.onupgradeneeded = () => { r.result.createObjectStore("p"); r.result.createObjectStore("m"); }; r.onsuccess = () => res(r.result); r.onerror = r.onblocked = () => res(null); } catch (e) { res(null); } });
+      return this.db;
+    },
+    async tx(mode, fn) {
+      const d = await this.open(); if (!d) return null;
+      return new Promise((res) => { try { const t = d.transaction(["p", "m"], mode), out = fn(t.objectStore("p"), t.objectStore("m")); t.oncomplete = () => res(out); t.onerror = t.onabort = () => res(null); } catch (e) { res(null); } });
+    },
+    // the photos of these references that are on the phone get their address (no network)
+    async load(refs) {
+      if (!this.ok()) return;
+      const who = offWho(), gen = this.gen, need = [...new Set(refs)].filter((r) => isRef(r) && !this.url.has(r)); if (!need.length) return;
+      const got = await this.tx("readonly", (p) => need.map((r) => p.get(who + "|" + r))); if (!got || gen !== this.gen || who !== offWho()) return;
+      const hit = []; got.forEach((q, i) => { const b = q.result; if (b && !this.url.has(need[i])) { this.url.set(need[i], URL.createObjectURL(b)); hit.push(need[i]); } });
+      if (hit.length) this.tx("readwrite", (p, m) => { hit.forEach((r) => { const q = m.get(who + "|" + r); q.onsuccess = () => { if (q.result && gen === this.gen) m.put({ at: Date.now(), size: q.result.size }, who + "|" + r); }; }); });
+    },
+    async put(ref, blob) {
+      if (!this.ok() || !isRef(ref) || !blob || !/^image\/(jpe?g|png|webp|gif)$/i.test(blob.type) || !blob.size || blob.size > this.ONE) return;
+      const k = offWho() + "|" + ref, gen = this.gen; await this.open(); if (gen !== this.gen || !this.ok()) return;
+      await this.tx("readwrite", (p, m) => { p.put(blob, k); m.put({ at: Date.now(), size: blob.size }, k); });
+      clearTimeout(this.t); this.t = setTimeout(() => this.tidy(), 20000);
+    },
+    // a picture has just been shown from its short link: keep it (the browser still has it, so it is not downloaded twice)
+    keep(ref, link) { if (!this.ok() || this.url.has(ref) || this.busy.has(ref)) return; this.busy.add(ref); this.waiting.push([ref, link, this.gen]); this.next(); },
+    async next() {
+      if (this.running >= 2 || !this.waiting.length) return;
+      this.running++; const [ref, link, gen] = this.waiting.shift();
+      try { const r = await fetch(link, { mode: "cors", credentials: "omit", cache: "force-cache" }); if (r.ok) { const b = await r.blob(); if (gen === this.gen) await this.put(ref, b); } } catch (e) { /* kept next time */ }
+      this.running--; if (gen === this.gen) this.busy.delete(ref); this.next();
+    },
+    async drop(ref) { const u = this.url.get(ref); this.url.delete(ref); if (u) URL.revokeObjectURL(u); const k = offWho() + "|" + ref; await this.tx("readwrite", (p, m) => { p.delete(k); m.delete(k); }); },
+    async clear() { this.gen++; this.waiting = []; this.busy.clear(); clearTimeout(this.t); this.url.forEach((u) => URL.revokeObjectURL(u)); this.url.clear(); await this.tx("readwrite", (p, m) => { p.clear(); m.clear(); }); },
+    // other people's photos, photos not opened for 30 days, and the oldest above 150 MB go
+    async tidy() {
+      const me_ = offWho() + "|"; if (!this.ok()) return;
+      const got = await this.tx("readonly", (p, m) => [m.getAllKeys(), m.getAll()]); if (!got) return;
+      const all = got[0].result.map((k, i) => ({ k, at: got[1].result[i].at, size: got[1].result[i].size })).sort((a, b) => b.at - a.at); let sum_ = 0;
+      const out = all.filter((x) => { if (!x.k.startsWith(me_) || Date.now() - x.at > this.DAYS * 86400000) return true; sum_ += x.size; return sum_ > this.MAX; });
+      if (out.length) await this.tx("readwrite", (p, m) => { out.forEach((x) => { p.delete(x.k); m.delete(x.k); }); });
+    },
+  };
+  document.addEventListener("load", (e) => { const el = e.target; if (el && el.tagName === "IMG" && el._ref && /^https?:/.test(el.src) && el.src === el._link) PHOTOS.keep(el._ref, el._link); }, true);
+  document.addEventListener("error", (e) => {
+    const el = e.target; if (!el || el.tagName !== "IMG" || !el._ref || el._again || el.src !== el._link) return;
+    el._again = true; // once: a kept photo the phone cannot read is asked again from the server; a link refused with cross-origin is shown the plain way
+    if (/^blob:/.test(el._link)) { const ref = el._ref; PHOTOS.drop(ref).then(() => resolveRefs([ref])).then(() => { if (odUrl(ref)) { el._link = odUrl(ref); el.src = el._link; } }); }
+    else { el.removeAttribute("crossorigin"); el.src = el._link; }
+  }, true);
   const odUrl = (ref) => { const c = OD_CACHE.get(String(ref)); return c ? c.url : ""; };
-  async function resolveRef(url) { if (!isRef(url)) return url; await resolveRefs([url]); return odUrl(url) || url; }
+  async function resolveRef(url) { if (!isRef(url)) return url; await PHOTOS.load([url]); if (PHOTOS.url.has(url)) return PHOTOS.url.get(url); await resolveRefs([url]); return odUrl(url) || url; }
   const SB_PUB = "/storage/v1/object/public/" + BUCKET + "/", SB_SEL = ["src", "href", "style"].map((a) => `, [${a}*="${SB_PUB}"]`).join("");
   async function resolveRefsIn(root) {
     const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"], [src^="gd:"], [href^="gd:"], [style*="gd:"]' + SB_SEL)];
     if (!els.length) return;
-    const refs = []; const bg = /url\((['"]?)((?:(?:od|gd):|https:)[^'")]+)\1\)/g;
-    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v)) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) if (isRef(m[2])) refs.push(m[2]); });
-    await resolveRefs(refs);
-    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v) && odUrl(v)) el.setAttribute(a, odUrl(v)); });
-      const st = el.getAttribute("style") || ""; if (/(od|gd):/.test(st) || st.includes(SB_PUB)) { const nx = st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all)); if (nx !== st) el.setAttribute("style", nx); } });
+    const refs = [], pics = []; const bg = /url\((['"]?)((?:(?:od|gd):|https:)[^'")]+)\1\)/g;
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v)) (a === "src" && el.tagName === "IMG" ? pics : refs).push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) if (isRef(m[2])) pics.push(m[2]); });
+    await PHOTOS.load(pics); // v128: photos on this phone need no server at all
+    const picUrl = (r) => PHOTOS.url.get(r) || odUrl(r);
+    const show = () => els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (!isRef(v)) return;
+      const pic = a === "src" && el.tagName === "IMG", u = pic ? picUrl(v) : odUrl(v); if (!u) return;
+      if (pic) { el._ref = v; el._again = false; if (/^https?:/.test(u) && PHOTOS.ok()) el.crossOrigin = "anonymous"; else el.removeAttribute("crossorigin"); }
+      el.setAttribute(a, u); if (pic) el._link = el.src; });
+      const st = el.getAttribute("style") || ""; if (/(od|gd):/.test(st) || st.includes(SB_PUB)) { const nx = st.replace(bg, (all, q, ref) => (picUrl(ref) ? "url('" + picUrl(ref) + "')" : all)); if (nx !== st) el.setAttribute("style", nx); } });
+    show();
+    const rest = refs.concat(pics.filter((r) => !PHOTOS.url.has(r))); if (!rest.length) return;
+    await resolveRefs(rest); show();
   }
   if (typeof MutationObserver !== "undefined") {
     let odQ = 0;
@@ -986,7 +1051,7 @@
       try { await OFFDB.put("snap", { staff_id: offWho(), at: Store.dataAt, fullAt: Store.fullAt || "", data: JSON.parse(JSON.stringify(data)), missing: Store.missing || [] }, "snap:" + offWho()); } catch (e) { /* phone storage full: the app still works online */ }
     },
     read: (sid) => OFFDB.get("snap", "snap:" + sid),
-    drop: (sid) => OFFDB.del("snap", "snap:" + sid),
+    drop: (sid) => Promise.all([OFFDB.del("snap", "snap:" + sid), PHOTOS.clear()]), // v128: the kept photos go with the data copy
   };
   // a signed-in phone opens with no internet: the saved sign-in is matched by a fingerprint of its token (the token itself is never copied)
   const WHO_KEY = "gid-off-who";
@@ -1001,13 +1066,14 @@
     // another person signed in on this phone: the data copies of anyone else are deleted
     const keys = (await OFFDB.tx("snap", "readonly", (s) => s.getAllKeys())) || [];
     for (const k of keys) if (k !== "snap:" + state.user) await OFFDB.del("snap", k);
+    setTimeout(() => PHOTOS.tidy(), 8000);
   }
   async function offlineWho(tok) {
     let w = null; try { w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); } catch (e) { /* ignore */ }
     if (!w || !w.staff_id) return null;
     const h = await tokHash(tok); return h && h === w.h ? w : null;
   }
-  async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } clearTimeout(SNAP.t); SNAP.t = 0; if (sid) await SNAP.drop(sid); }
+  async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } clearTimeout(SNAP.t); SNAP.t = 0; if (sid) await SNAP.drop(sid); else await PHOTOS.clear(); }
 
   // fields that say which step a record is at: an offline change to one of them is sent only if the step is still the same
   const STEP_FIELDS = ["status", "step_index", "stage", "proc_status", "client_status"];
@@ -12865,6 +12931,7 @@
   // Full-page message with a Retry button (used before the app opens)
   function netScreen(msg) {
     return new Promise((res) => {
+      appReady();
       $("#app").innerHTML = `<main class="gate"><div class="gate-card"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior"><h1>Management System</h1>
         <p class="gate-err" role="alert">${esc(msg || NET_MSG)}</p><button class="btn primary gate-go" id="retry" type="button">Retry</button>
         ${accountMode() ? '<button class="btn gate-go gate-alt" id="outbtn" type="button">Sign out</button>' : ""}</div></main>`;
@@ -12901,6 +12968,7 @@
   }
   function mustChangeScreen() {
     return new Promise((res) => {
+      appReady();
       const A = AUTH();
       $("#app").innerHTML = `<main class="gate"><div class="gate-card" id="cpcard"><img class="gate-logo" src="img/logo-square.png" alt="Green In Design · Interior &amp; Exterior">
         <h1>Choose a new password</h1><p class="gate-sub">${esc(A.name || "")}${A.name ? " · " : ""}Your password was reset. Choose your own new password to continue.</p>
