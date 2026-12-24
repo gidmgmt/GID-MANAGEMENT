@@ -12117,18 +12117,27 @@
   const devIcon = (d) => d.kind === "Computer" ? "🖥️" : d.kind === "Tablet" ? "📱" : "📱";
   function endDevice(d) {
     const who = staffName(d.staff_id);
-    formModal("Sign out device", [{ name: "why", label: "Reason (optional, for the activity log)", help: "For example: phone lost, staff left, shared computer" }], async (v) => {
+    formModal("Sign out device", [{ name: "all", label: "What to sign out", type: "select", options: [["one", "Only this device"], ["all", "All phones and computers of this person"]], value: "one", help: "Phone lost or stolen? Choose all." },
+      { name: "why", label: "Reason (optional, for the activity log)", help: "For example: phone lost, staff left, shared computer" }], async (v) => {
+      if (v.all === "all" && Store.mode === "supabase") { // v129: ended on the server, also sign-ins that are not in the list
+        let r; try { r = await authRpc("gid_sign_out_person", { p_staff: d.staff_id, p_why: v.why || "" }); }
+        catch (e) { throw new Error(/gid_sign_out_person|schema cache/i.test(e.detail || "") ? "The database must be updated first (update-v129.sql)." : e.message); }
+        if (!r.ok) throw new Error(r.error === "no_session" ? SIGNED_OUT_MSG : r.error === "not_allowed" ? "Only the System Admin can sign devices out." : SERVER_MSG);
+        await devLoad(true); swapCard(".devices", () => devicesCard(me()), true);
+        toast("Signed out on every phone and computer."); return;
+      }
+      if (v.all === "all") { for (const x of DEV.list.filter((x) => x.staff_id === d.staff_id && x.status === "active" && x.id !== deviceId())) await devUpdate(x.id, { status: "terminated", ended_at: nowIso(), ended_by: state.user, ended_note: v.why || "" }); toast("Signed out on every phone and computer."); return; }
       await devUpdate(d.id, { status: "terminated", ended_at: nowIso(), ended_by: state.user, ended_note: v.why || "" });
       try { await Store.insert("audit_log", { at: nowIso(), actor_id: state.user, action: "Signed out device", tbl: "device_sessions", record_id: d.id, summary: (d.label || d.device_name) + " · " + who + (v.why ? " · " + v.why : "") }); } catch (e) { /* ignore */ }
-      toast("Signed out. The device will lock within a minute if it is open.");
-    }, "Sign out device", { extraHtml: `<p><b>${esc(d.label || d.device_name)}</b> · ${esc(who)}</p><p class="muted small">The app on that device locks and asks for the passkey again. Its data on the server is not changed.</p>` });
+      toast("Device signed out.");
+    }, "Sign out device", { extraHtml: `<p><b>${esc(d.label || d.device_name)}</b> · ${esc(who)}</p><p class="muted small">The device is signed out at once and must sign in again. Without internet it can still show its saved copy for up to 7 days. Nothing on the server is deleted.</p>` });
   }
   function endOthers(list) {
     formModal("Sign out all other devices", [{ name: "why", label: "Reason (optional, for the activity log)" }], async (v) => {
       for (const d of list) await devUpdate(d.id, { status: "terminated", ended_at: nowIso(), ended_by: state.user, ended_note: v.why || "" });
       try { await Store.insert("audit_log", { at: nowIso(), actor_id: state.user, action: "Signed out device", tbl: "device_sessions", record_id: "", summary: list.length + " devices signed out" + (v.why ? " · " + v.why : "") }); } catch (e) { /* ignore */ }
       toast(list.length + " devices signed out.");
-    }, "Sign out " + list.length + " devices", { extraHtml: `<p class="muted small">Every device except this one locks and asks for the passkey again (${list.length} devices).</p>` });
+    }, "Sign out " + list.length + " devices", { extraHtml: `<p class="muted small">Every device except this one is signed out and must sign in again (${list.length} devices).</p>` });
   }
   function renameDevice(d) {
     formModal("Name this device", [{ name: "label", label: "Name", value: d.label || "", help: "For example: Site office laptop, Sophea's iPhone" }], async (v) => {
@@ -12896,7 +12905,7 @@
       go.disabled = false; go.textContent = label;
       if (r.ok) return onDone();
       if (r.error === "no_session") return signOut(SIGNED_OUT_MSG);
-      say(r.error === "wrong" ? "The current password is wrong." : r.error === "weak_password" ? PW_RULE : SERVER_MSG);
+      say(r.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes." : r.error === "wrong" ? "The current password is wrong." : r.error === "weak_password" ? PW_RULE : SERVER_MSG);
     });
   }
   function mustChangeScreen() {
@@ -13057,17 +13066,21 @@
   }
   function accReload() { ACC.loaded = false; accLoad(); }
   const accLogin = (a) => [a.login_phone, a.login_email].filter(Boolean).join(" · ") || ([a.old_login_phone, a.old_login_email].filter(Boolean).join(" · ") + " (released)");
+  // v129: the accounts of the MD, System Admin and backup admin are managed only by the MD and the System Admin (the database checks it too)
+  const KEY_ACC_MSG = "Only the MD or the System Admin can manage this account.";
+  const isKeyStaff = (id) => { const s = byId("staff", id); return !!s && ["MD", "SYSADMIN", "BACKUPADMIN"].some((t) => hasTag(s, t)); };
+  const canKeyAcc = (id) => !isKeyStaff(id) || boss(me()) || isSysAdmin(me());
   const accWhen = (iso) => iso ? fmtDate(iso) + " " + timeOf(iso) : "";
   async function accDecide(a, action, staffId) {
     const r = await authRpc("gid_decide_account", { p_token: AUTH().token, p_account_id: a.id, p_action: action, p_staff_id: staffId || null });
     if (r.ok) return true;
     if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
-    throw new Error(r.error === "released" ? "This phone number or email now belongs to a newer sign-up, so this old account cannot be used again. Approve the newer one instead." : r.error === "exists" ? "This staff profile is already used by another active account." : r.error === "not_found" ? "This account or staff profile was not found. Press Refresh." : r.error === "not_allowed" ? "Only HR, the System Admin and the MD can manage accounts." : SERVER_MSG);
+    throw new Error(r.error === "key_account" ? KEY_ACC_MSG : r.error === "released" ? "This phone number or email now belongs to a newer sign-up, so this old account cannot be used again. Approve the newer one instead." : r.error === "exists" ? "This staff profile is already used by another active account." : r.error === "not_found" ? "This account or staff profile was not found. Press Refresh." : r.error === "not_allowed" ? "Only HR, the System Admin and the MD can manage accounts." : SERVER_MSG);
   }
   function accApprove(a) {
     const used = new Set(ACC.list.filter((x) => x.status === "active" && x.id !== a.id && x.staff_id).map((x) => x.staff_id));
-    const opts = staffOptions(staffNow().filter((s) => !used.has(s.id)));
-    const sug = a.suggested_staff_id && !used.has(a.suggested_staff_id) && byId("staff", a.suggested_staff_id) ? a.suggested_staff_id : "";
+    const opts = staffOptions(staffNow().filter((s) => !used.has(s.id) && canKeyAcc(s.id)));
+    const sug = a.suggested_staff_id && canKeyAcc(a.suggested_staff_id) && !used.has(a.suggested_staff_id) && byId("staff", a.suggested_staff_id) ? a.suggested_staff_id : "";
     formModal("Approve account", [{ name: "staff_id", label: "Staff profile", type: "select", options: opts, blank: "Choose a person", value: sug, required: true, help: "The staff profile sets what this person can see and do." }], async (v) => {
       if (!v.staff_id) throw new Error("Choose the staff profile for this person.");
       if (await accDecide(a, "approve", v.staff_id)) {
@@ -13087,7 +13100,7 @@
     formModal("Remove account", [], async () => {
       const r = await authRpc("gid_remove_account", { p_token: AUTH().token, p_account_id: a.id });
       if (r.error === "no_session") return signOut(SIGNED_OUT_MSG);
-      if (!r.ok) throw new Error(r.error === "not_allowed" ? "Only the System Admin can remove accounts, and only disabled or rejected ones." : SERVER_MSG);
+      if (!r.ok) throw new Error(r.error === "key_account" ? KEY_ACC_MSG : r.error === "not_allowed" ? "Only the System Admin can remove accounts, and only disabled or rejected ones." : SERVER_MSG);
       toast("Account removed."); accReload();
     }, "Remove", { extraHtml: `<p><b class="notr">${esc(a.full_name)}</b> · <span class="notr">${esc(accLogin(a))}</span></p><p class="muted">The account leaves this list and its phone number or email is freed, so the person can sign up again later. It is kept in the history; nothing is deleted.</p>` });
   }
@@ -13096,7 +13109,7 @@
     formModal("Reset password", [], async () => {
       const r = await authRpc("gid_reset_password", { p_token: AUTH().token, p_account_id: a.id });
       if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
-      if (!r.ok || !r.temp_password) throw new Error(r.error === "not_allowed" ? "Only HR, the System Admin and the MD can manage accounts." : r.error === "not_found" ? "This account or staff profile was not found. Press Refresh." : SERVER_MSG);
+      if (!r.ok || !r.temp_password) throw new Error(r.error === "key_account" ? KEY_ACC_MSG : r.error === "not_allowed" ? "Only HR, the System Admin and the MD can manage accounts." : r.error === "not_found" ? "This account or staff profile was not found. Press Refresh." : SERVER_MSG);
       temp = r.temp_password; setTimeout(() => accShowTemp(a, temp), 0);
     }, "Reset password", { extraHtml: `<p><b class="notr">${esc(a.full_name)}</b> · <span class="notr">${esc(accLogin(a))}</span></p><p class="muted small">This makes a new temporary password and signs the person out on every device.</p>` });
   }
@@ -13132,10 +13145,10 @@
         { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions(btn("Approve", () => accApprove(a), "primary small") + btn("Reject", () => accSimple(a, "reject", "Reject account", "Reject", "This person will not be able to sign in.", "Account rejected.", true), "small")) }], "No one is waiting.")}
       ${sec("Active accounts", active, [{ label: "Name", get: who }, { label: "Login", get: (a) => `<span class="notr">${esc(accLogin(a))}</span>` }, { label: "Staff profile", get: (a) => prof(a.staff_id) },
         { label: "Last sign-in", get: (a) => a.last_sign_in ? esc(accWhen(a.last_sign_in)) : '<span class="muted">Never</span>' },
-        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions(btn("Reset password", () => accReset(a), "small") + btn("Disable", () => accSimple(a, "disable", "Disable account", "Disable", "This person is signed out everywhere and cannot sign in until the account is enabled again.", "Account disabled.", true), "danger small")) }], "No active accounts yet.")}
+        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : !canKeyAcc(a.staff_id) ? '<span class="muted small">MD or System Admin only</span>' : actions(btn("Reset password", () => accReset(a), "small") + btn("Disable", () => accSimple(a, "disable", "Disable account", "Disable", "This person is signed out everywhere and cannot sign in until the account is enabled again.", "Account disabled.", true), "danger small")) }], "No active accounts yet.")}
       ${sec("Disabled / rejected", off, [{ label: "Name", get: who }, { label: "Login", get: (a) => `<span class="notr">${esc(accLogin(a))}</span>` }, { label: "Status", get: (a) => badge(a.status === "rejected" ? "Rejected" : "Disabled") },
         { label: "Decided", get: (a) => esc([accWhen(a.decided_at), staffName(a.decided_by) || ""].filter(Boolean).join(" · ")) },
-        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : actions((ACC.canRemove ? btn("Remove", () => accRemove(a), "danger small") : "") + (a.staff_id ? btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "This person can sign in again with the same staff profile.", "Account enabled.")) : btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "The request goes back to Waiting for approval, so you can link it to a staff profile.", "Request moved back to Waiting for approval."), "small"))) }], "None.")}
+        { label: "", get: (a) => isMe(a) ? '<span class="chip g">You</span>' : !canKeyAcc(a.staff_id) ? '<span class="muted small">MD or System Admin only</span>' : actions((ACC.canRemove ? btn("Remove", () => accRemove(a), "danger small") : "") + (a.staff_id ? btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "This person can sign in again with the same staff profile.", "Account enabled.")) : btn("Enable", () => accSimple(a, "enable", "Enable account", "Enable", "The request goes back to Waiting for approval, so you can link it to a staff profile.", "Request moved back to Waiting for approval."), "small"))) }], "None.")}
     </section>`;
   }
 

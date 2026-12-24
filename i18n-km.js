@@ -419,7 +419,7 @@ window.GID_KM = {
   "Company or owner name": "ឈ្មោះក្រុមហ៊ុន ឬម្ចាស់", "Street, Sangkat, Khan, city": "ផ្លូវ សង្កាត់ ខណ្ឌ ក្រុង", "Referral, Facebook, tender, past client…": "ការណែនាំ Facebook ការដេញថ្លៃ អតិថិជនចាស់…",
   "Use of the building, size, special needs": "ការប្រើប្រាស់អគារ ទំហំ តម្រូវការពិសេស", "Start / finish": "ចាប់ផ្តើម / បញ្ចប់", "Special roles set on a person in People still apply on top of the group (for example HR, Procurement, Document Engineer, QA/QC). The system administrator always has full access. Approval routes follow the job roles (PM, QS, MD, Procurement, Finance).": "តួនាទីពិសេសដែលកំណត់លើបុគ្គលម្នាក់ៗក្នុង «បុគ្គលិក» នៅតែអនុវត្តបន្ថែមលើក្រុម (ឧ. HR លទ្ធកម្ម វិស្វករឯកសារ QA/QC)។ អ្នកគ្រប់គ្រងប្រព័ន្ធមានសិទ្ធិពេញលេញជានិច្ច។ លំដាប់អនុម័តអនុវត្តតាមតួនាទីការងារ (PM, QS, នាយក លទ្ធកម្ម ហិរញ្ញវត្ថុ)។",
   "This resets the shared database, so it changes the demo for everyone using the link.": "វានឹងកំណត់មូលដ្ឋានទិន្នន័យរួមឡើងវិញ ដូច្នេះវាប្តូរកម្មវិធីសាកល្បងសម្រាប់អ្នកទាំងអស់គ្នាដែលប្រើតំណនេះ។", "This resets the demo on this device only.": "វានឹងកំណត់កម្មវិធីសាកល្បងឡើងវិញតែលើឧបករណ៍នេះប៉ុណ្ណោះ។", "This device was signed out by the System Admin. Enter the passkey to sign in again.": "ឧបករណ៍នេះត្រូវបានចាកចេញដោយអ្នកគ្រប់គ្រងប្រព័ន្ធ។ សូមបញ្ចូលកូដសម្ងាត់ដើម្បីចូលម្តងទៀត។",
-  "This device was signed out. Enter the passkey to sign in again.": "ឧបករណ៍នេះត្រូវបានចាកចេញ។ សូមបញ្ចូលកូដសម្ងាត់ដើម្បីចូលម្តងទៀត។", "The app on that device locks and asks for the passkey again. Its data on the server is not changed.": "កម្មវិធីលើឧបករណ៍នោះនឹងចាក់សោ ហើយសួរកូដសម្ងាត់ម្តងទៀត។ ទិន្នន័យលើម៉ាស៊ីនមេមិនផ្លាស់ប្តូរទេ។", "This is the device you are using now. Use the lock button in the menu to sign it out.": "នេះជាឧបករណ៍ដែលអ្នកកំពុងប្រើ។ សូមប្រើប៊ូតុងចាក់សោក្នុងម៉ឺនុយដើម្បីចាកចេញ។",
+  "This device was signed out. Enter the passkey to sign in again.": "ឧបករណ៍នេះត្រូវបានចាកចេញ។ សូមបញ្ចូលកូដសម្ងាត់ដើម្បីចូលម្តងទៀត។", "The device is signed out at once and must sign in again. Without internet it can still show its saved copy for up to 7 days. Nothing on the server is deleted.": "ឧបករណ៍នោះត្រូវបានចាកចេញភ្លាមៗ ហើយត្រូវចូលម្តងទៀត។ បើគ្មានអ៊ីនធឺណិត វានៅតែអាចបង្ហាញទិន្នន័យដែលបានរក្សាទុករហូតដល់ ៧ ថ្ងៃ។ គ្មានអ្វីត្រូវបានលុបនៅលើម៉ាស៊ីនមេទេ។", "This is the device you are using now. Use the lock button in the menu to sign it out.": "នេះជាឧបករណ៍ដែលអ្នកកំពុងប្រើ។ សូមប្រើប៊ូតុងចាក់សោក្នុងម៉ឺនុយដើម្បីចាកចេញ។",
   "Android phone": "ទូរស័ព្ទ Android", "Android tablet": "ថេប្លេត Android", "Tablet": "ថេប្លេត",
   "Computer": "កុំព្យូទ័រ", "Browser": "កម្មវិធីរុករក", "Telegram part missing in the database": "មូលដ្ឋានទិន្នន័យខ្វះផ្នែក Telegram",
   "The system admin must update the database.": "អ្នកគ្រប់គ្រងប្រព័ន្ធត្រូវធ្វើបច្ចុប្បន្នភាពមូលដ្ឋានទិន្នន័យ។", "This Telegram account is deleted or deactivated.": "គណនី Telegram នេះត្រូវបានលុប ឬបិទ។", "The bot token in the database is wrong. The system admin must run telegram-setup.sql again with the token from @BotFather.": "សោបូតក្នុងមូលដ្ឋានទិន្នន័យមិនត្រឹមត្រូវ។ អ្នកគ្រប់គ្រងប្រព័ន្ធត្រូវដំណើរការ telegram-setup.sql ម្តងទៀតជាមួយសោពី @BotFather។",
@@ -782,7 +782,7 @@ Object.assign(window.GID_KM, {
   "Forgot password?": "ភ្លេចពាក្យសម្ងាត់?",
   "Forgot password": "ភ្លេចពាក្យសម្ងាត់",
   "New here? Choose Create account.": "ទើបមកដំបូង? សូមជ្រើស បង្កើតគណនី។",
-  "Enter the phone number or email you sign in with. The System Admin receives a temporary password, checks that it is really you, and gives it to you in person.": "សូមបញ្ចូលលេខទូរស័ព្ទ ឬអ៊ីមែលដែលអ្នកប្រើចូល។ អ្នកគ្រប់គ្រងប្រព័ន្ធនឹងទទួលបានពាក្យសម្ងាត់បណ្តោះអាសន្ន ពិនិត្យថាពិតជាអ្នក ហើយប្រគល់ជូនអ្នកផ្ទាល់។",
+  "Enter the phone number or email you sign in with. The System Admin receives a temporary password, checks that it is really you, and gives it to you in person. The MD and the admins receive theirs on their own Telegram.": "សូមបញ្ចូលលេខទូរស័ព្ទ ឬអ៊ីមែលដែលអ្នកប្រើចូល។ អ្នកគ្រប់គ្រងប្រព័ន្ធនឹងទទួលបានពាក្យសម្ងាត់បណ្តោះអាសន្ន ពិនិត្យថាពិតជាអ្នក ហើយប្រគល់ជូនអ្នកផ្ទាល់។ នាយក និងអ្នកគ្រប់គ្រងប្រព័ន្ធទទួលបានតាម Telegram ផ្ទាល់ខ្លួន។",
   "Send request": "ផ្ញើសំណើ",
   "Sending…": "កំពុងផ្ញើ…",
   "Back to sign in": "ត្រឡប់ទៅចូលវិញ",
@@ -1889,3 +1889,15 @@ window.GID_KM_PATTERNS.unshift(
 Object.assign(window.GID_KM, {
   "Reply": "ឆ្លើយតប", "Cancel reply": "បោះបង់ការឆ្លើយតប", "Message not available": "សារមិនមានទៀតទេ", "This message is too old to show here.": "សារនេះចាស់ពេក មិនអាចបង្ហាញនៅទីនេះបានទេ។"
 });
+
+// v129: stronger sign-in, step 1
+Object.assign(window.GID_KM, {
+  "What to sign out": "ត្រូវចាកចេញពីអ្វី", "Only this device": "តែឧបករណ៍នេះ", "All phones and computers of this person": "ទូរស័ព្ទ និងកុំព្យូទ័រទាំងអស់របស់បុគ្គលនេះ",
+  "Phone lost or stolen? Choose all.": "បាត់ ឬត្រូវគេលួចទូរស័ព្ទ? សូមជ្រើសរើសទាំងអស់។", "Signed out on every phone and computer.": "បានចាកចេញពីទូរស័ព្ទ និងកុំព្យូទ័រទាំងអស់។", "Device signed out.": "ឧបករណ៍បានចាកចេញ។",
+  "Only the MD or the System Admin can manage this account.": "មានតែនាយក ឬអ្នកគ្រប់គ្រងប្រព័ន្ធទេ ដែលអាចគ្រប់គ្រងគណនីនេះបាន។", "MD or System Admin only": "តែនាយក ឬអ្នកគ្រប់គ្រងប្រព័ន្ធ",
+  "The database must be updated first (update-v129.sql).": "ត្រូវធ្វើបច្ចុប្បន្នភាពមូលដ្ឋានទិន្នន័យជាមុនសិន (update-v129.sql)។",
+  "Account locked": "គណនីត្រូវបានចាក់សោ", "Sign-in paused": "ការចូលត្រូវបានផ្អាក", "Too many wrong passwords from one internet connection": "ពាក្យសម្ងាត់ខុសច្រើនដងពេកពីអ៊ីនធឺណិតតែមួយ"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Every device except this one is signed out and must sign in again \((\d+) devices\)\.$/, (m) => "ឧបករណ៍ទាំងអស់ លើកលែងតែឧបករណ៍នេះ ត្រូវបានចាកចេញ ហើយត្រូវចូលម្តងទៀត (" + m[1] + " ឧបករណ៍)។"]
+);

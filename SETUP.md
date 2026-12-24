@@ -168,6 +168,14 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 129
+- Signing a device out in Settings → Devices ends its sign-in on the server at once. For a lost phone, choose "All phones and computers of this person".
+- The accounts of the MD, the System Admins and the backup admin can be reset, disabled or approved only by the MD or a System Admin. HR still does this for everyone else.
+- "Forgot password" for the MD and the admins sends the temporary password to their own Telegram.
+- A temporary password opens only the "Choose a new password" screen until it is changed.
+- Lines in the activity log can only be added, never changed or deleted. Wrong passwords are recorded for 90 days, and 30 wrong tries from one internet connection pause sign-in from it for up to 15 minutes. People already signed in are not touched.
+- Database change: run `supabase/update-v129.sql` once (before or after the new version, both work). Nobody is signed out by it. No Reset demo needed. To go back: `supabase/undo-v129.sql`.
+
 ## Version 127
 - GID opens much faster on a phone that has used it before: the last saved data shows first, then the newest data replaces it a moment later. A button tapped in that moment waits for the newest data.
 - The sign-in is still checked first. If prices were hidden, or the person's role or permissions changed, the saved copy is deleted and everything is read again. Signing out deletes it, as before.
