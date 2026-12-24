@@ -4007,7 +4007,7 @@
   // Shared database: rooms are only made by the server (gid_chat_sync / gid_chat_direct / gid_chat_group); messages are read
   // per room (newest 50, "Load older") plus a light list query; no live connection, so the app asks every few seconds.
   const CHAT = { rxSince: {}, syncAt: 0, presAt: 0, since: {}, more: {}, draft: {}, typedAt: 0, rec: null, busy: {}, marking: false, f: "all", q: "",
-    opt: new Map(), rxOpt: new Map(), rxBusy: {}, actAt: 0, listAt: 0, rxFullAt: 0, tickT: 0, later: false };
+    reply: {}, quotes: new Map(), opt: new Map(), rxOpt: new Map(), rxBusy: {}, actAt: 0, listAt: 0, rxFullAt: 0, tickT: 0, later: false };
   // v109 speed: own messages / reactions show at once (CHAT.opt / CHAT.rxOpt, kept out of db until the server answers);
   // tests: window.GID_TEST_CHAT_LAG = pretend server time (ms), GID_TEST_CHAT_FAIL = the next send fails
   const chatLag = () => (navigator.webdriver && window.GID_TEST_CHAT_LAG ? new Promise((ok) => setTimeout(ok, window.GID_TEST_CHAT_LAG)) : null);
@@ -4126,7 +4126,7 @@
       if (!res[1].error) ch = chatMerge("chat_members", res[1].data || []) || ch;
       if (res[2] && !res[2].error) ch = chatMerge("chat_rooms", res[2].data || []) || ch;
       if (res[3] && !res[3].error) { const pr = res[3].data || []; if (JSON.stringify(pr) !== JSON.stringify(db.staff_presence || [])) { db.staff_presence = pr; ch = true; } }
-      if (rid) ch = (await chatRxPull(rid, rxFull)) || ch;
+      if (rid) { const [q1, q2] = await Promise.all([chatRxPull(rid, rxFull), chatQuotePull(rid)]); ch = q1 || q2 || ch; }
       return ch;
     } catch (e) { return false; } finally { CHAT.busy[key] = false; }
   }
@@ -4142,6 +4142,45 @@
         if (error || CHAT.since[id]) return; const rows = data || []; ch = chatMerge("chat_messages", rows) || ch; CHAT.more[id] = rows.length >= 30; CHAT.since[id] = chatMax(rows, Date.now() - 30 * 86400000);
       } catch (e) { /* read when the room opens */ } finally { CHAT.busy[id] = false; } }));
     if (ch) chatPaint();
+  }
+  // v126 Reply: the answered message. It may be older than what is loaded: then it is read alone and kept apart
+  // (CHAT.quotes, memory only), never mixed into the conversation ("Load older messages" goes by the oldest one here)
+  const chatQuoted = (id) => byId("chat_messages", id) || CHAT.opt.get(id) || CHAT.quotes.get(id);
+  async function chatQuotePull(rid) {
+    if (Store.mode !== "supabase" || !Store.client) return false;
+    const need = [...new Set(chatMsgs(rid).filter((m) => m.reply_to && !m.removed_at).map((m) => m.reply_to))].filter((id) => chatQuoted(id) === undefined).slice(0, 100);
+    if (!need.length) return false;
+    try {
+      const { data, error } = await Store.client.from("chat_messages").select("*").eq("room_id", rid).in("id", need); if (error) return false;
+      const got = new Map((data || []).map((m) => [m.id, m])); need.forEach((id) => CHAT.quotes.set(id, got.get(id) || null)); return true;
+    } catch (e) { return false; }
+  }
+  // what is shown of the answered message: its writer and one line (used in the bubble and above the message box)
+  function chatQuoteIn(q, u) {
+    if (!q || q.removed_at) return `<span class="cq-t">${q === undefined && Store.mode === "supabase" ? "…" : q ? "Message deleted" : "Message not available"}</span>`;
+    const s = byId("staff", q.sender_id) || { name: "?" }, own = q.kind === "text" || (q.body && q.kind !== "sticker" && q.kind !== "voice") || q.kind === "record" || q.kind === "file", txt = q.body && q.kind !== "sticker" && q.kind !== "voice" ? q.body : chatPreview(q);
+    return `<b class="cq-n nc${chatHue(s.id)}">${q.sender_id === u.id ? "You" : esc(s.name)}</b><span class="cq-t${own ? " notr" : ""}">${esc(String(txt).replace(/\s+/g, " ").slice(0, 120))}</span>`;
+  }
+  function chatReplyTo(m) { // m = the message to answer, null = stop
+    const rid = state.chatRoom; if (!rid) return; if (m) CHAT.reply[rid] = m.id; else delete CHAT.reply[rid];
+    chatReplyBar(); if (m && CHAT.ui && CHAT.ui.rid === rid) CHAT.ui.ta.focus();
+  }
+  function chatReplyBar() {
+    const bar = $("#chat-reply"), u = me(); if (!bar || !u) return; const q = CHAT.reply[bar.dataset.room] && chatQuoted(CHAT.reply[bar.dataset.room]);
+    if (!q || q.removed_at) { delete CHAT.reply[bar.dataset.room]; bar.hidden = true; bar.innerHTML = ""; bar._h = ""; return; }
+    const h = `${svgI("reply")}<div class="cq-in">${chatQuoteIn(q, u)}</div><button type="button" class="cq-x" data-noreply="1" aria-label="Cancel reply">✕</button>`;
+    if (bar._h !== h) { const box = $("#chat-msgs"), near = box && box.scrollHeight - box.scrollTop - box.clientHeight < 160; bar.innerHTML = h; bar._h = h; bar.hidden = false; translateNow(bar); if (near) box.scrollTop = box.scrollHeight; }
+  }
+  // a tap on the quoted line goes to that message (older pages are read when needed)
+  async function chatJump(id) {
+    const rid = state.chatRoom; if (CHAT.jumping) return; CHAT.jumping = true;
+    try {
+      const find = () => [...document.querySelectorAll("#chat-msgs > .cm")].find((x) => x.dataset.mid === id);
+      for (let i = 0; i < 10 && !find() && CHAT.more[rid] && state.chatRoom === rid; i++) { const n = chatMsgs(rid).length; await chatOlder(rid); if (chatMsgs(rid).length === n) break; }
+      if (state.chatRoom !== rid) return;
+      const el = find(); if (!el) { toast("This message is too old to show here."); return; }
+      el.scrollIntoView({ block: "center" }); el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); setTimeout(() => el.classList.remove("hit"), 1800);
+    } finally { CHAT.jumping = false; }
   }
   async function chatOlder(rid) {
     if (Store.mode !== "supabase" || offlineNow()) return;
@@ -4210,8 +4249,10 @@
   async function chatSend(rid, row, prep, opts) {
     const u = me(); if (!canChat(u) || !chatMem(rid, u.id)) { toast("You are not in this chat.", true); return null; }
     row = Object.assign({}, row, { mentions: chatMentionIds(rid, row && row.mentions) });
-    const o = Object.assign({ room_id: rid, sender_id: u.id, kind: "text", body: "", attachments: [], record: null, mentions: [], edited_at: null, removed_at: null }, row,
+    const o = Object.assign({ room_id: rid, sender_id: u.id, kind: "text", body: "", attachments: [], record: null, mentions: [], edited_at: null, removed_at: null, reply_to: "" }, row,
       { id: uid(), created_at: nowIso(), _pending: true, _opt: true });
+    { const bar = $("#chat-reply"), id = bar && bar.dataset.room === rid && !(opts && opts.dropOnFail) ? CHAT.reply[rid] : ""; // v126: the next message sent from this room is the answer
+      if (id) { const q = chatQuoted(id); if (q && !q.removed_at && !q._pending && !q._failed) o.reply_to = id; chatReplyTo(null); } }
     o._prep = prep || null; o._drop = !!(opts && opts.dropOnFail);
     CHAT.opt.set(o.id, o); CHAT.actAt = Date.now(); chatPaint(true);
     return chatSendRun(o);
@@ -4226,6 +4267,7 @@
       await chatLag();
       if (navigator.webdriver && window.GID_TEST_CHAT_FAIL) { window.GID_TEST_CHAT_FAIL = 0; throw new Error("Can't reach the server. Check the internet and try again."); }
       const row = {}; ["id", "room_id", "sender_id", "kind", "body", "attachments", "record", "mentions", "edited_at", "removed_at"].forEach((k) => { row[k] = o[k]; });
+      if (o.reply_to) row.reply_to = o.reply_to;
       try { r = await Store.insert("chat_messages", row); }
       catch (e) { // already saved by an earlier try whose answer was lost: read it back
         if (Store.mode !== "supabase" || !/23505|duplicate/i.test(String((e && e.message) || e))) throw new Error(chatErr(e));
@@ -4386,6 +4428,7 @@
     let inner = "";
     if (m.removed_at) inner = `<i class="cm-del">Message deleted</i>`; // removed: never show what is left of the text or the files
     else {
+      if (m.reply_to) inner += `<button type="button" class="cq" data-jump="${esc(m.reply_to)}">${chatQuoteIn(chatQuoted(m.reply_to), u)}</button>`;
       const photos = att.filter((a) => m.kind === "photo" || /^image\//.test(a.type || ""));
       if (photos.length) inner += `<div class="cm-ph n${Math.min(photos.length, 4)}">${photos.map((a, i) => chatRefOk(a.ref, "image") ? `<button type="button" class="cm-img" data-lb="${esc(m.id)}" data-i="${i}" aria-label="Open photo ${i + 1}"><img src="${esc(a.ref)}" alt="Photo ${i + 1}" loading="lazy"></button>` : na).join("")}</div>`;
       if (m.kind === "voice") { const a = att[0] || {}; inner += chatRefOk(a.ref, "audio") ? `<div class="cm-voice" data-voice="${esc(m.id)}"><button type="button" class="cm-play" aria-label="Play voice message">${svgI("play")}</button><span class="cm-wave">${Array.from({ length: 22 }, (_, i) => `<i style="height:${30 + ((i * 37 + String(m.id).length * 11) % 60)}%"></i>`).join("")}</span><small>${chatDur(a.dur)}</small><audio preload="none" src="${esc(a.ref)}"></audio></div>` : na; }
@@ -4480,6 +4523,7 @@
         <div class="cr-msgs" id="chat-msgs">${chatMsgsHtml(u, r)}</div>
         <div class="cr-recbar" id="chat-recbar" hidden><i class="rec-dot"></i><b id="chat-rect">0:00</b><span class="rec-hint">‹ Slide left to cancel</span><button type="button" class="rec-x" id="chat-recx" aria-label="Cancel recording">✕</button></div>
         <div class="ep" id="chat-ep" hidden></div>
+        <div class="cr-reply" id="chat-reply" data-room="${esc(r.id)}" hidden></div>
         <div class="cr-comp" id="chat-comp">
           <button type="button" class="cc-clip" id="chat-clip" aria-label="Attach" aria-expanded="false" aria-controls="chat-menu">${svgI("plus")}</button>
           <div class="cc-box"><div class="cc-at" id="chat-at" hidden></div><textarea id="chat-in" rows="1" maxlength="4000" placeholder="${esc(tr("Message"))}" aria-label="${esc(tr("Message"))}"></textarea>
@@ -4511,6 +4555,7 @@
         const near = toEnd || box.scrollHeight - box.scrollTop - box.clientHeight < 160;
         if ((chatPatch(box, chatItems(u, r), true) && near) || toEnd) box.scrollTop = box.scrollHeight;
       }
+      chatReplyBar();
       const sub = $("#chat-sub"), st = chatSub(r, u); if (sub && sub.textContent !== st) sub.textContent = st;
       chatMarkRead(r.id);
     }
@@ -4527,6 +4572,8 @@
         chatDirect(face.dataset.face).then((id) => go("chat/" + encodeURIComponent(id))).catch((x) => toast(chatErr(x), true)).finally(() => { face.disabled = false; }); return; }
       const lb = e.target.closest("[data-lb]"); if (lb) { const m = byId("chat_messages", lb.dataset.lb); if (m && !m.removed_at) { const ph = (m.attachments || []).filter((a) => a && (m.kind === "photo" || /^image\//.test(a.type || ""))), ok = ph.map((a) => a.ref).filter((x) => chatRefOk(x, "image")), i = Number(lb.dataset.i) || 0;
         if (ok.length) lightbox(ok, Math.max(0, ok.indexOf((ph[i] || {}).ref))); } return; }
+      const jp = e.target.closest("[data-jump]"); if (jp) { chatJump(jp.dataset.jump); return; }
+      if (e.target.closest("[data-noreply]")) { chatReplyTo(null); return; }
       const rec = e.target.closest("[data-rec]"); if (rec) { const m = byId("chat_messages", rec.dataset.rec); if (m && m.record) chatOpenRec(m.record); return; }
       const rt = e.target.closest("[data-retry]"); if (rt) { const o = CHAT.opt.get(rt.dataset.retry); if (o && o._failed) chatSendRun(o); return; }
       const dr = e.target.closest("[data-drop]"); if (dr) { chatDropFailed(dr.dataset.drop); return; }
@@ -4583,7 +4630,7 @@
     };
     send.addEventListener("click", () => { if (ta.value.trim()) sendText(); else if (!CHAT.rec && !send._held) toast("Hold the mic to record a voice message"); send._held = false; });
     chatVoiceWire(send, rid);
-    CHAT.ui = { ta, grow, rid }; chatEpWire(rid);
+    CHAT.ui = { ta, grow, rid }; chatEpWire(rid); chatReplyBar();
     $("#chat-clip").addEventListener("click", () => chatMenuShow(menu.hidden));
     menu.addEventListener("click", (e) => { const b = e.target.closest("[data-pick]"); if (!b) return; const k = b.dataset.pick; chatMenuShow(false);
       if (CHAT_REC[k]) chatPickRec(rid, k); else $(k === "camera" ? "#chat-cam" : k === "photo" ? "#chat-ph" : "#chat-file").click(); });
@@ -4796,7 +4843,7 @@
     const own = m.sender_id === u.id;
     const on = new Set(chatRx().filter((x) => x.message_id === m.id && x.staff_id === u.id && !x.removed_at).map((x) => x.emoji));
     const txt = m.kind !== "sticker" && m.kind !== "voice" ? String(m.body || "").trim() : "", li = (k, ic, l, c) => `<button type="button" data-pa="${k}"${c ? ` class="${c}"` : ""}>${svgI(ic)}<span>${l}</span></button>`;
-    const acts = (txt ? li("copy", "copy", "Copy text") : "") + (txt && canAssignTasks(u) ? li("task", "requests", "Make a task from this") : "") + (chatRxGroups(m, u).length ? li("who", "people", "See who reacted") : "")
+    const acts = (m._failed ? "" : li("reply", "reply", "Reply")) + (txt ? li("copy", "copy", "Copy text") : "") + (txt && canAssignTasks(u) ? li("task", "requests", "Make a task from this") : "") + (chatRxGroups(m, u).length ? li("who", "people", "See who reacted") : "")
       + (own && m.kind === "text" ? li("edit", "pen", "Edit") : "") + (own ? li("del", "trash", "Delete", "danger") : "");
     let lift = "";
     if (isPhoneView()) { const c = anchor.cloneNode(true); c.querySelectorAll("audio, .cm-fail").forEach((x) => x.remove()); c.style.width = Math.ceil(anchor.getBoundingClientRect().width) + "px"; lift = `<div class="cm ${own ? "me" : "them"} pop-c" inert>${c.outerHTML}</div>`; }
@@ -4806,6 +4853,7 @@
       if (b.dataset.rq === "+") { chatEpOpen("react", m.id); return; }
       if (b.dataset.rq) { chatReact(m, b.dataset.rq); return; }
       const cur = byId("chat_messages", m.id); if (!cur || cur.removed_at) return;
+      if (b.dataset.pa === "reply") { chatReplyTo(cur); return; }
       if (b.dataset.pa === "copy") { Promise.resolve().then(() => navigator.clipboard.writeText(txt)).then(() => toast("Copied")).catch(() => toast("Could not copy", true)); return; }
       if (b.dataset.pa === "task") { const r = byId("chat_rooms", cur.room_id) || {}; newTask(me(), "", { title: txt.replace(/\s+/g, " ").slice(0, 160), project_id: r.project_id || "" }); return; }
       if (b.dataset.pa === "who") { chatRxWho(cur.id, "", anchor); return; }
@@ -10337,6 +10385,7 @@
     play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
     gallery: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4 16 5-5 5 5 2-2 4 4"/><circle cx="15" cy="9" r="1.2"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+    reply: '<path d="M10 7 4 12l6 5v-3c5 0 8 1.5 10 5 0-6-4-9-10-9z"/>',
     pen: '<path d="m4 20 1-4L16 5l3 3L8 19z"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
