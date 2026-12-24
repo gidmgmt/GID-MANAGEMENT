@@ -95,7 +95,7 @@ async def main():
         await pg.mouse.move(box["x"] + 20, box["y"] + 20); await pg.mouse.down(); await pg.wait_for_timeout(800); await pg.mouse.up()
         check(await pg.locator("#modal").count() == 0, "long press on someone else's message opens no window")
         # v107: it shows the reaction bar only (no Edit / Delete on someone else's message); Escape closes it
-        check(await pg.locator("#cm-pop .rx-bar").count() == 1 and await pg.locator("#cm-pop [data-pa]").count() == 0, "long press on someone else's message: reactions only")
+        check(await pg.locator("#cm-pop .rx-bar").count() == 1 and await pg.locator("#cm-pop [data-pa='edit'], #cm-pop [data-pa='del']").count() == 0, "long press on someone else's message: reactions, no Edit or Delete")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(150)
         # photo reply
         await pg.click("#chat-clip"); await pg.wait_for_timeout(150)

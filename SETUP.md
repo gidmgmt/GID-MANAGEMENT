@@ -185,6 +185,14 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 125
+- New look for Chat (design 1 "Fresh", chosen by Jack), on phone and computer, light and dark, English and Khmer.
+- The chat list: people on top (online first, a tap opens a private chat), larger buttons, and the project name instead of the code. The code is in Chat info.
+- The + button beside the message box: Camera, Photos, File, Request, Site report, Task. Each person can send only the records they may open.
+- Hold a message (right click on a computer): reactions, Copy text, Make a task from this (for people who may give tasks), See who reacted, and Edit / Delete for your own messages.
+- Chat info: a switch for the alerts of that chat, its photos and files, and who is online.
+- No database change. No Reset demo needed.
+
 ## Version 124
 - People who work only in Site or Design no longer see contract values, budgets, unit rates and amounts. They see "Hidden", and the database leaves the prices out of the data sent to their phone. They still see what they typed themselves: petty cash, payment requests and their own site visits.
 - The MD, System Admin, backup admin, PM, QS, Finance, HR, Admin, Procurement and Engineering see prices as before.

@@ -111,7 +111,7 @@ async def main():
         # ---- reactions by s03 ----
         await hold(pg, pg.locator(".cm[data-mid='cmsg1'] .cb"))
         check(await pg.locator("#cm-pop .rx-bar .rx-q").count() == 7, "hold a message: 6 quick reactions + '+'")
-        check(await pg.locator("#cm-pop [data-pa]").count() == 2, "own message (cmsg1 is s03's): Edit and Delete with the reactions")
+        check(await pg.locator("#cm-pop [data-pa='edit'], #cm-pop [data-pa='del']").count() == 2, "own message (cmsg1 is s03's): Edit and Delete with the reactions")
         check(await pg.locator("#modal").count() == 0, "the reaction bar is not a window over the page")
         await pg.locator("#cm-pop [data-rq='👍']").click(); await pg.wait_for_timeout(300)
         check(await chip(pg, "cmsg1") == [2, True], "s03 adds 👍: count 2, own highlighted")
@@ -136,7 +136,7 @@ async def main():
         own_txt = await pg.evaluate(f"(() => {{ const d = {DB}; return d.chat_messages.filter((m) => m.room_id === '{RID}' && m.sender_id === 's03' && m.kind === 'text').sort((a, b) => a.created_at.localeCompare(b.created_at)).pop().id; }})()")
         await hold(pg, pg.locator(f".cm[data-mid='{own_txt}'] .cb"))
         acts = await pg.locator("#cm-pop [data-pa]").evaluate_all("(l) => l.map((x) => x.dataset.pa)")
-        check(acts == ["edit", "del"], "own text: Edit and Delete in the same window")
+        check(acts == ["copy", "task", "edit", "del"], "own text: Edit and Delete in the same window")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(150)
         check(await pg.locator("#cm-pop").count() == 0, "Escape closes the reaction window")
         # list preview
@@ -152,7 +152,7 @@ async def main():
         await pg.locator(".cm[data-mid='cmsg1'] .rx[data-e='👍']").click(); await pg.wait_for_timeout(300)
         check(await chip(pg, "cmsg1") == [1, False], "s11 takes his 👍 off: count 1 (s03 stays)")
         await hold(pg, pg.locator(".cm[data-mid='cmsg1'] .cb"))
-        check(await pg.locator("#cm-pop .rx-bar").count() == 1 and await pg.locator("#cm-pop [data-pa]").count() == 0, "s11 on s03's message: reactions only, no Edit/Delete")
+        check(await pg.locator("#cm-pop .rx-bar").count() == 1 and await pg.locator("#cm-pop [data-pa='edit'], #cm-pop [data-pa='del']").count() == 0, "s11 on s03's message: reactions only, no Edit/Delete")
         await pg.keyboard.press("Escape"); await pg.wait_for_timeout(150)
         await hold(pg, pg.locator(".cm[data-mid='cmsg1'] .rx[data-e='👍']"))
         who = await pg.locator("#cm-pop .rx-who").inner_text() if await pg.locator("#cm-pop .rx-who").count() else ""
