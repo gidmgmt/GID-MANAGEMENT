@@ -1,189 +1,172 @@
-# GID Management System – Demo setup (free plans)
+# GID Management System: setup guide
 
-This folder is a working demo of all 12 modules (Phases 1 to 3, including Stock). It costs nothing to run on the free plans of Supabase and Netlify. **Use fake data only**: in the demo, anyone who has the link can see and change the data.
+This is the guide for running and updating the GID Management System. The app is **live with real company data**: https://gidmgmt.github.io/GID-MANAGEMENT/
+
+For a short description of the app, see [README.md](README.md). For what changed in each version, see [Version notes](#version-notes) below.
+
+## The two ways in
+
+| | Staff account | Demo passkey |
+| --- | --- | --- |
+| Opens | The real company data | Sample data |
+| Saved in | The shared Supabase database | That phone or computer only |
+| Who you are | Always yourself | Any sample person ("Acting as") |
+| Alerts | App, Telegram and pop-ups | In the app only |
+| Reset demo | Not possible | Resets the demo on that device only |
+
+Do not type real company data into the demo. It is not shared with anyone and can be lost with the browser's data.
 
 ## What is in the folder
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The page that opens the app |
+| `index.html` | The page that opens the app, and the sign-in rules |
+| `login.js`, `login.css` | The look of the sign-in screen |
+| `admin.html` | Opens the administrator sign-in |
 | `app.js` | All the screens, rules and workflows |
-| `data.js` | Tables, user groups, permissions and the demo data (40 staff, 5 demo projects, 16 stock items in 4 stores) |
-| `map.js` | The Cambodia map outline used on the dashboard |
+| `data.js` | Tables, user groups, standard permissions and the demo data |
 | `styles.css` | Look and layout (computer and phone) |
-| `config.js` | The only file you edit: your Supabase address and key |
-| `supabase/schema.sql` | Creates the database tables in Supabase, including the Telegram sender |
-| `supabase/telegram-setup.sql` | Puts your Telegram bot token into the database (Step 5) |
-| `img/` | GID logos, app icons and the 40 staff photos from the org chart |
-| `manifest.webmanifest` | Lets phones add the demo to the home screen like an app |
+| `map.js` | The drawn Cambodia map, used when the satellite map cannot load |
+| `i18n.js`, `i18n-km.js` | Khmer translation |
+| `config.js` | The public address and public key of the Supabase database |
+| `sw.js`, `manifest.webmanifest` | Offline mode, pop-ups and adding the app to the home screen |
+| `version.json` | The current version; open apps read it to know when to update |
+| `help.js`, `help/` | Help videos |
+| `emoji-data.js`, `stickers.js` | Chat emoji and stickers |
+| `splash-particles.js` | The intro animation |
+| `privacy.html` | Privacy page |
+| `forms/`, `fonts/`, `img/` | Blank site assessment forms, fonts, logos and pictures |
+| `supabase/` | Database files and the server helpers `gid-files` and `gid-push` |
+| `docs/` | Guides for accounts, alerts, Google Drive and OneDrive |
+| `tests/`, `tools/` | Automatic tests, version and database tools |
 
-## Passkey
+## New staff
 
-The demo opens with a passkey screen. The passkey is given to staff by the system admin. "Remember this device" keeps the phone or computer unlocked; the lock button next to DEMO (top of the menu) locks it again.
+1. Open the app and choose **Create account**: name, phone number or email, and a password.
+2. HR, the MD, the System Admin or the backup admin opens **People → Accounts**, approves the account and links it to the right staff profile. The profile decides what the person can see.
+3. The person signs in once. With **Remember this device** ticked they stay signed in until they sign out, an admin signs the device out, or the account is switched off.
+4. Put GID on the phone. On Android, install the GID app (see [Android app](#android-app)). On iPhone, open the link in Safari and choose **Share → Add to Home Screen**.
+5. Link Telegram (see [Telegram alerts](#telegram-alerts)) and allow pop-ups when GID asks.
 
-The passkey hides the demo from people who only have the link. It is not real security: the files can still be downloaded by someone who knows how. That is fine for fake demo data. The live system will use a proper login for each person.
+**Forgot password:** on the sign-in screen. The System Admin gets a temporary password and gives it to the person after checking who they are.
 
-**Change the passkey:** open https://emn178.github.io/online-tools/sha256.html, type the new passkey, copy the long result, open `index.html` in Notepad and paste it between the quotes of `PASS_HASH`. Upload the folder again. Everyone will be asked for the new passkey.
+**Administrators** can also sign in at https://gidmgmt.github.io/GID-MANAGEMENT/admin.html. Account commands for the Supabase SQL Editor are in [docs/ACCOUNTS-ADMIN.md](docs/ACCOUNTS-ADMIN.md).
 
-## Option A – try it on one device (2 minutes, no accounts)
+## Publish a new version
 
-1. Go to **app.netlify.com/drop** and sign up for free.
-2. Drag the whole `gid-demo` folder onto the page.
-3. Netlify gives you a link. Open it on your computer or phone.
+The website is published by GitHub Pages from the `main` branch, about a minute after each push.
 
-The data is saved in that browser only. Each person who opens the link starts with their own copy of the demo data.
+1. Run the tests (next section). All must pass, and the change needs a security check.
+2. Run `node tools/bump-version.js NN` with the new version number. This is what makes phones and computers load the new files.
+3. Add a "Version NN" section at the top of the version notes below, in plain words.
+4. If the database changes, follow [Change the live database](#change-the-live-database).
+5. If a file in `supabase/functions/` changed, deploy that helper to Supabase again, with the JWT check **off**. The helpers do their own check.
+6. Check that nobody changed `main` in the meantime, then push to `main`.
+7. After about a minute, open the app and check the new version is there.
 
-## Option B – shared demo with Supabase (about 20 minutes)
+Open apps look for a new version every 3 minutes. They reload by themselves when no window is open, or show **Update now**. People stay signed in.
 
-With this option, everyone uses the same data. For example, a site engineer raises a request on a phone and the PM approves it on a computer.
+## Run the tests
 
-### Step 1 – Create the free Supabase project
-1. Go to **supabase.com** and sign up (the Free plan).
-2. Click **New project**. Name it `gid-demo` and pick the region closest to Cambodia (Singapore).
-3. Choose a database password and save it somewhere safe. Wait about 2 minutes while the project is created.
+The tests open the app from this folder with sample data. They never touch the live system and do not need the passkey.
 
-### Step 2 – Create the tables
+```
+pip install playwright && python3 -m playwright install chromium   # once
+python3 tests/smoke.py       # every screen, 13 roles, computer and phone, English and Khmer
+python3 tests/workflows.py   # variations, subcontractor payments, retention, test sheets, handover
+```
 
-If you already set up an earlier version of the demo, run the new `schema.sql` again. This version adds the stock tables, and running it resets the demo data.
+Tests for single features are the other files in `tests/`. The full list of optional helper packages is in [CLAUDE.md](CLAUDE.md).
 
-1. In your project, open **SQL Editor** from the left menu, then click **New query**.
-2. Open `supabase/schema.sql` in Notepad, copy everything and paste it into the editor.
-3. Click **Run**. The result should say "Success. No rows returned".
+## Change the live database
 
-### Step 3 – Connect the app to Supabase
-1. In Supabase, open **Project Settings → API** (or the **Connect** button at the top).
-2. Copy the **Project URL** and the **anon / publishable key**. Do not use the `service_role` / secret key.
-3. Open `config.js` in Notepad and paste the two values between the quotes:
-   ```js
-   window.GID_CONFIG = {
-     SUPABASE_URL: "https://xxxxxxxx.supabase.co",
-     SUPABASE_ANON_KEY: "eyJhbGciOi..."
-   };
-   ```
-4. Save the file.
+> **Never run `supabase/schema.sql` on the live database.** It starts by deleting the app's tables, with all company data in them.
 
-### Step 4 – Put it online with Netlify
-1. Go to **app.netlify.com/drop** and drag the `gid-demo` folder onto the page.
-2. Open the link Netlify gives you. The first time, it shows **Load demo data**; click it.
-3. To give the site a better name, go to **Site configuration → Change site name** (for example `gid-demo.netlify.app`).
-4. To publish changes later, open your site in Netlify, go to **Deploys**, and drag the folder again.
+1. Write the change as a new file `supabase/update-vNN.sql` that can be run twice without harm.
+2. Make sure you have a fresh copy of the data if the change touches existing records.
+3. Run it once: Supabase → **SQL Editor → New query** → paste → **Run**. Check the result.
+4. Run `node tools/gen-sql.js` to rebuild `schema.sql`, and check that your new update is in it.
 
-### Step 5 – Telegram alerts (about 10 minutes)
+The older update files have already been run on the live database. Do not run them again: an old file can put back an old rule.
 
-Every notification in the bell is also sent to the person's Telegram, with an **Open in GID** button that opens the request, report or PO directly. Telegram works with Supabase only (Option B). The bot token stays inside the database; the app and the public cannot read it.
+## Telegram alerts
 
-**A. Create the GID bot (once, by the system admin)**
-1. In Telegram, open **@BotFather** and send `/newbot`.
-2. Give it a name, e.g. `GID Alerts`, and a username ending in `bot`, e.g. `GID_management_system_bot`.
-3. BotFather replies with a **token** like `7712345678:AAH...`. Keep it secret; anyone with it can send messages as the bot.
-4. Optional: send `/setuserpic` to BotFather and choose `img/logo-square.png` as the bot photo.
+Alerts in the bell also go to the person's Telegram, with an **Open in GID** button. A few minor ones stay in the bell only. The full list is in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
 
-**B. Put the token into Supabase**
-1. Make sure you ran the new `schema.sql` (Step 2).
-2. Open `supabase/telegram-setup.sql` in Notepad. Replace only the token (the bot username and the demo link https://gidmgmt.github.io/GID-MANAGEMENT/ are already filled in).
-3. Paste it into **SQL Editor → New query** and click **Run**. The last line should show `"ready": true`.
-   (The token is kept if you run `schema.sql` again later.)
+**Each person links their own Telegram, about a minute:**
+1. In GID, tap the bell → **Settings** → **Telegram alerts**.
+2. Open the GID bot from the link there and press **Start**. A bot can only write to people who pressed Start.
+3. Open **@userinfobot** in Telegram, press **Start** and copy the **Id** number it replies with.
+4. Paste the number in GID, press **Save**, then **Send test message**.
 
-**C. Each person links their Telegram (1 minute each)**
-1. In the demo, tap the bell → **Settings** → **Telegram alerts**.
-2. Open the GID bot from the link there and press **Start** (a bot can only message people who pressed Start).
-3. Open **@userinfobot** in Telegram, press Start, and copy the **Id** number it replies with.
-4. Paste the number in the demo and press **Save**, then **Send test message**.
+The same place shows whether the last message arrived and, if not, why. The System Admin sees how many staff have linked Telegram in **Settings → Overview**.
 
-The admin can also fill in someone's Telegram ID from **People → (person) → Edit**.
+## Pop-ups on phones and computers
 
-**Check it in the app.** Bell → **Settings** → **Telegram alerts** shows a checklist: shared database connected, GID bot ready, your Telegram linked, and whether the last message was delivered. If Telegram refused a message, it says why in plain words (for example "press Start on the bot"). The system admin also sees **System health** at the top of **Settings**: database, bot, and how many staff have linked Telegram.
+Pop-ups arrive even when GID is closed. They are on by default, but each phone or computer asks for permission once. The switch **Pop-up notifications on this device** and the button **Send me a test pop-up** are in the profile menu (tap your name). On iPhone, pop-ups work only when GID was added to the Home Screen.
 
-If a message does not arrive: check the person pressed Start on the GID bot, and that the ID is right. In Supabase, **SQL Editor** → `select status_code, content from net._http_response order by created desc limit 5;` shows Telegram's last replies.
+## Photos and PDFs
 
-## Reset the demo
+Files go to the company Google Drive, in the folder **GID Management**, when Google Drive is connected in **Settings → Files & data**. Signed-in staff open them through private links that stop working after 30 minutes. Without it, files go to Supabase storage. Setup steps: [docs/GOOGLE-DRIVE-SETUP.md](docs/GOOGLE-DRIVE-SETUP.md).
 
-The MD and the system admins see a red **Reset demo** button at the top of the menu (and in **Settings → Data**). It puts back the starting demo data: 40 staff, 5 demo projects and the sample records. You can keep everyone's Telegram link and the permission settings (both are ticked by default). With Supabase connected it resets the demo for everyone using the link.
+## Android app
 
-## How to test
+The Android app is on the branch [`android-native`](https://github.com/gidmgmt/GID-MANAGEMENT/tree/android-native), not on `main`.
 
-- Use **Acting as** at the top right to switch person. Each person sees their own home screen, menu and approvals.
-- Suggested test: as **Chomreon Vathanak** (Site Engineer), raise a $900 Material request for DEMO-101. Then switch to **Kum Sophea** (PM) to approve, **Sovath Sopharith** (Senior QS) to check, **Phan Vibol** (MD) to approve, and **Park Vuthea** (Procurement) to issue the PO. Back as Chomreon Vathanak, confirm delivery. As **Sou Sophea** (Finance), mark it paid.
-- Try a $120 request too. It skips the MD.
-- **Material request with stock check:** as **Chomreon Vathanak**, choose New request → Material, add Gypsum board 100 and THHN wire 30. The form shows what comes from stock and what must be ordered. Approve it as Kum Sophea (PM), Sovath Sopharith (QS) and Phan Vibol (MD). Then as **Park Vuthea**, tap "Release stock and order": stock is issued and a PO is created only for the shortfall. When site confirms the delivery, the items go into the site store.
-- **Daily reports:** site engineers send up to three reports per project per day: **Morning** (workers arrived, plan for today, safety briefing), **End of day at 5 PM** (workers by trade, work done, issues, plan for tomorrow, captioned photos) and **Overtime** (start and end time, workers, reason, work done, photos). After sending, or from any report, tap **PDF in English** or **PDF ជាភាសាខ្មែរ** to download the photo report. Designers (for example **Oung Russy**) use "My daily work" to log hours and progress on their own drawings and tasks. The MD sees both on the dashboard.
-- **Drawings:** designers only see the projects their PM assigned them to (Projects → open a project → Assign people). They upload the PDF, update progress, then send for review.
-- **Stock:** as a site engineer, open Stock and issue material from your site store to your project. As **Park Vuthea**, receive new stock or transfer it from the main store to a site store. When confirming a PO delivery, you can add the goods straight into stock.
-- **Dashboard (as Phan Vibol):** tap the map pins, move along the line chart, and tap the donut slices and stock categories.
-- **Notifications:** every save tells the people it concerns (approvers, the requester, the PM, Procurement, Finance, the site team, and so on). Tap the bell to see them, open the item, or read **All activity**. In **Settings** inside the bell, each person chooses: only things for me, everything on my projects, or everything in the company. To watch it live, open the demo in two browser tabs as two different people (for example Chomreon Vathanak and Kum Sophea) and send a request from one.
-- The look is the GID green glass style with the company logo; staff photos come from the 2026 org chart (folder `img/staff`, files `s01.jpg` to `s40.jpg`; replace a file to change a photo).
-- Red badges show unread notifications on the bell, on each menu item, on the phone tab bar and on the browser tab. New notifications do not pop up; they wait in the bell list.
-- On a phone, open the site in Safari or Chrome and choose **Add to Home Screen**. It then opens like an app with the GID icon. On Android and computers the app icon also shows the unread number.
-- **Settings → Permissions:** as **Phan Vibol** (MD) or **Hang Sokpanha** (system admin), change what each group can do in each module, then save. Changes apply straight away and are logged. Kry Menglong (backup admin) can see the settings but not change them.
-- **System Admin** (as Hang Sokpanha or Kry Menglong) can reset the demo data and download everything.
+- **Install or update:** open [`apk/GID.apk`](https://github.com/gidmgmt/GID-MANAGEMENT/blob/android-native/apk/GID.apk) on the phone and download it. A new version installs over the old one.
+- **When it needs a new APK:** only when the Android part itself changes. It shows the live website, so normal versions reach it without a new APK.
+- **Build:** each code push to that branch makes GitHub Actions build the app, test it on an Android 14 test phone and save the APK on the branch.
+- **Signing key:** `keystore/gid.p12`, locked with the GitHub secret `GID_KEY_PASS`. Never replace the key: phones would refuse to update the app.
+- The branch `android-build` holds the older app, which opened GID through Chrome.
 
-## Notifications in the live system
+## Where the secrets are
 
-Notifications appear in the bell (with red badges on the menu, the phone tab bar and the browser tab) and, once Step 5 is done, in each person's Telegram even when the app is closed. Telegram messages follow each person's choice in bell → Settings (only mine / my projects / everything).
+Never put any of these in a file, a commit or a chat. This repository is public.
 
-## PDF photo reports
+| Secret | Where it is kept |
+| --- | --- |
+| Telegram bot token, pop-up keys, Google Drive sign-in | Supabase, in the private settings table the app cannot read |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `FCM_SERVICE_ACCOUNT` | Supabase → **Edge Functions → Secrets** |
+| `GID_KEY_PASS` | GitHub → repository **Settings → Secrets and variables → Actions** |
+| Demo passkey | Given by the System Admin. Only its fingerprint is in `index.html` |
 
-The PDF is made in the browser. It needs an internet connection to load the PDF tool and the Khmer font the first time. Inside the Claude preview the download may be blocked; on your Netlify site it downloads normally. The Khmer labels on the report were translated for this demo, so please have them checked by a Khmer reader before using it with clients.
+The key in `config.js` is the public key. It is meant to be in the website.
 
-## Free plan limits to know about
+**Change the demo passkey:** open https://emn178.github.io/online-tools/sha256.html, type the new passkey and copy the long result. Put it between the quotes of `PASS_HASH` in `index.html`, then publish a new version. Everyone using the demo is asked for the new passkey.
 
-- **Supabase Free pauses a project after about a week with no use.** Open the Supabase dashboard and click **Restore** to wake it up. The data is kept.
-- **Netlify Free gives 300 credits a month.** Each deploy uses some of them, so drag a new version when you have a batch of changes rather than after every small edit.
-- **Photos and PDFs:** in the browser-only demo they are kept inside the browser, which holds only about 5 MB, so keep to a few photos and PDFs of 1.5 MB or less. With Supabase they go to Supabase Storage (1 GB on the free plan) and PDFs up to 20 MB work. `schema.sql` creates the storage bucket for you.
+## Limits to know about
 
-## Before going live (Phase 1)
+- The database is on the Supabase **Free** plan (checked 24 December 2026). It has **no automatic backups**, 500 MB of database space and 1 GB of file storage, and a project with no use for a week is paused. The Pro plan (from USD 25 a month) adds daily backups kept for 7 days and is not paused. See https://supabase.com/pricing.
+- **Settings → Close-out** exports a finished project or an old year. It is not a backup of the whole system.
+- Offline, the app shows a copy up to 7 days old. Orders, stock and payments always need internet.
 
-The demo is built for testing, not for real company data. The live version will:
-1. Give each person their own login (email and password) instead of the "Acting as" switch.
-2. Replace the open demo access rules in Supabase with strict rules for each role, so site staff only see their projects and only Finance and management see payments.
-3. Store photos and drawings in Supabase Storage instead of inside the records.
-4. Move to Supabase Pro ($25/month) for daily backups and so the project does not pause.
+## Set up a separate copy
 
-## Updating an existing database (version 12)
+Only needed for a test system or a new start. The live system is already set up. Use a **new, empty** Supabase project, never the live one.
 
-If your Supabase database was set up before version 12, do NOT run schema.sql again (it starts the database from empty).
-Instead open Supabase → SQL Editor → New query, paste everything from `supabase/update-v12.sql`, and press Run.
-It adds the location, late-report and safety-form columns and keeps all data and Telegram links.
-Then open the demo, press **Reset demo** (keep Telegram links ticked) to load the new sample data.
+**To look at the app only:** run `python3 -m http.server` in the folder, open http://localhost:8000 and use the **Demo passkey** tab. It runs on sample data in that browser. Do not sign in with a staff account there: that opens the live data.
 
-## Updating an existing database (version 13)
+**For a copy with its own database:**
 
-Paste `supabase/update-v13.sql` into Supabase → SQL Editor and press Run. It adds the QA/QC photo, correction and PDF columns and keeps all data.
-(On the GID demo database this has already been done.)
+### Step 1: Create the Supabase project
+At **supabase.com**, press **New project**, choose a region and keep the database password somewhere safe.
 
-## Updating an existing database (version 14)
+### Step 2: Create the tables
+Check that `supabase/schema.sql` includes the newest update: search it for `gid_push_badge` (version 117). If it is not there, the file is out of date and some features would not work. Then paste the whole file into **SQL Editor → New query** and press **Run**.
 
-Paste `supabase/update-v14.sql` into Supabase → SQL Editor and press Run (adds project scopes). Already done on the GID demo database.
+### Step 3: Connect the app
+Put the new project's **Project URL** and **anon / publishable key** in `config.js`. Never use the `service_role` or secret key.
 
-## Updating an existing database (version 15)
+### Step 4: Put it online
+Publish the folder on any web host that serves plain files, for example GitHub Pages in another repository. Then deploy `gid-files` and `gid-push` to the new Supabase project with the JWT check off. Set the secrets for the parts you need: Google Drive for files, Firebase (`FCM_SERVICE_ACCOUNT`) for the Android app. The notes at the top of each function's `index.ts` give the details.
 
-Paste `supabase/update-v15.sql` into Supabase → SQL Editor and press Run (staff details and the Telegram welcome message). Already done on the GID demo database.
+### Step 5: Telegram alerts
+1. In Telegram, open **@BotFather**, send `/newbot` and follow the questions. It replies with a token. Keep it secret.
+2. Copy the text of `supabase/telegram-setup.sql` into the Supabase SQL Editor. Replace the token, the bot username and the app address there, and press **Run**. The last line should show `"ready": true`. Do not save the token in the file.
 
-## Updating an existing database (version 16)
+## Version notes
 
-Paste `supabase/update-v16.sql` into Supabase → SQL Editor and press Run. It adds the Site Visit Reports table and keeps all data.
-Until it is run, the Site visits page opens empty and new site visits cannot be saved; everything else works.
-
-## Updating an existing database (version 17)
-
-Paste `supabase/update-v17.sql` into Supabase → SQL Editor and press Run. It adds the tables for Variations, Subcontractors (contracts and payment claims), Tests, Handover items and Warranties, plus two project columns (handover date and defect liability months). All existing data is kept.
-The GID database (`bsqbdfpgsrsostronjyv`) already has this update. Until it is run on another database, those three pages open empty; everything else works.
-
-What is new in version 17:
-- Menu in groups (My work, Projects, Money & materials, Company).
-- Each project opens as its own page with tabs: Overview, Daily reports, Drawings, Requests, QA/QC, Safety, Variations, Subcontractors, Cost, Handover, Team. People only see the tabs their role allows.
-- Variations: Raised → QS prices → PM checks → MD approves the price → sent to client → client signed copy → added to an IPC claim.
-- Subcontractors: list with insurance and rating, contracts (retention 0%, 5% or 10%), payment claims QS → PM → Finance invoice → paid, retention release.
-- Handover: test sheets (insulation, earth, RCD, pressure, CCTV, data); a failed line raises a defect automatically. Handover checklist and warranties with end-date alerts.
-- Site reports work without internet: they are saved on the phone and sent when the connection comes back.
-
-## Updating an existing database (version 18)
-
-Paste `supabase/update-v18.sql` into Supabase → SQL Editor and press Run. It adds the `device_sessions` table and the `device_beat` function. All data is kept.
-The GID database already has this update.
-
-What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
-Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
+Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
 ## Version 124
 - People who work only in Site or Design no longer see contract values, budgets, unit rates and amounts. They see "Hidden", and the database leaves the prices out of the data sent to their phone. They still see what they typed themselves: petty cash, payment requests and their own site visits.
@@ -325,7 +308,7 @@ Note: this is a demo control. Until real logins are added, it signs the app out 
 - Database: update-v102.sql (lock key). File helper gid-files redeployed (index.ts, report_text.js, payables_xlsx.js).
 
 ## Version 100
-- Bug (Jack): a site report now counts for the person, whatever project it was sent from (another project or a typed "Other project"). Meas Oukdom's End of day from GPP villa now shows ticked; reminders no longer list people who reported from another site. Database: update-v100.sql (reminder check).
+- Bug (Jack): a site report now counts for the person, whatever project it was sent from (another project or a typed "Other project"). An End of day report sent from another site now shows ticked; reminders no longer list people who reported from another site. Database: update-v100.sql (reminder check).
 - Asked by Jack: Dashboard → Money has two new cards, Total spent (payables sheet column F) and Total paid (column G), for the project picked or all projects.
 
 ## Version 99
@@ -496,7 +479,7 @@ Database: `supabase/update-v20.sql` (already installed on the GID database and t
 - Signed in with an account, you are always yourself (no switching). Tap your name for **My account**: change password, sign out.
 - 5 wrong passwords lock the account for 15 minutes. Forgotten password: an approver presses **Reset password** and gives the temporary password in person; the person must change it at the next sign-in.
 - Passwords are stored only in scrambled form, in a part of the database the public website key cannot read.
-- Still a demo: the other tables are open to the public key until the next step (per-role database security). Use sample data only.
+- At that time the other tables were still open to the public key. Version 26 closed them: only signed-in staff can open the shared database.
 
 ## Version 27: forgot password, administrator sign-in, removing old accounts, archiving projects
 
@@ -529,7 +512,7 @@ Database change: run `supabase/update-v24.sql` once (safe to run again).
 
 Database change: run `supabase/update-v23.sql` once (safe to run again).
 - **Announcements** (Settings): the System Admin, backup admin, MD and HR can send a message to everyone, to departments or to chosen people. It arrives in the app and on Telegram; Important ones stay as a banner on Dashboard / My work until "Got it". The sender sees how many have read it and can withdraw it.
-- **Sign in every day**: every sign-in (staff account or demo passkey) ends at 03:00 Phnom Penh time; staff sign in again for the new day. Unsent site reports are kept and sent after signing in.
+- **Sign in every day**: every sign-in (staff account or demo passkey) ends at 03:00 Phnom Penh time; staff sign in again for the new day. (Replaced in version 33: sign in once.) Unsent site reports are kept and sent after signing in.
 - **Clear alerts**: every app and Telegram alert now has the same layout — kind (action needed, approved, rejected, reminder, announcement, for your information, welcome), what happened with its number, project number and name, amount, date, the same in Khmer, who and when. Drawing uploads and progress changes are bell only (no Telegram). New: possible split PO alerts the MD; "your account is ready" for new staff. Full list: docs/NOTIFICATIONS.md.
 - **Approved rules**: only the project's PM does "PM checked" on a VO; only Finance marks payments paid; PMs act only on their own projects (MD on all); nobody approves their own drawing; only the QA/QC inspector, the project PM or the MD passes/fails/closes QA/QC items.
 - **Staff ID number** on the badge (GID-001…), editable by HR / MD / System Admin in People or with the pencil on the badge.
@@ -663,7 +646,7 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **Report medals (approved by Jack):** staff who send their daily report on time every working day win a medal. Site team: Morning report before 09:00 and End of day report the same day. Design team: My daily work (with at least one project update) by 18:00, on Saturday by 12:00. Sundays, public holidays and approved leave do not break the streak; a missed working day starts the count again (medals already won are kept). **Bronze** = 6 working days (1 week), **Gold** = 26 (1 month), **Crown** = 78 (3 months). Counting starts on 8 December 2026.
 - The medal shows on the person's photo: top right, bottom of the menu (on phones on the Menu tab), in the org chart and on the staff badge. The badge has a third card, **Report streak** (days in a row, this week, next medal, medals won, best streak).
 - When someone wins a medal: a gold full-screen pop-up on their own screen (once), and a message to everyone in the company (bell and Telegram, English and Khmer), the MD too.
-- **GID role badge (approved by Jack):** a small GID logo after the name of the MD, the Project Managers and the QS team (org chart, top right, bottom of the menu, and a strip on the staff card), with a light that passes over it. **Gold** for the MD, Hang Sokpanha, Taing Sivgech and Savath Sopharith; **green** for the others. The System Admin can give the gold badge to someone else by adding GOLD in Edit staff → Special roles.
+- **GID role badge (approved by Jack):** a small GID logo after the name of the MD, the Project Managers and the QS team (org chart, top right, bottom of the menu, and a strip on the staff card), with a light that passes over it. **Gold** for the MD and three staff chosen by Jack; **green** for the others. The System Admin can give the gold badge to someone else by adding GOLD in Edit staff → Special roles.
 - Database: supabase/update-v55.sql (medal_awards table; only the winner's own app can give a medal; Telegram heading 🏅 NEW MEDAL; GOLD tag for the three staff above).
 
 ## Version 54
@@ -674,7 +657,7 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 
 ## Version 52
 - **Map list shows work progress (asked by Jack):** the number beside each project in the dashboard map list is now its work progress ("54% done"), coloured by On track / At risk / Behind. Before, with Value selected, it was the project's share of the total contract value.
-- **Staff names in Khmer (asked by Jack):** each staff member has a Name in Khmer (from HR's staff list, 42 people); when the app is in Khmer every staff name shows in Khmer, also inside sentences and in Khmer PDFs. HR, the MD and the System Admin edit it in the staff Edit form. 14 English spellings were corrected to HR's list (for example Prak Vuthy, Eng Sophea, Chomroeun Vatanak). Database: supabase/update-v52.sql (staff.name_km).
+- **Staff names in Khmer (asked by Jack):** each staff member has a Name in Khmer (from HR's staff list, 42 people); when the app is in Khmer every staff name shows in Khmer, also inside sentences and in Khmer PDFs. HR, the MD and the System Admin edit it in the staff Edit form. 14 English spellings were corrected to HR's list. Database: supabase/update-v52.sql (staff.name_km).
 
 ## Version 51
 - **Procurement for QS, MD and System Admin (asked by Jack):** they can do the Procurement step of any request themselves (Release stock and order / Issue PO, Reject, Unit rates) and QS can also Confirm delivery of a PO. Procurement staff still get the alert; the history shows who did the step. PMs, site engineers and Finance are unchanged.
@@ -787,9 +770,26 @@ No database change. Fixes from the full visual check (computer, 3 phone sizes, e
 - **Add expense (QS):** amount, BOQ section, who was paid (supplier, subcontractor or another name) and a note. It goes to Finance as a bill to pay.
 - **Finance → Project expenses:** every bill in one list, filtered by project, supplier, subcontractor, BOQ section and paid/unpaid, with totals.
 - **Settings → Projects** (System Admin, MD, QS): choose whether PMs see only their own projects (standard) or all projects.
-- **Site Manager → Senior Site Engineer:** Eng Phea now works like the site engineers and sees only the projects he is on.
+- **Site Manager → Senior Site Engineer:** the former Site Manager now works like the site engineers and sees only their own projects.
 - **Numbers never repeat:** the database checks every number when saving (REQ-, PO-, AP-, AR-, EV-, VO-, TC-, project codes). Supplier bills (AP) and client invoices (AR) now count separately.
 - **Project codes:** GID-<short name>-001, the number running across all projects (GID-ORCHID-001, then GID-RIVER-002…). You type only the short name.
 - **Photos and PDFs on OneDrive:** after the one-time setup in `docs/ONEDRIVE-SETUP.md`, the System Admin presses Settings → File storage → Connect OneDrive. New files then go to the owner's OneDrive (folder GID Management, by project and module) and open through 30-minute private links for signed-in staff only. Until then files stay in Supabase.
 - Database: run `supabase/update-v29.sql`. Deploy the Edge Function `supabase/functions/gid-files` with JWT check off.
-- **Staff list from the 2026 company profile:** new names and titles; five people joined (Pos Danith, Phan Chin, Lim Phala, Chhon Chhour, Na Panhapich); Tep Remy and Moeng Sopheakneath marked as left (history kept). **All staff photos are now in colour**, taken from the new org chart.
+- **Staff list from the 2026 company profile:** new names and titles; people who joined were added and people who left were marked as left (history kept). **All staff photos are now in colour**, taken from the new org chart.
+
+## Version 18
+- Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin and backup admin can sign one device, or all other devices, out. The MD can see the list but not sign devices out.
+- Database: `supabase/update-v18.sql`.
+
+## Version 17
+- Menu in groups (My work, Projects, Money & materials, Company).
+- Each project opens as its own page with tabs: Overview, Daily reports, Drawings, Requests, QA/QC, Safety, Variations, Subcontractors, Cost, Handover, Team. People only see the tabs their role allows.
+- Variations: Raised → QS prices → PM checks → MD approves the price → sent to client → client signed copy → added to an IPC claim.
+- Subcontractors: list with insurance and rating, contracts (retention 0%, 5% or 10%), payment claims QS → PM → Finance invoice → paid, retention release.
+- Handover: test sheets (insulation, earth, RCD, pressure, CCTV, data); a failed line raises a defect automatically. Handover checklist and warranties with end-date alerts.
+- Site reports work without internet: they are saved on the phone and sent when the connection comes back.
+- Database: `supabase/update-v17.sql`.
+
+## Versions 12 to 16
+- Version 12: location, late reports and safety form. Version 13: QA/QC photos, corrections and PDF. Version 14: project scopes. Version 15: staff details and the Telegram welcome message. Version 16: Site Visit Reports.
+- Database: `supabase/update-v12.sql` to `update-v16.sql`.
