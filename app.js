@@ -1070,7 +1070,7 @@
   async function rememberWho() {
     const A = AUTH(); if (!accountMode() || !A.token || !state.user || A.offline) return;
     const h = await tokHash(A.token); if (!h) return;
-    try { localStorage.setItem(WHO_KEY, JSON.stringify({ h, staff_id: state.user, name: A.name || "", account_id: A.account_id || "", login: A.login || "" })); } catch (e) { /* ignore */ }
+    if (A.remember !== false) try { localStorage.setItem(WHO_KEY, JSON.stringify({ h, staff_id: state.user, name: A.name || "", account_id: A.account_id || "", login: A.login || "" })); } catch (e) { /* ignore */ }
     // another person signed in on this phone: the data copies of anyone else are deleted
     const keys = (await OFFDB.tx("snap", "readonly", (s) => s.getAllKeys())) || [];
     for (const k of keys) if (k !== "snap:" + state.user) await OFFDB.del("snap", k);
@@ -12151,9 +12151,9 @@
       sessionStorage.setItem("gid-kicked", acc ? (status === "terminated" ? "This device was signed out by the System Admin. Sign in again." : "This device was signed out. Sign in again.")
         : status === "terminated" ? "This device was signed out by the System Admin. Enter the passkey to sign in again." : "This device was signed out. Enter the passkey to sign in again.");
     } catch (e) { /* ignore */ }
+    await forgetOffline(state.user); try { await WQ.clear(state.user); } catch (e) { /* ignore */ } // v95 (v128: first, before the server is asked)
     await pushForgetSoon(state.user ? me() : null, false); // v112: signed out by the System Admin: drop the pop-ups on this device
     await endAccountSession(); // also end the account sign-in on this device
-    await forgetOffline(state.user); try { await WQ.clear(state.user); } catch (e) { /* ignore */ } // v95
     if (window.GID_LOCK) window.GID_LOCK(); else location.reload();
   }
   async function devCheck() {
@@ -13013,7 +13013,7 @@
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
-    if (!accountMode() && CFG.SUPABASE_URL) { try { await forgetAll(); } catch (e) { /* ignore */ } }
+    if (CFG.SUPABASE_URL && (!accountMode() || AUTH().remember === false)) { try { await forgetAll(); } catch (e) { /* ignore */ } }
     for (;;) {
       await gateOpen();
       const A = AUTH();
