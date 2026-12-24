@@ -185,6 +185,15 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 123
+- The database now checks the same rules as the app for staff details and settings. HR, the MD and the System Admin change staff details, departments and special roles. Everyone else can only change their own phone number and Telegram.
+- New for HR: the "Special roles" box in Add staff and Edit staff. Only the MD and the System Admin can give or remove the MD, SYSADMIN and BACKUPADMIN roles.
+- Settings: permissions by the MD and the System Admin, "PMs see" also by QS, display and alert choices by each person for themselves.
+- Do these in any order: put the v123 app online, and run `supabase/update-v123.sql`. Its answer must show two rows, `staff_guard` and `app_settings_guard`, both with "O" (on).
+- Then check: change your own display theme, edit a staff member as HR or MD, and change your own phone number as a normal staff member.
+- To go back: run `supabase/undo-v123.sql`. No data is changed either way.
+- No Reset demo needed.
+
 ## Version 122
 - Photos and PDFs kept in Supabase storage are now private: only signed-in staff can open or upload them, the same as files on Google Drive.
 - Staff see no difference. A link copied out of the app stops working after 30 minutes.

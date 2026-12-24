@@ -9907,6 +9907,7 @@
         + "Please join me in giving " + called + " a warm welcome! You can reach them at " + contact + " or stop by " + (v.desk || DEPT_DESK[v.dept] || "the office") + " to say hello.\n\nBest,\n" + by.name + "\n" + by.title };
   }
   const fmtLong = (d) => { try { return new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); } catch (e) { return d; } };
+  const POWER_TAGS = ["MD", "SYSADMIN", "BACKUPADMIN"];
   function staffForm(s) {
     const u = me(), isNew = !s; s = s || {};
     const g = groupsOf(s), dept = g[0] || "SITE", also = g.slice(1), admin = isSysAdmin(u) || hasTag(u, "MD");
@@ -9924,7 +9925,8 @@
       { name: "desk", label: "Desk / work location", value: s.desk || DEPT_DESK[dept], help: "Where the team can find this person" },
       { name: "photo", label: "Profile photo", type: "evidence", value: s.photo ? JSON.stringify([{ type: "image", name: "photo.jpg", url: s.photo }]) : "", help: "Optional. Take a photo or choose one." }
     ];
-    if (admin) fields.push({ name: "tags", label: "Special roles (system admin)", value: s.tags || "", help: "MD, HEAD, SITEMGR, QAQC, DOC, HR, PROC, FINMGR, SYSADMIN, BACKUPADMIN, GOLD (gold GID badge)" });
+    // v123 (decided by Jack): HR sets special roles too, but not the three that run the system (also checked by the database)
+    fields.push({ name: "tags", label: admin ? "Special roles (system admin)" : "Special roles", value: s.tags || "", help: !admin ? "HEAD, QAQC, DOC, HR, PROC, FINMGR, GOLD (gold GID badge). Only the MD or the System Admin can change MD, SYSADMIN and BACKUPADMIN." : "MD, HEAD, SITEMGR, QAQC, DOC, HR, PROC, FINMGR, SYSADMIN, BACKUPADMIN, GOLD (gold GID badge)" });
     const alsoHtml = `<fieldset class="pickset"><legend>Also works in (optional)</legend><div class="pickgrid alsogrid">${Object.keys(DEPT_NAME).map((k) => `<label class="pick"><input type="checkbox" name="also" value="${k}" ${also.includes(k) ? "checked" : ""}><span><b>${DEPT_NAME[k]}</b></span></label>`).join("")}</div></fieldset>`;
     const welcomeHtml = isNew ? `<label class="check wl-on"><input type="checkbox" id="wl-send" checked> <span>Send the welcome message to the whole team (in the app and on Telegram)</span></label><div class="wl-prev" id="wl-prev" aria-live="polite"></div>` : "";
     formModal(isNew ? "Add staff" : "Edit · " + s.name, fields, async (v) => {
@@ -9935,7 +9937,9 @@
       const photo = ph.length ? (await storeEvidence(ph.slice(0, 1), "staff-photo"))[0].url : (s.photo || "");
       const row = { name: v.name.trim(), name_km: String(v.name_km || "").trim(), short_name: v.short_name || "", title: v.title.trim(), groups: [v.dept].concat(extra).join(","), phone: v.phone, telegram_user: v.telegram_user || "", email: v.email || "",
         start_date: v.start_date || null, desk: v.desk || "", photo, staff_no: checkStaffNo(v.staff_no, s.id) };
-      if (admin) row.tags = v.tags || ""; else if (isNew) row.tags = "";
+      row.tags = v.tags || "";
+      const power = (t) => String(t || "").toUpperCase().split(/[\s,;]+/).filter((x) => POWER_TAGS.includes(x)).sort().join();
+      if (!(isSysAdmin(me()) || hasTag(me(), "MD")) && power(row.tags) !== power(s.tags)) throw new Error("Only the MD or the System Admin can give or remove the MD, SYSADMIN and BACKUPADMIN roles.");
       if (!isNew) { await patch("staff", s.id, row, "Staff details updated: " + row.name + " · " + row.title); return; }
       if (db.staff.some((x) => !x.left_on && x.name.toLowerCase() === row.name.toLowerCase())) throw new Error(row.name + " is already in the staff list.");
       const r = await Store.insert("staff", row);
