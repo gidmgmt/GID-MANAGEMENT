@@ -1,4 +1,4 @@
-// Generates supabase/schema.sql from the table list in data.js, then appends the extra SQL files that are not table-driven (devices, v18+).
+// Generates supabase/schema.sql from the table list in data.js, then appends every supabase/update-vNN.sql file from v18 on.
 // Run from the repo root: node tools/gen-sql.js
 const fs = require("fs");
 const path = require("path");
@@ -147,6 +147,14 @@ end $$;
 drop trigger if exists daily_reports_server_time on public.daily_reports;
 create trigger daily_reports_server_time before insert on public.daily_reports for each row execute function public.daily_report_server_time();
 `;
-for (const extra of ["update-v18.sql", "update-v20.sql", "update-v22.sql", "update-v23.sql", "update-v24.sql", "update-v25.sql", "update-v26.sql", "update-v27.sql", "update-v29.sql", "update-v30.sql", "update-v33.sql", "update-v34.sql", "update-v39.sql", "update-v55.sql", "update-v62.sql", "update-v69.sql", "update-v70.sql", "update-v73.sql", "update-v80.sql", "update-v82.sql", "update-v83.sql", "update-v87.sql", "update-v88.sql", "update-v91.sql", "update-v93.sql", "update-v100.sql", "update-v102.sql", "update-v103.sql", "update-v107.sql", "update-v108.sql", "update-v112.sql"]) sql += "\n" + fs.readFileSync(path.join(__dirname, "../supabase", extra), "utf8");
+// Every update file from v18 on is added, in version order, so a new one can never be forgotten.
+// (v12 to v17 are already part of the text above and of the table list in data.js.)
+const FIRST_UPDATE = 18;
+const supabaseDir = path.join(__dirname, "../supabase");
+const updates = fs.readdirSync(supabaseDir)
+  .map((f) => ({ f, v: Number((/^update-v(\d+)\.sql$/.exec(f) || [])[1]) }))
+  .filter((x) => x.v >= FIRST_UPDATE)
+  .sort((a, b) => a.v - b.v);
+for (const { f } of updates) sql += "\n" + fs.readFileSync(path.join(supabaseDir, f), "utf8");
 fs.writeFileSync(path.join(__dirname, "../supabase/schema.sql"), sql);
-console.log("schema.sql written:", names.length, "tables");
+console.log("schema.sql written:", names.length, "tables,", updates.length, "update files");

@@ -2888,6 +2888,208 @@ grant execute on function public.gid_files_get(text) to service_role;
 -- v39 (asked by Jack): a task can be for a project that is not in the system yet: its name is kept in project_name.
 alter table public.tasks add column if not exists project_name text;
 
+-- GID Management System · update v46: close-out (asked and approved by Jack, 5 Dec 2026)
+-- Settings → Close-out (MD and System Admin only):
+--   * a project archived for 1 year or more can be deleted from the system after its package (PDF + Excel + restore
+--     file) was exported to Google Drive or downloaded. The project row stays as a small "removed" line with the
+--     package link; every other record of the project is deleted.
+--   * company data of a year that is 2 or more years old (activity log, alerts, leave and overtime requests, stock
+--     movements, announcements) can be exported and deleted the same way.
+-- Stock balances are worked out from stock movements, so deleted movements are replaced by one "Carried forward"
+-- movement per item and store: balances never change. A project is refused while its own site store still holds stock.
+-- Safe to run more than once.
+
+alter table public.projects add column if not exists removed_at timestamptz;
+alter table public.projects add column if not exists removed_by text;
+alter table public.projects add column if not exists removed_note text;
+alter table public.projects add column if not exists package_ref text;
+
+-- who may close out: the MD or the System Admin (tags MD / SYSADMIN), still employed
+create or replace function private.gid_can_closeout(s text) returns boolean
+language sql stable security definer set search_path = public, private as $$
+  select exists (select 1 from public.staff st where st.id = s and st.left_on is null
+                 and (',' || replace(coalesce(st.tags, ''), ' ', '') || ',') ~ ',(MD|SYSADMIN),');
+$$;
+
+-- the work itself (not callable from the app; the public functions below check who is asking first)
+create or replace function private.gid_closeout_project_do(p_id text, s text, p_reason text, p_package text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare p public.projects; ids text[]; tmp text[]; stores_del text[]; total int := 0; counts jsonb := '{}'::jsonb; cnt int;
+  t text; tabs text[] := array['daily_reports','requests','purchase_orders','documents','cost_lines','claims','invoices','inspections','defects',
+    'safety','monthly_costs','variations','tests','warranties','handover_items','events','tasks','project_members','site_visits'];
+begin
+  select * into p from public.projects where id = p_id for update;
+  if p.id is null then raise exception 'project_not_found'; end if;
+  if p.removed_at is not null then raise exception 'already_removed'; end if;
+  if p.archived_on is null or p.archived_on > current_date - 365 then raise exception 'not_ready'; end if;
+  if coalesce(btrim(p_package), '') = '' then raise exception 'no_package'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'no_reason'; end if;
+
+  -- the project's own site stores must be empty (stock left there would disappear)
+  select array_agg(id) into stores_del from public.stores where project_id = p_id;
+  if stores_del is not null then
+    if exists (select 1 from public.stock_moves where store_id = any(stores_del) group by item_id having sum(qty) <> 0) then raise exception 'site_store_not_empty'; end if;
+  end if;
+
+  -- every record id of the project (for the alerts and activity-log lines about them)
+  ids := array[p_id];
+  foreach t in array tabs || array['sub_contracts','stores','stock_moves'] loop
+    execute format('select coalesce(array_agg(id), array[]::text[]) from public.%I where project_id = $1', t) into tmp using p_id;
+    ids := ids || tmp;
+  end loop;
+  ids := ids || coalesce((select array_agg(sp.id) from public.sub_payments sp join public.sub_contracts sc on sc.id = sp.contract_id where sc.project_id = p_id), array[]::text[]);
+
+  -- stock: the project's movements in other stores become one "Carried forward" line per item and store
+  insert into public.stock_moves (id, move_date, item_id, store_id, qty, move_type, project_id, ref, by_id, note)
+  select gen_random_uuid()::text, current_date, item_id, store_id, sum(qty), 'Carried forward', null, p.code, s, 'Close-out of ' || p.code
+  from public.stock_moves where project_id = p_id and (stores_del is null or store_id <> all(stores_del))
+  group by item_id, store_id having sum(qty) <> 0;
+  delete from public.stock_moves where project_id = p_id or (stores_del is not null and store_id = any(stores_del));
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('stock_moves', cnt); total := total + cnt;
+
+  delete from public.sub_payments where contract_id in (select id from public.sub_contracts where project_id = p_id);
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('sub_payments', cnt); total := total + cnt;
+  foreach t in array tabs || array['sub_contracts','stores'] loop
+    execute format('delete from public.%I where project_id = $1', t) using p_id;
+    get diagnostics cnt = row_count; counts := counts || jsonb_build_object(t, cnt); total := total + cnt;
+  end loop;
+  delete from public.notifications where record_id = any(ids);
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('notifications', cnt);
+  delete from public.audit_log where record_id = any(ids);
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('audit_log', cnt);
+
+  update public.projects set status = 'Removed', removed_at = now(), removed_by = s, removed_note = btrim(p_reason), package_ref = btrim(p_package) where id = p_id;
+  insert into public.audit_log (id, at, actor_id, action, tbl, record_id, summary)
+  values (gen_random_uuid()::text, now(), s, 'Closed out', 'projects', p_id, p.code || ' ' || p.name || ' deleted after export (' || total || ' records). Package: ' || btrim(p_package) || '. Reason: ' || btrim(p_reason));
+  return json_build_object('ok', true, 'records', total, 'counts', counts);
+end $$;
+
+create or replace function private.gid_closeout_year_do(p_year int, s text, p_reason text, p_package text)
+returns json language plpgsql security definer set search_path = public, private as $$
+declare a timestamptz := make_date(p_year, 1, 1); b timestamptz := make_date(p_year + 1, 1, 1); cnt int; total int := 0; counts jsonb := '{}'::jsonb; newids text[];
+begin
+  if p_year > extract(year from current_date)::int - 2 then raise exception 'not_ready'; end if;
+  if coalesce(btrim(p_package), '') = '' then raise exception 'no_package'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'no_reason'; end if;
+
+  with ins as (
+    insert into public.stock_moves (id, move_date, item_id, store_id, qty, move_type, project_id, ref, by_id, note)
+    select gen_random_uuid()::text, make_date(p_year, 12, 31), item_id, store_id, sum(qty), 'Carried forward', null, 'Year ' || p_year, s, 'Close-out of year ' || p_year
+    from public.stock_moves where move_date >= a::date and move_date < b::date
+    group by item_id, store_id having sum(qty) <> 0 returning id)
+  select coalesce(array_agg(id), array[]::text[]) into newids from ins;
+  delete from public.stock_moves where move_date >= a::date and move_date < b::date and id <> all(newids);
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('stock_moves', cnt); total := total + cnt;
+  delete from public.requests where type in ('Leave', 'Overtime') and created_at >= a and created_at < b;
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('leave_overtime', cnt); total := total + cnt;
+  delete from public.announcements where coalesce(sent_at, created_at) >= a and coalesce(sent_at, created_at) < b;
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('announcements', cnt); total := total + cnt;
+  delete from public.notifications where coalesce(at, created_at) >= a and coalesce(at, created_at) < b;
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('notifications', cnt); total := total + cnt;
+  delete from public.audit_log where coalesce(at, created_at) >= a and coalesce(at, created_at) < b;
+  get diagnostics cnt = row_count; counts := counts || jsonb_build_object('audit_log', cnt); total := total + cnt;
+
+  insert into public.audit_log (id, at, actor_id, action, tbl, record_id, summary)
+  values (gen_random_uuid()::text, now(), s, 'Closed out', 'year', p_year::text, 'Year ' || p_year || ' company data deleted after export (' || total || ' records). Package: ' || btrim(p_package) || '. Reason: ' || btrim(p_reason));
+  insert into public.app_settings (id, key, value, updated_by, updated_at)
+  values (gen_random_uuid()::text, 'closeout_year:' || p_year, jsonb_build_object('at', now(), 'by', s, 'package', btrim(p_package), 'records', total), s, now())
+  on conflict do nothing;
+  return json_build_object('ok', true, 'records', total, 'counts', counts);
+end $$;
+
+-- called by the app (Settings → Close-out); only the MD / System Admin of a valid session
+create or replace function public.gid_closeout_project(p_id text, p_reason text, p_package text) returns json
+language plpgsql security definer set search_path = public, private as $$
+declare s text := public.gid_req_staff();
+begin
+  if s is null then raise exception 'not_signed_in'; end if;
+  if not private.gid_can_closeout(s) then raise exception 'not_allowed'; end if;
+  return private.gid_closeout_project_do(p_id, s, p_reason, p_package);
+end $$;
+create or replace function public.gid_closeout_year(p_year int, p_reason text, p_package text) returns json
+language plpgsql security definer set search_path = public, private as $$
+declare s text := public.gid_req_staff();
+begin
+  if s is null then raise exception 'not_signed_in'; end if;
+  if not private.gid_can_closeout(s) then raise exception 'not_allowed'; end if;
+  return private.gid_closeout_year_do(p_year, s, p_reason, p_package);
+end $$;
+
+revoke all on function private.gid_closeout_project_do(text, text, text, text) from public, anon, authenticated;
+revoke all on function private.gid_closeout_year_do(int, text, text, text) from public, anon, authenticated;
+revoke all on function private.gid_can_closeout(text) from public, anon, authenticated;
+grant execute on function public.gid_closeout_project(text, text, text) to anon, authenticated;
+grant execute on function public.gid_closeout_year(int, text, text) to anon, authenticated;
+
+-- v49: one tap = one Telegram send. The gid-files helper keeps a short-lived key per (report, person, report content);
+-- a second request for the same unchanged report within 2 minutes is not sent again. Only the helper (service role) uses it.
+create table if not exists public.tg_send_lock (key text primary key, at timestamptz not null default now());
+alter table public.tg_send_lock enable row level security;
+revoke all on public.tg_send_lock from anon, authenticated;
+
+-- v52 (asked by Jack): staff names in Khmer, shown when the app is in Khmer. Names from HR's staff list (Dec 2026).
+alter table public.staff add column if not exists name_km text;
+update public.staff set name_km = 'ផាន វិបុល' where id = 's01' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'សួស ពិសិដ្ឋ' where id = 's02' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គុំ សុភា' where id = 's03' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ឃី សុខឃីម' where id = 's04' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ឈុន ឆៃពិសិដ្ឋ' where id = 's05' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'អេង សុភា' where id = 's06' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'សែ សុទ្ធសុថាវណ្ណ' where id = 's07' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គំ សុវណ្ណ' where id = 's08' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ចេវ ថុណា' where id = 's09' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ឃន ប៊ុនថាន់' where id = 's10' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ចំរើន វឌ្ឍនៈ' where id = 's11' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គឹម កែវពេជមនិត' where id = 's12' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'យឹម ចំរើន' where id = 's13' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'មាស ឧត្ដម' where id = 's14' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'យិន សុធារៈ' where id = 's15' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'វ៉ាយ ថុនា' where id = 's16' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'បឿន សម្រស់' where id = 's17' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ស៊ាន ពិសាល' where id = 's18' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'បញ្ញា សក្តិវីតា' where id = 's19' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'សេង អៈមៈតៈ' where id = 's20' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'អ៊ុង រុស្សី' where id = 's21' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ឈឿន សុភាព' where id = 's23' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ម៉ុន បុប្ផាវត្តី' where id = 's24' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ហេង ឆាយរ៉ុង' where id = 's26' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គង់ ស្រីឡែន' where id = 's27' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ចាន់ណា គឹមទី' where id = 's28' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គន្ធោ សុជីវោរ' where id = 's29' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'គ្រី ម៉េងឡុង' where id = 's30' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'សុវ៉ាត សុផារិទ្ធិ' where id = 's31' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'រឿន រ៉ាដា' where id = 's32' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ហង្ស សុខបញ្ញា' where id = 's33' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ចាន់ ស្រីពៅ' where id = 's34' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'តាំង ស៊ីវហ្គេក' where id = 's35' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ស៊ូ សោភា' where id = 's36' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ផន ហ្គេកសៀង' where id = 's38' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ប្រាក់ វុទ្ធី' where id = 's39' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'បូ ប៊ុនហេង' where id = 's40' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ប៉ុស ដានិត' where id = 's41' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ផាន ជិន' where id = 's42' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'លឹម ផល្លា' where id = 's43' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ឈន់ ឈួរ' where id = 's44' and coalesce(name_km, '') = '';
+update public.staff set name_km = 'ណា បញ្ញាពេជ្រ' where id = 's45' and coalesce(name_km, '') = '';
+-- English spellings as on HR's staff list (Jack, 7 Dec 2026); only changed when the old spelling is still there
+update public.staff set name = 'Prak Vuthy' where id = 's39' and name = 'Park Vuthy';
+update public.staff set name = 'Savath Sopharith' where id = 's31' and name = 'Sovath Sopharith';
+update public.staff set name = 'Eng Sophea' where id = 's06' and name = 'Eng Phea';
+update public.staff set name = 'Chomroeun Vatanak' where id = 's11' and name = 'Chom Vathanak';
+update public.staff set name = 'Chev Thona' where id = 's09' and name = 'Chev Thuna';
+update public.staff set name = 'Meas Oukdom' where id = 's14' and name = 'Meas Oudom';
+update public.staff set name = 'Se Sothsothavan' where id = 's07' and name = 'Se Sothavan';
+update public.staff set name = 'Kim Keo Pich Monith' where id = 's12' and name = 'Kim Keopichmonith';
+update public.staff set name = 'Koemty Channa' where id = 's28' and name = 'Channa Koemty';
+update public.staff set name = 'Chhon Chhor' where id = 's44' and name = 'Chhon Chhour';
+update public.staff set name = 'Chhun Chhaypiseth' where id = 's05' and name = 'Chhun Chhay Piseth';
+update public.staff set name = 'Bo Bunheng' where id = 's40' and name = 'Bo Bun Heng';
+update public.staff set name = 'Konthosochivo' where id = 's29' and name = 'Kontho Sochivo';
+update public.staff set name = 'Kong Srey Len' where id = 's27' and name = 'Kong Sreylen';
+
+-- v53 (asked by Jack): design daily report in the design team's Telegram form: per project stage, next / pending, issue.
+alter table public.daily_reports add column if not exists design_meta jsonb;
+
 -- v55 (approved by Jack): report medals. One row per medal won; the id (md-<staff>-<tier>-<first day of the streak>) stops a second
 -- medal (and a second company message) for the same streak, even from two phones at once.
 create table if not exists public.medal_awards (
@@ -2952,6 +3154,32 @@ update public.staff set tags = case when coalesce(btrim(tags), '') = '' then 'GO
 where id in ('s31', 's33', 's35') and name in ('Savath Sopharith', 'Hang Sokpanha', 'Taing Sivgech')
   and not ((',' || coalesce(tags, '') || ',') like '%,GOLD,%');
 
+-- v57 (asked by Jack): a site report can be for "Other project" with a typed name (no company project yet).
+alter table public.daily_reports add column if not exists project_name text;
+
+-- v58 (approved by Jack): weekly progress report for the client, one per project and week (Monday to Saturday).
+create table if not exists public.weekly_reports (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  project_id text, week_start date, week_no int, status text, summary text, works text, lookahead text,
+  issues jsonb, packages jsonb, planned numeric, actual numeric, safety jsonb, photos jsonb,
+  prepared_by text, prepared_at timestamptz, md_reviewed_by text, md_reviewed_at timestamptz, sent_at timestamptz
+);
+alter table public.weekly_reports enable row level security;
+drop policy if exists "signed-in staff" on public.weekly_reports;
+create policy "signed-in staff" on public.weekly_reports for all to anon, authenticated
+  using ((select public.gid_req_staff()) is not null) with check ((select public.gid_req_staff()) is not null);
+grant select, insert, update on public.weekly_reports to anon, authenticated;
+revoke delete on public.weekly_reports from anon, authenticated;
+
+-- v59 (asked by Jack): a weekly report can be removed. It is kept (soft delete) and hidden in the app.
+alter table public.weekly_reports add column if not exists removed_at timestamptz;
+alter table public.weekly_reports add column if not exists removed_by text;
+alter table public.weekly_reports add column if not exists removed_reason text;
+
+-- v60: weekly report presentation. Keeps the PM's slide choice, order and own slides on the report.
+alter table public.weekly_reports add column if not exists slides jsonb;
+
 -- v62 (asked by Jack): designers say what they do when they have no open task ("I'm available" / "Helping on ...").
 -- One row per person and day (id ws-<staff>-<date>). The payables Google Sheet link is kept in private.settings by the gid-files helper.
 create table if not exists public.work_status (
@@ -2976,6 +3204,35 @@ begin
   if p_key not in ('onedrive_refresh', 'onedrive_state', 'gdrive_refresh', 'gdrive_state', 'payables_sheet') then raise exception 'not allowed'; end if;
   insert into private.settings(key, value) values (p_key, coalesce(p_value, '')) on conflict (key) do update set value = excluded.value;
 end $$;
+
+-- v63 (asked by Jack): client claims are IPC (progress) or Milestone (% of the contract value). QS sends straight to Finance.
+alter table public.claims add column if not exists claim_type text;
+alter table public.claims add column if not exists milestone text;
+alter table public.claims add column if not exists pct numeric;
+
+-- v66 (asked by Jack): documents keep the client's answer (A Approved, B Approved with comments, C Revise, D Rejected) set by the
+-- Document Controller, the upload date, the revise reason and the transmittal; transmittals send several drawings at once.
+alter table public.documents add column if not exists sent_at date;
+alter table public.documents add column if not exists sent_by text;
+alter table public.documents add column if not exists client_status text;
+alter table public.documents add column if not exists client_date date;
+alter table public.documents add column if not exists client_comment text;
+alter table public.documents add column if not exists client_file text;
+alter table public.documents add column if not exists client_by text;
+alter table public.documents add column if not exists revise_reason text;
+alter table public.documents add column if not exists transmittal_no text;
+alter table public.documents add column if not exists reminded_at date;
+create table if not exists public.transmittals (
+  id text primary key default gen_random_uuid()::text,
+  created_at timestamptz not null default now(),
+  project_id text, no text, sent_on date, to_name text, purpose text, doc_ids jsonb, note text, created_by text
+);
+alter table public.transmittals enable row level security;
+drop policy if exists "signed-in staff" on public.transmittals;
+create policy "signed-in staff" on public.transmittals for all to anon, authenticated
+  using ((select public.gid_req_staff()) is not null) with check ((select public.gid_req_staff()) is not null);
+grant select, insert, update on public.transmittals to anon, authenticated;
+revoke delete on public.transmittals from anon, authenticated;
 
 -- v69 (asked by Jack): the transmittal letter is drafted by the app and can be edited before and after Submit;
 -- a transmittal can be deleted (soft: removed_at, removed_by, removed_reason; the row is kept).
@@ -4592,3 +4849,266 @@ notify pgrst, 'reload schema';
 -- that schema "net" is not in the Data API's exposed schemas (Settings → API → Exposed schemas: keep it to public/graphql_public).
 revoke all on net.http_request_queue from anon, authenticated;
 revoke all on net._http_response from anon, authenticated;
+
+-- GID Management System · v114 (asked by Jack): "Send me a test pop-up" in My account.
+-- The person taps the button → public.gid_push_test() → gid-push /test waits 10 s (time to close GID) → a pop-up with sound
+-- on every device where this person turned pop-ups on. Not saved as an alert, never sent to Telegram. Once a minute per person.
+-- Safe to run more than once.
+
+create table if not exists private.push_tests (
+  id bigint generated always as identity primary key,
+  staff_id text not null,
+  at timestamptz not null default now(),
+  used_at timestamptz
+);
+create index if not exists push_tests_staff_at on private.push_tests (staff_id, at desc);
+revoke all on private.push_tests from public, anon, authenticated;
+
+-- the person's live devices (same rule as gid_push_job: valid sign-in session, active account, not left)
+create or replace function private.gid_push_live_subs(p_staff text) returns jsonb
+language sql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
+  from public.push_subscriptions s
+  join private.push_links l on l.endpoint = s.endpoint
+  join private.sessions ss on ss.token_hash = l.token_hash and ss.revoked_at is null and ss.expires_at > now()
+  join private.accounts ac on ac.id = ss.account_id and ac.status = 'active' and ac.staff_id = s.staff_id
+  join public.staff st on st.id = s.staff_id and st.left_on is null
+  where s.staff_id = p_staff and s.removed_at is null
+$$;
+revoke all on function private.gid_push_live_subs(text) from public, anon, authenticated;
+
+-- App: ask for a test pop-up for myself. {ok:true, devices} | {ok:false, error: not_signed_in | wait (seconds) | no_device | not_set_up}
+create or replace function public.gid_push_test() returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare me text := public.gid_req_staff(); last timestamptz; n int; hook text; tid bigint;
+begin
+  if me is null then return jsonb_build_object('ok', false, 'error', 'not_signed_in'); end if;
+  perform pg_advisory_xact_lock(hashtext('gid_push_test:' || me)); -- two taps at once: still one test a minute
+  select max(t.at) into last from private.push_tests t where t.staff_id = me;
+  if last is not null and last > now() - interval '60 seconds' then
+    return jsonb_build_object('ok', false, 'error', 'wait', 'seconds', greatest(1, ceil(60 - extract(epoch from now() - last))::int));
+  end if;
+  n := jsonb_array_length(private.gid_push_live_subs(me));
+  if n = 0 then return jsonb_build_object('ok', false, 'error', 'no_device'); end if;
+  if not exists (select 1 from private.settings where key = 'vapid_public' and coalesce(btrim(value), '') <> '') then
+    return jsonb_build_object('ok', false, 'error', 'not_set_up');
+  end if;
+  select btrim(value) into hook from private.settings where key = 'push_hook_secret';
+  if coalesce(length(hook), 0) < 32 then return jsonb_build_object('ok', false, 'error', 'not_set_up'); end if;
+  insert into private.push_tests (staff_id) values (me) returning id into tid;
+  delete from private.push_tests where at < now() - interval '30 days';
+  perform net.http_post(
+    url := 'https://bsqbdfpgsrsostronjyv.supabase.co/functions/v1/gid-push/test',
+    body := jsonb_build_object('id', tid),
+    headers := jsonb_build_object('content-type', 'application/json', 'x-gid-hook', hook),
+    timeout_milliseconds := 30000);
+  return jsonb_build_object('ok', true, 'devices', n);
+end $$;
+revoke all on function public.gid_push_test() from public;
+grant execute on function public.gid_push_test() to anon, authenticated;
+
+-- gid-push /test (service role): the devices + keys for one test request, used once, within 2 minutes
+create or replace function public.gid_push_test_job(p_hook text, p_id bigint) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare who text; pub text; prv text; subj text; subs jsonb;
+begin
+  if not private.gid_push_hook_ok(p_hook) then return jsonb_build_object('ok', false, 'error', 'hook'); end if;
+  update private.push_tests set used_at = now()
+  where id = p_id and used_at is null and at > now() - interval '2 minutes' returning staff_id into who;
+  if who is null then return jsonb_build_object('ok', true, 'skip', 'no_row'); end if;
+  select nullif(btrim(value), '') into pub from private.settings where key = 'vapid_public';
+  select nullif(btrim(value), '') into prv from private.settings where key = 'vapid_private';
+  if pub is null or prv is null then return jsonb_build_object('ok', true, 'skip', 'not_set_up'); end if;
+  subs := private.gid_push_live_subs(who);
+  if jsonb_array_length(subs) = 0 then return jsonb_build_object('ok', true, 'skip', 'no_device'); end if;
+  select nullif(btrim(value), '') into subj from private.settings where key = 'push_subject';
+  if subj is not null and subj !~ '^(mailto:|https://)' then subj := null; end if;
+  return jsonb_build_object('ok', true, 'subs', subs, 'vapid_public', pub, 'vapid_private', prv,
+    'subject', coalesce(subj, 'https://gidmgmt.github.io/GID-MANAGEMENT/'));
+end $$;
+revoke all on function public.gid_push_test_job(text, bigint) from public, anon, authenticated;
+grant execute on function public.gid_push_test_job(text, bigint) to service_role;
+
+-- Checks (read only)
+-- select proname, prosecdef from pg_proc where proname in ('gid_push_test', 'gid_push_test_job', 'gid_push_live_subs');
+-- select staff_id, at, used_at from private.push_tests order by id desc limit 5;
+
+-- GID Management System · v116 (asked by Jack): GID's own Android app 3.0 (no Chrome) gets pop-ups straight from
+-- Firebase Cloud Messaging. The app's Firebase address is kept in push_subscriptions as endpoint 'fcmapp:<token>'
+-- (same rules as browser devices: own rows, tied to the sign-in session, max 10 devices). gid-push sends to it with the
+-- Firebase service account in the Edge Function secret FCM_SERVICE_ACCOUNT (never in the database, files or chat).
+-- Safe to run more than once.
+
+create or replace function private.gid_push_endpoint_ok(p text) returns boolean
+language sql immutable set search_path = pg_catalog, pg_temp as $$
+  select coalesce(p is not null and length(p) < 1000 and p !~ '\s' and (
+    p ~ '^https://([a-z0-9-]+\.)*(fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)(:443)?/'
+    or (p ~ '^fcmapp:[A-Za-z0-9_:-]+$' and length(p) between 107 and 407)), false)  -- (Postgres allows at most {255} in a pattern)
+$$;
+revoke all on function private.gid_push_endpoint_ok(text) from public, anon, authenticated;
+
+-- App 3.0: save this phone's Firebase address for the signed-in person. {ok, id} | {ok:false, error: not_signed_in | bad_token}
+create or replace function public.gid_push_subscribe_app(p_token text, p_ua text)
+returns jsonb language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare me text := public.gid_req_staff(); tok text; sid text; t text := btrim(coalesce(p_token, '')); e text;
+begin
+  if me is null then return jsonb_build_object('ok', false, 'error', 'not_signed_in'); end if;
+  begin
+    tok := nullif(btrim(current_setting('request.headers', true)::json ->> 'x-gid-session'), '');
+  exception when others then tok := null;
+  end;
+  if tok is null then return jsonb_build_object('ok', false, 'error', 'not_signed_in'); end if;
+  if t !~ '^[A-Za-z0-9_:-]+$' or length(t) not between 100 and 400 then return jsonb_build_object('ok', false, 'error', 'bad_token'); end if;
+  e := 'fcmapp:' || t;
+  insert into public.push_subscriptions as s (staff_id, endpoint, p256dh, auth, ua, removed_at)
+  values (me, e, 'app', 'app', left(coalesce(p_ua, ''), 300), null)
+  on conflict (endpoint) do update set staff_id = excluded.staff_id, ua = excluded.ua, removed_at = null,
+    last_ok_at = case when s.staff_id = excluded.staff_id then s.last_ok_at end
+  returning s.id into sid;
+  insert into private.push_links (endpoint, token_hash, at) values (e, private.token_hash(tok), now())
+  on conflict (endpoint) do update set token_hash = excluded.token_hash, at = now();
+  update public.push_subscriptions set removed_at = now()
+  where id in (select x.id from public.push_subscriptions x where x.staff_id = me and x.removed_at is null
+               order by greatest(x.last_ok_at, x.created_at) desc nulls last offset 10);
+  return jsonb_build_object('ok', true, 'id', sid);
+end $$;
+revoke all on function public.gid_push_subscribe_app(text, text) from public;
+grant execute on function public.gid_push_subscribe_app(text, text) to anon, authenticated;
+
+-- Checks (read only)
+-- select private.gid_push_endpoint_ok('fcmapp:' || repeat('a', 150)), private.gid_push_endpoint_ok('fcmapp:bad token');
+-- select staff_id, left(endpoint, 12), created_at, last_ok_at from public.push_subscriptions where endpoint like 'fcmapp:%';
+
+-- GID Management System · v117 (asked by Jack): pop-ups for everyone, the right number on the app icon, and a log of
+-- turn-on attempts so a phone that "does nothing" can be checked from here. Safe to run more than once.
+
+-- 1. one place that counts the icon number (= the app's own badge: unread alerts that are not chat + unread chat messages)
+create or replace function private.gid_push_badge(p_staff text) returns int
+language plpgsql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare alerts int := 0; chats int := 0;
+begin
+  select count(*) into alerts from public.notifications x
+  where x.to_id = p_staff and coalesce(x.read, false) = false and x.kind is distinct from 'chat';
+  begin
+    select count(*) into chats from public.chat_messages m
+    join public.chat_members cm on cm.room_id = m.room_id and cm.staff_id = p_staff and cm.left_at is null and not coalesce(cm.muted, false)
+    join public.chat_rooms r on r.id = m.room_id and r.removed_at is null
+    where m.sender_id is distinct from p_staff and m.kind is distinct from 'system' and m.removed_at is null
+      and m.created_at > coalesce(cm.last_read_at, cm.joined_at, '-infinity'::timestamptz);
+  exception when others then chats := 0;
+  end;
+  return alerts + chats;
+end $$;
+revoke all on function private.gid_push_badge(text) from public, anon, authenticated;
+
+-- 2. the test pop-up carries the real number too
+create or replace function public.gid_push_test_job(p_hook text, p_id bigint) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare who text; pub text; prv text; subj text; subs jsonb;
+begin
+  if not private.gid_push_hook_ok(p_hook) then return jsonb_build_object('ok', false, 'error', 'hook'); end if;
+  update private.push_tests set used_at = now()
+  where id = p_id and used_at is null and at > now() - interval '2 minutes' returning staff_id into who;
+  if who is null then return jsonb_build_object('ok', true, 'skip', 'no_row'); end if;
+  select nullif(btrim(value), '') into pub from private.settings where key = 'vapid_public';
+  select nullif(btrim(value), '') into prv from private.settings where key = 'vapid_private';
+  if pub is null or prv is null then return jsonb_build_object('ok', true, 'skip', 'not_set_up'); end if;
+  subs := private.gid_push_live_subs(who);
+  if jsonb_array_length(subs) = 0 then return jsonb_build_object('ok', true, 'skip', 'no_device'); end if;
+  select nullif(btrim(value), '') into subj from private.settings where key = 'push_subject';
+  if subj is not null and subj !~ '^(mailto:|https://)' then subj := null; end if;
+  return jsonb_build_object('ok', true, 'subs', subs, 'vapid_public', pub, 'vapid_private', prv, 'badge', private.gid_push_badge(who),
+    'subject', coalesce(subj, 'https://gidmgmt.github.io/GID-MANAGEMENT/'));
+end $$;
+revoke all on function public.gid_push_test_job(text, bigint) from public, anon, authenticated;
+grant execute on function public.gid_push_test_job(text, bigint) to service_role;
+
+-- 3. reading alerts or chat anywhere (computer, other phone) updates the number on the GID app icon (quiet, no pop-up)
+create table if not exists private.push_badge_sync (staff_id text primary key, at timestamptz not null default now());
+revoke all on private.push_badge_sync from public, anon, authenticated;
+
+create or replace function private.gid_push_badge_kick(p_staff text) returns void
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare hook text;
+begin
+  if p_staff is null then return; end if;
+  if not exists (select 1 from public.push_subscriptions s where s.staff_id = p_staff and s.removed_at is null and s.endpoint like 'fcmapp:%') then return; end if;
+  insert into private.push_badge_sync as b (staff_id, at) values (p_staff, now())
+  on conflict (staff_id) do update set at = now() where b.at < now() - interval '3 seconds';
+  if not found then return; end if;                                   -- sent in the last 3 s
+  select btrim(value) into hook from private.settings where key = 'push_hook_secret';
+  if coalesce(length(hook), 0) < 32 then return; end if;
+  perform net.http_post(
+    url := 'https://bsqbdfpgsrsostronjyv.supabase.co/functions/v1/gid-push/badge',
+    body := jsonb_build_object('staff', p_staff),
+    headers := jsonb_build_object('content-type', 'application/json', 'x-gid-hook', hook),
+    timeout_milliseconds := 20000);
+exception when others then null;                                      -- never break the save that marked something read
+end $$;
+revoke all on function private.gid_push_badge_kick(text) from public, anon, authenticated;
+
+create or replace function private.notifications_badge_sync() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare s text;
+begin
+  for s in select distinct n.to_id from new_rows n join old_rows o on o.id = n.id
+           where coalesce(n.read, false) and not coalesce(o.read, false) loop
+    perform private.gid_push_badge_kick(s);
+  end loop;
+  return null;
+end $$;
+drop trigger if exists notifications_badge_sync on public.notifications;
+create trigger notifications_badge_sync after update on public.notifications
+  referencing new table as new_rows old table as old_rows for each statement execute function private.notifications_badge_sync();
+
+create or replace function private.chat_read_badge_sync() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare s text;
+begin
+  for s in select distinct n.staff_id from new_rows n join old_rows o on o.room_id = n.room_id and o.staff_id = n.staff_id
+           where n.last_read_at is distinct from o.last_read_at loop
+    perform private.gid_push_badge_kick(s);
+  end loop;
+  return null;
+end $$;
+drop trigger if exists chat_read_badge_sync on public.chat_members;
+create trigger chat_read_badge_sync after update on public.chat_members
+  referencing new table as new_rows old table as old_rows for each statement execute function private.chat_read_badge_sync();
+
+-- gid-push /badge (service role): the person's app devices + the number
+create or replace function public.gid_push_badge_job(p_hook text, p_staff text) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare subs jsonb;
+begin
+  if not private.gid_push_hook_ok(p_hook) then return jsonb_build_object('ok', false, 'error', 'hook'); end if;
+  select coalesce(jsonb_agg(x), '[]'::jsonb) into subs from jsonb_array_elements(private.gid_push_live_subs(p_staff)) x
+  where x ->> 'endpoint' like 'fcmapp:%';
+  if jsonb_array_length(subs) = 0 then return jsonb_build_object('ok', true, 'skip', 'no_device'); end if;
+  return jsonb_build_object('ok', true, 'subs', subs, 'badge', private.gid_push_badge(p_staff));
+end $$;
+revoke all on function public.gid_push_badge_job(text, text) from public, anon, authenticated;
+grant execute on function public.gid_push_badge_job(text, text) to service_role;
+
+-- 4. what happened when someone tried to turn pop-ups on (read by the team from here; staff cannot read it)
+create table if not exists private.push_diag (
+  id bigint generated always as identity primary key,
+  staff_id text not null, at timestamptz not null default now(), step text not null, detail text, ua text);
+create index if not exists push_diag_staff_at on private.push_diag (staff_id, at desc);
+revoke all on private.push_diag from public, anon, authenticated;
+
+create or replace function public.gid_push_diag(p_step text, p_detail text, p_ua text)
+returns jsonb language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+declare me text := public.gid_req_staff();
+begin
+  if me is null then return jsonb_build_object('ok', false); end if;
+  if (select count(*) from private.push_diag d where d.staff_id = me and d.at > now() - interval '1 hour') >= 60 then return jsonb_build_object('ok', false); end if;
+  insert into private.push_diag (staff_id, step, detail, ua) values (me, left(coalesce(p_step, ''), 40), left(coalesce(p_detail, ''), 400), left(coalesce(p_ua, ''), 300));
+  if random() < 0.02 then delete from private.push_diag where at < now() - interval '30 days'; end if;
+  return jsonb_build_object('ok', true);
+end $$;
+revoke all on function public.gid_push_diag(text, text, text) from public;
+grant execute on function public.gid_push_diag(text, text, text) to anon, authenticated;
+
+-- Checks (read only)
+-- select private.gid_push_badge('s33');
+-- select staff_id, at, step, detail, left(ua, 60) from private.push_diag order by id desc limit 30;
