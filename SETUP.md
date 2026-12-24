@@ -185,6 +185,16 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 124
+- People who work only in Site or Design no longer see contract values, budgets, unit rates and amounts. They see "Hidden", and the database leaves the prices out of the data sent to their phone. They still see what they typed themselves: petty cash, payment requests and their own site visits.
+- The MD, System Admin, backup admin, PM, QS, Finance, HR, Admin, Procurement and Engineering see prices as before.
+- The switch: Settings → Permissions → Prices (MD and System Admin only). Phones follow the next time they load the data.
+- When site staff send a material request, the database works out the amount from the stock list and adds the MD step from USD 500.
+- Do these **in this order**: (1) put the v124 app online; (2) wait until phones show the new version, because older versions cannot load after step 3; (3) run `supabase/update-v124.sql`. Its answer must show 9 save triggers, 1 alert trigger, 2 reading rules and the switch on.
+- Then check: a site engineer opens a request and a project and sees no price; QS and Finance see all prices; a site engineer sends a material request.
+- To go back: use the switch, or run `supabase/undo-v124.sql` to take the whole update away. No data is changed either way.
+- No Reset demo needed.
+
 ## Version 123
 - The database now checks the same rules as the app for staff details and settings. HR, the MD and the System Admin change staff details, departments and special roles. Everyone else can only change their own phone number and Telegram.
 - New for HR: the "Special roles" box in Add staff and Edit staff. Only the MD and the System Admin can give or remove the MD, SYSADMIN and BACKUPADMIN roles.

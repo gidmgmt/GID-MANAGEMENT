@@ -17,7 +17,10 @@
   const today = () => new Date().toLocaleDateString("en-CA");
   const nowIso = () => new Date().toISOString();
   // v72 (asked by Jack): never round money: whole amounts show as $9,750, amounts with cents keep them ($9,749.50)
-  const money = (n) => { if (n == null || n === "") return ""; const v = Math.round(Number(n) * 100) / 100; if (!isFinite(v)) return "";
+  // v124 (decided by Jack): site and design staff see "Hidden" instead of prices (priceBlocked); moneyRaw = always the number
+  // (alerts and log lines for other people, and amounts the person typed)
+  const money = (n) => priceHide() ? "Hidden" : moneyRaw(n);
+  const moneyRaw = (n) => { if (n == null || n === "") return ""; const v = Math.round(Number(n) * 100) / 100; if (!isFinite(v)) return "";
     const cents = Math.abs(v % 1) > 0.000001; return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }); };
   if (window.GID_TEST_LIBS !== undefined || window.GID_MEDAL_START) window.GID_money = money;
   const fmtDate = (d) => { if (!d) return ""; const x = new Date(String(d).length === 10 ? d + "T00:00:00" : d); return isNaN(x) ? esc(d) : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit" }); };
@@ -66,6 +69,9 @@
 
   // ================= data store =================
   const db = {};
+  // v124: tables with prices, and the number column that a save may read back
+  const PRICE_COLS = { projects: "code", requests: "ref_no", purchase_orders: "po_no", variations: "vo_no", stock_items: "code", site_visits: "svr_no", plan_versions: "version", sub_contracts: "", sub_payments: "",
+    cost_lines: "", claims: "", invoices: "inv_no", monthly_costs: "" };
   const Store = {
     mode: "local", client: null, memory: null,
     // Make the Supabase connection (no network yet). Sign-in calls need it before the data is read.
@@ -114,6 +120,24 @@
       const snap = {}; for (const t of Object.keys(TABLES)) snap[t] = db[t];
       try { localStorage.setItem(LS_KEY, JSON.stringify(snap)); } catch (e) { this.memory = JSON.parse(JSON.stringify(snap)); if (!this.warned) { this.warned = true; toast("This browser's storage is full: new photos and files will be lost when the page reloads. Connect Supabase to keep them.", true); } }
     },
+    // v124: the tables with prices are read through gid_price_rows (update-v124.sql). Before that update has run: read directly, as before
+    async priceRows(t, ids, from) {
+      const C = this.client;
+      if (!this.noPriceFn && C.rpc) {
+        let r; try { r = await C.rpc("gid_price_rows", { p_table: t, p_ids: ids || null, p_from: from || 0 }); } catch (e) { r = { error: e }; }
+        if (!r.error && Array.isArray(r.data)) return r;
+        if (r.error && isNetErr(r.error)) return r;
+        if (!r.error || /PGRST202|42883|could not find the function|does not exist/i.test((r.error.code || "") + " " + (r.error.message || ""))) this.noPriceFn = true;
+      }
+      const q = C.from(t).select("*"), r = await (ids ? q.eq("id", ids[0]).limit(1) : q.order("id", { ascending: true }).range(from || 0, (from || 0) + 999));
+      if (r.error && /42501|permission denied/i.test((r.error.code || "") + " " + (r.error.message || ""))) this.noPriceFn = false; // the update has run meanwhile: the next read uses it
+      return r;
+    },
+    async rowById(t, id) { return t in PRICE_COLS ? this.priceRows(t, [id]) : this.client.from(t).select("*").eq("id", id).limit(1); },
+    // the columns a save may read back (values set by the database)
+    backCols: (t) => (t in PRICE_COLS ? "id, created_at" + (PRICE_COLS[t] ? ", " + PRICE_COLS[t] : "") : "*"),
+    // site and design staff: the steps and rates of a new request are worked out by the database, so read it again
+    async afterInsert(t, r) { if (!(t in PRICE_COLS) || !priceHide()) return; try { const x = await this.rowById(t, r.id); if (!x.error && x.data && x.data[0]) Object.assign(r, x.data[0]); } catch (e) { /* the next load brings it */ } },
     async loadAllRemote() {
       // All tables are read at the same time (one round trip instead of 22 in a row)
       const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions" && t !== "push_subscriptions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too). v112: push_subscriptions is server-only (rpc gid_push_*), never read here
@@ -125,6 +149,11 @@
       // alerts and the activity log newest first, up to a safe limit, so the latest are always there.
       const NEWEST = { notifications: ["at", 8000], audit_log: ["at", 5000] };
       const readAll = async (t) => {
+        if (t in PRICE_COLS) { // v124: 1000 rows at a time, prices left out for site and design staff
+          let all = [];
+          for (let from = 0; from < 50000; from += 1000) { const r = await this.priceRows(t, null, from); if (r.error) return r; all = all.concat(r.data || []); if (!r.data || r.data.length < 1000) break; }
+          return { data: all, error: null };
+        }
         const [col, cap] = NEWEST[t] || ["id", 50000];
         let out = [];
         for (let from = 0; from < cap; from += 1000) {
@@ -177,9 +206,10 @@
         // v95: no internet (or older changes still waiting) → kept on this phone and sent later, in order
         let queued = WQ.first(t, r, "insert", r);
         if (!queued) {
-          let res; try { res = await this.client.from(t).insert(r).select(); } catch (e) { res = { error: e }; }
+          let res; try { res = await this.client.from(t).insert(r).select(this.backCols(t)); } catch (e) { res = { error: e }; }
           if (res.error) { if (WQ.able(t, r) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); }
           else if (res.data && res.data[0]) Object.assign(r, res.data[0]); // values set by the database (for example the server send time)
+          if (!queued) await this.afterInsert(t, r);
         }
         if (queued) { await WQ.add({ op: "insert", t, row: JSON.parse(JSON.stringify(r)), label: qLabel(t, r) }); Object.assign(r, { _pending: true, _pendingNew: true }); }
         else SNAP.later();
@@ -194,7 +224,8 @@
       if (this.mode === "supabase") {
         let queued = WQ.first(t, list[0], "insert", list[0]);
         if (!queued) {
-          let res; try { res = await this.client.from(t).insert(list).select(); } catch (e) { res = { error: e }; }
+          const ins = this.client.from(t).insert(list); // v124: alerts are for other people, so they are not read back
+          let res; try { res = await (t === "notifications" ? ins : ins.select(this.backCols(t))); } catch (e) { res = { error: e }; }
           if (res.error) { if (WQ.able(t, list[0]) && isNetErr(res.error)) queued = true; else throw new Error(res.error.message || String(res.error)); }
           else (res.data || []).forEach((d) => { const r = list.find((x) => x.id === d.id); if (r) Object.assign(r, d); });
         }
@@ -488,6 +519,19 @@
   const BOQ_DEFAULT = ["Preliminaries", "Structure works", "Architectural works", "MEP", "ELV", "Landscape"];
   const NO_SECTION = "Not in a BOQ section";
   const settingVal = (key) => { const x = (db.app_settings || []).find((r) => r.key === key); return x ? x.value : null; };
+  // v124 (decided by Jack): who does not see contract values and prices: only Site / Design staff, while the switch in Settings is on.
+  // Same rule as private.price_blocked in update-v124.sql, which leaves the prices out of the data itself.
+  const PRICE_KEY = "price_block";
+  const priceBlockOn = () => { const v = settingVal(PRICE_KEY); return !!(v && v.on === true); };
+  const priceBlocked = (u) => { if (!u || !priceBlockOn()) return false;
+    const g = groupsOf(u); return g.length > 0 && g.every((x) => x === "SITE" || x === "DESIGN") && !["MD", "SYSADMIN", "BACKUPADMIN", "HR", "PROC"].some((t) => hasTag(u, t)); };
+  const priceHide = () => priceBlocked(me());
+  const ownTyped = (r, u) => !!r && !!u && r.requester_id === u.id && ["Petty cash", "Payment"].includes(r.type); // the amount the person typed
+  const reqMoney = (r) => ownTyped(r, me()) ? moneyRaw(r.amount) : priceHide() ? (MONEY_TYPES.includes(r.type) ? money(r.amount) : "") : r.amount ? money(r.amount) : "";
+  const plusMoney = (n) => priceHide() ? money(n) : "+" + money(n);
+  const svM = (v, n) => v && v.author_id === state.user ? moneyRaw(n) : money(n); // site visits: the author keeps the numbers he wrote
+  const PRICE_TBLS = ["projects", "requests", "purchase_orders", "variations", "stock_items", "site_visits", "sub_contracts", "sub_payments", "cost_lines", "claims", "invoices"];
+  const priceText = (t) => String(t || "").replace(/(\$|USD)\s?[0-9][0-9,]*(\.[0-9]+)?/g, "$ …");
   async function putSetting(key, value, summary) {
     const x = (db.app_settings || []).find((r) => r.key === key), row = { key, value, updated_by: state.user, updated_at: nowIso() };
     if (x) await patch("app_settings", x.id, row, summary); else await save("app_settings", Object.assign({ id: "set-" + key }, row), summary);
@@ -555,7 +599,7 @@
     if (flag) {
       toast("Possible split order: this supplier has " + money(total) + " on this project in 7 days. Flagged for the MD.", true);
       const md = MD(); // (v23) the MD really gets the alert now
-      if (md && md !== state.user) await insertNotes([noteRow(md, state.user, "purchase_orders", po.id, { kind: "action", ref: po.po_no, project: projFull(po.project_id), amount: money(po.amount),
+      if (md && md !== state.user) await insertNotes([noteRow(md, state.user, "purchase_orders", po.id, { kind: "action", ref: po.po_no, project: projFull(po.project_id), amount: moneyRaw(po.amount),
         title: po.po_no + " · Possible split order: please check", title_km: po.po_no + " · អាចជាការបញ្ជាទិញបំបែកជាច្រើនដង៖ សូមពិនិត្យ",
         body: supplierName(po.supplier_id) + " has " + money(total) + " on this project in 7 days", body_km: supplierName(po.supplier_id) + " មាន " + money(total) + " លើគម្រោងនេះក្នុង 7 ថ្ងៃ" }, nowIso())]);
     }
@@ -913,12 +957,12 @@
     rowId: (it) => it.id || (it.row && it.row.id) || "",
     async send(it, fresh) {
       const C = Store.client;
-      if (it.op === "insert") { const row = await upData(it.t, it.row); return Object.assign(await C.from(it.t).insert(row).select(), { sent: row }); }
-      if (it.op === "insertMany") return await C.from(it.t).insert(it.rows).select();
+      if (it.op === "insert") { const row = await upData(it.t, it.row); return Object.assign(await C.from(it.t).insert(row).select(Store.backCols(it.t)), { sent: row }); }
+      if (it.op === "insertMany") return await (it.t === "notifications" ? C.from(it.t).insert(it.rows) : C.from(it.t).insert(it.rows).select(Store.backCols(it.t)));
       if (it.op === "remove") return await C.from(it.t).delete().eq("id", it.id);
       const p = await upData(it.t, it.patch);
       if (it.histBase != null && Array.isArray(p.history)) { // history lines: ours go after the newest copy's lines (another person may have added some)
-        let f = fresh; if (!f) { const r = await C.from(it.t).select("*").eq("id", it.id).limit(1); if (r.error) return r; f = (r.data || [])[0]; }
+        let f = fresh; if (!f) { const r = await Store.rowById(it.t, it.id); if (r.error) return r; f = (r.data || [])[0]; }
         if (f && Array.isArray(f.history)) p.history = f.history.concat(p.history.slice(it.histBase));
       }
       return Object.assign(await C.from(it.t).update(p).eq("id", it.id), { sent: p });
@@ -932,7 +976,7 @@
     // a duplicate on replay: was this row already saved by this phone (a send cut off before the answer came)?
     async already(it) {
       if (it.op === "insertMany") return true;
-      const r = await Store.client.from(it.t).select("*").eq("id", it.row.id).limit(1); const x = r.data && r.data[0];
+      const r = await Store.client.from(it.t).select("id, created_at").eq("id", it.row.id).limit(1); const x = r.data && r.data[0];
       return !!x && (!it.row.created_at || !x.created_at || Math.abs(new Date(x.created_at) - new Date(it.row.created_at)) < 2000);
     },
     async flush(quiet) {
@@ -949,7 +993,7 @@
           for (const it of g.items) {
             if (stop) break;
             if (it.op !== "update" || !it.guard) continue;
-            let r; try { r = await Store.client.from(it.t).select("*").eq("id", it.id).limit(1); } catch (e) { r = { error: e }; }
+            let r; try { r = await Store.rowById(it.t, it.id); } catch (e) { r = { error: e }; }
             if (r.error) { if (isNetErr(r.error)) break outer; stop = "Could not check the record again: " + (r.error.message || r.error); break; } // never sent without the step check
             const f = (r.data || [])[0]; if (!f) { stop = "The record was not found on the server."; break; }
             fresh.set(it.qid, f);
@@ -1725,7 +1769,7 @@
   // read one row again from the database (another person may have saved it a moment ago)
   async function reloadRow(t, id) {
     if (Store.mode !== "supabase" || !Store.client || offlineNow() || WQ.live().some((q) => WQ.rowId(q) === id)) return byId(t, id); // v95: no internet, or our own change still waits
-    const { data, error } = await Store.client.from(t).select("*").eq("id", id).limit(1);
+    const { data, error } = await Store.rowById(t, id);
     if (error) { if (isNetErr(error)) return byId(t, id); throw new Error(error.message); }
     const row = data && data[0]; if (!row) return byId(t, id);
     const i = db[t].findIndex((x) => x.id === id); if (i >= 0) db[t][i] = row; else db[t].push(row);
@@ -2457,9 +2501,9 @@
   }
   function noteBody(tbl, r, summary) {
     if (!r) return "";
-    if (tbl === "requests") return r.title + (r.amount ? " · " + money(r.amount) : "") + (r.project_id ? " · " + repLabel(r) : "") + (r.status === "Pending" ? " · waiting for " + waitingOn(r) : "");
+    if (tbl === "requests") return r.title + (r.amount ? " · " + moneyRaw(r.amount) : "") + (r.project_id ? " · " + repLabel(r) : "") + (r.status === "Pending" ? " · waiting for " + waitingOn(r) : "");
     if (tbl === "daily_reports") return r.kind === "Design" ? sum(r.entries || [], (e) => e.hours) + " hours" : r.manpower + " workers · " + reportPhotos(r).length + " photos" + (r.issues ? " · issue: " + String(r.issues).slice(0, 60) : "");
-    if (tbl === "purchase_orders") return r.description + " · " + supplierName(r.supplier_id) + " · " + money(r.amount);
+    if (tbl === "purchase_orders") return r.description + " · " + supplierName(r.supplier_id) + " · " + moneyRaw(r.amount);
     if (tbl === "events") return [fmtDate(r.date), r.all_day || !r.start_time ? "All day" : r.start_time + (r.end_time ? "–" + r.end_time : ""), r.location, repLabel(r), staffName(r.organiser_id)].filter(Boolean).join(" · ");
     if (tbl === "stock_moves") { const it = byId("stock_items", r.item_id) || {}; return (r.qty > 0 ? "+" : "") + r.qty + " " + it.unit + " · " + ((byId("stores", r.store_id) || {}).name || "") + (r.project_id ? " · " + repLabel(r) : "") + " · now " + stockQty(it.id) + " " + it.unit + " in total"; }
     return summary;
@@ -2492,7 +2536,7 @@
     const isNew = !b;
     switch (tbl) {
       case "requests": {
-        const ref = r.ref_no, typ = r.type, tk = ({ Purchase: "ទិញ", Payment: "ទូទាត់" })[typ] || KMW(typ), amount = r.amount ? money(r.amount) : "";
+        const ref = r.ref_no, typ = r.type, tk = ({ Purchase: "ទិញ", Payment: "ទូទាត់" })[typ] || KMW(typ), amount = r.amount ? moneyRaw(r.amount) : "";
         const due = r.needed_by ? (typ === "Leave" ? "from " + dLong(r.needed_by) + (r.leave_days ? ", " + r.leave_days + " days" : "") : "needed by " + dLong(r.needed_by)) : "";
         const base = { ref, amount, due, body: cut(r.title, 160), body_km: "" };
         if (typ === "Leave") { // v98 (asked by Jack): the full leave card in the alert and on Telegram
@@ -2533,7 +2577,7 @@
         return null;
       }
       case "purchase_orders": {
-        const ref = r.po_no, sup = supplierName(r.supplier_id), rq = byId("requests", r.request_id), amount = money(r.amount);
+        const ref = r.po_no, sup = supplierName(r.supplier_id), rq = byId("requests", r.request_id), amount = moneyRaw(r.amount);
         if (isNew) return pick(() => M({ ref, amount, title: `${ref} · Purchase order sent to ${sup}`, title_km: `${ref} · បានផ្ញើការបញ្ជាទិញទៅ ${sup}`,
           body: [cut(r.description, 160), rq ? "For request " + rq.ref_no : ""].filter(Boolean).join(" · "), body_km: rq ? "សម្រាប់សំណើ " + rq.ref_no : "" }));
         if (!changed(b, r, "status")) return null;
@@ -2638,8 +2682,8 @@
           : M({ title: `${staffName(r.staff_id)} added to ${P}`, title_km: `${staffName(r.staff_id)} ត្រូវបានបញ្ចូលក្នុងគម្រោង ${P}`, body: r.role || "" }));
       }
       case "claims": {
-        const P = projFull(r.project_id), ref = claimRef(r), amount = money(r.certified || r.claimed);
-        if (isNew) return pick(() => M({ ref, amount: money(r.claimed), title: `${P} ${ref} started`, title_km: `${P} · បានបង្កើត ${claimRefKm(r)}`, body: r.period || "" }));
+        const P = projFull(r.project_id), ref = claimRef(r), amount = moneyRaw(r.certified || r.claimed);
+        if (isNew) return pick(() => M({ ref, amount: moneyRaw(r.claimed), title: `${P} ${ref} started`, title_km: `${P} · បានបង្កើត ${claimRefKm(r)}`, body: r.period || "" }));
         if (!changed(b, r, "status")) return null;
         if (r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${P} ${ref} paid by the client`, title_km: `${P} · ម្ចាស់គម្រោងបានបង់ប្រាក់ ${claimRefKm(r)}` }));
         const nx = { "Sent to Finance": [grp_("FIN"), "invoice", "ការចេញវិក្កយបត្រ"], "QS checked": [[(byId("projects", r.project_id) || {}).pm_id], "verification", "ការផ្ទៀងផ្ទាត់"], "PM verified": [ids_("MD"), "approval", "ការអនុម័ត"], "MD approved": [grp_("FIN"), "invoice", "ការចេញវិក្កយបត្រ"], Invoiced: [grp_("FIN"), "payment collection", "ការប្រមូលប្រាក់"] }[r.status];
@@ -2649,7 +2693,7 @@
           : M({ ref, amount, title: `${P} ${ref}: ${by}`, title_km: `${P} ${claimRefKm(r)}៖ ${byKm}`, body: (lastHist(r) || {}).note || "" }));
       }
       case "invoices": {
-        const ref = r.inv_no, amount = money(r.amount), due = r.due_date && r.status !== "Paid" ? "Deadline " + dLong(r.due_date) : "";
+        const ref = r.inv_no, amount = moneyRaw(r.amount), due = r.due_date && r.status !== "Paid" ? "Deadline " + dLong(r.due_date) : "";
         if (r.direction === "Receivable") {
           if (isNew) { const c = r.source_type === "claim" ? byId("claims", r.source_id) : null; return pick(() => M({ ref, amount, due, title: `${ref} · Client invoice${c ? " for " + claimRef(c) : ""}`, title_km: `${ref} · វិក្កយបត្រម្ចាស់គម្រោង${c ? " សម្រាប់ IPC " + c.ipc_no : ""}`, body: r.party || "" })); }
           if (changed(b, r, "status") && r.status === "Paid") return pick(() => M({ ref, amount, kind: "approved", title: `${ref} · Received from ${r.party}`, title_km: `${ref} · បានទទួលពី ${r.party}` }));
@@ -2699,13 +2743,13 @@
         if (changed(b, r, "approved_by") && r.approved_by) return pick((to) => M({ ref, kind: to === r.author_id ? "approved" : "info", title: `${ref} · Report approved by ${actor}`, title_km: `${ref} · របាយការណ៍ត្រូវបានអនុម័តដោយ ${actor}`, body: r.client || "" }));
         if (changed(b, r, "status")) {
           const s = { Quoted: ["Quotation sent", "បានផ្ញើសម្រង់តម្លៃ"], Won: ["Won: project " + projFull(r.project_id), "ទទួលបានការងារ៖ គម្រោង " + projFull(r.project_id)], Lost: ["Lost", "មិនបានការងារ"], Lead: ["Back to lead", "ត្រឡប់ជាអតិថិជនសក្តានុពលវិញ"] }[r.status] || [r.status, KMW(r.status)];
-          return pick((to) => M({ ref, kind: r.status === "Won" && to === r.author_id ? "approved" : "info", amount: r.quote_value ? money(r.quote_value) : "", title: `${ref} · ${s[0]}`, title_km: `${ref} · ${s[1]}`,
+          return pick((to) => M({ ref, kind: r.status === "Won" && to === r.author_id ? "approved" : "info", amount: r.quote_value ? moneyRaw(r.quote_value) : "", title: `${ref} · ${s[0]}`, title_km: `${ref} · ${s[1]}`,
             body: [r.client, r.status === "Lost" && r.lost_reason ? "Reason: " + cut(r.lost_reason, 200) : ""].filter(Boolean).join(" · ") }));
         }
         return pick((to) => forOwner(to) || M({ ref, title: `${ref} · Site visit updated: ${r.client}`, title_km: `${ref} · បានកែប្រែរបាយការណ៍ចុះពិនិត្យទីតាំង៖ ${r.client}` }));
       }
       case "variations": {
-        const ref = r.vo_no, t = r.title, amount = r.amount ? money(r.amount) : "", qs = grp_("QS"), pm = (byId("projects", r.project_id) || {}).pm_id, raiser = (to) => to === r.raised_by;
+        const ref = r.vo_no, t = r.title, amount = r.amount ? moneyRaw(r.amount) : "", qs = grp_("QS"), pm = (byId("projects", r.project_id) || {}).pm_id, raiser = (to) => to === r.raised_by;
         const note = (lastHist(r) || {}).note || "";
         if (isNew) return pick((to) => M({ ref, kind: qs.includes(to) ? "action" : "info", title: `${ref} · New variation to price: ${t}`, title_km: `${ref} · ការងារកែប្រែថ្មីត្រូវដាក់តម្លៃ៖ ${t}`, body: cut(r.reason, 200) }));
         if (!changed(b, r, "status")) return null;
@@ -2727,19 +2771,19 @@
       case "sub_payments": {
         const k = byId("sub_contracts", r.contract_id) || {}, sub = (byId("subcontractors", k.sub_id) || {}).name || "", ref = r.pc_no, pm = (byId("projects", k.project_id) || {}).pm_id;
         const M2 = (o) => Object.assign(M(o), { project: projFull(k.project_id) });
-        if (isNew) return pick((to) => M2({ ref, amount: money(r.claimed), kind: grp_("QS").includes(to) ? "action" : "info", title: `${ref} · ${sub} payment claim to check`, title_km: `${ref} · ការស្នើសុំទូទាត់ពី ${sub} ត្រូវពិនិត្យ` }));
+        if (isNew) return pick((to) => M2({ ref, amount: moneyRaw(r.claimed), kind: grp_("QS").includes(to) ? "action" : "info", title: `${ref} · ${sub} payment claim to check`, title_km: `${ref} · ការស្នើសុំទូទាត់ពី ${sub} ត្រូវពិនិត្យ` }));
         if (!changed(b, r, "status")) return null;
-        if (r.status === "QS checked") return pick((to) => M2({ ref, amount: money(r.certified), kind: to === pm ? "action" : "info", title: to === pm ? `${ref} · ${sub} claim checked: waiting for your approval` : `${ref} · ${sub} claim checked by ${actor}`, title_km: to === pm ? `${ref} · ការស្នើសុំទូទាត់ពី ${sub} បានពិនិត្យរួច រង់ចាំការអនុម័តរបស់អ្នក` : `${ref} · ការស្នើសុំទូទាត់ពី ${sub} ត្រូវបានពិនិត្យដោយ ${actor}`,
-          body: `Certified ${money(r.certified)} of ${money(r.claimed)} claimed` + (Number(r.retention_amt) ? " · retention " + money(r.retention_amt) : ""), body_km: `បញ្ជាក់ ${money(r.certified)} ក្នុងចំណោម ${money(r.claimed)} ដែលបានស្នើ` + (Number(r.retention_amt) ? " · ប្រាក់កាត់ទុក " + money(r.retention_amt) : "") }));
+        if (r.status === "QS checked") return pick((to) => M2({ ref, amount: moneyRaw(r.certified), kind: to === pm ? "action" : "info", title: to === pm ? `${ref} · ${sub} claim checked: waiting for your approval` : `${ref} · ${sub} claim checked by ${actor}`, title_km: to === pm ? `${ref} · ការស្នើសុំទូទាត់ពី ${sub} បានពិនិត្យរួច រង់ចាំការអនុម័តរបស់អ្នក` : `${ref} · ការស្នើសុំទូទាត់ពី ${sub} ត្រូវបានពិនិត្យដោយ ${actor}`,
+          body: `Certified ${moneyRaw(r.certified)} of ${moneyRaw(r.claimed)} claimed` + (Number(r.retention_amt) ? " · retention " + moneyRaw(r.retention_amt) : ""), body_km: `បញ្ជាក់ ${moneyRaw(r.certified)} ក្នុងចំណោម ${moneyRaw(r.claimed)} ដែលបានស្នើ` + (Number(r.retention_amt) ? " · ប្រាក់កាត់ទុក " + moneyRaw(r.retention_amt) : "") }));
         if (r.status === "PM approved") { const inv = db.invoices.find((i) => i.source_type === "sub_payment" && i.source_id === r.id), fin = grp_("FIN");
-          return pick((to) => M2({ ref, amount: money(Number(r.certified || 0) - Number(r.retention_amt || 0)), due: inv && inv.due_date ? "Deadline " + dLong(inv.due_date) : "", kind: fin.includes(to) ? "action" : "info",
+          return pick((to) => M2({ ref, amount: moneyRaw(Number(r.certified || 0) - Number(r.retention_amt || 0)), due: inv && inv.due_date ? "Deadline " + dLong(inv.due_date) : "", kind: fin.includes(to) ? "action" : "info",
             title: `${ref} · ${sub} approved: bill ${inv ? inv.inv_no : ""} to pay`, title_km: `${ref} · ${sub} PM បានអនុម័ត៖ ត្រូវបង់វិក្កយបត្រ ${inv ? inv.inv_no : ""}` })); }
-        if (r.status === "Paid") return pick(() => M2({ ref, amount: money(Number(r.certified || 0) - Number(r.retention_amt || 0)), kind: "approved", title: `${ref} · ${sub} paid`, title_km: `${ref} · បានបង់ប្រាក់ ${sub}` }));
+        if (r.status === "Paid") return pick(() => M2({ ref, amount: moneyRaw(Number(r.certified || 0) - Number(r.retention_amt || 0)), kind: "approved", title: `${ref} · ${sub} paid`, title_km: `${ref} · បានបង់ប្រាក់ ${sub}` }));
         return pick(() => M2({ ref, title: `${ref} · ${sub}: ${r.status}`, title_km: `${ref} · ${sub}៖ ${KMW(r.status)}`, body: (lastHist(r) || {}).note || "" }));
       }
       case "sub_contracts": {
         const sub = (byId("subcontractors", r.sub_id) || {}).name || "", P = projFull(r.project_id);
-        if (isNew) return pick(() => M({ amount: money(r.contract_value), title: `${sub}: new contract on ${P}`, title_km: `${sub}៖ កិច្ចសន្យាថ្មីនៅ ${P}`, body: cut(r.scope, 160) }));
+        if (isNew) return pick(() => M({ amount: moneyRaw(r.contract_value), title: `${sub}: new contract on ${P}`, title_km: `${sub}៖ កិច្ចសន្យាថ្មីនៅ ${P}`, body: cut(r.scope, 160) }));
         if (changed(b, r, "retention_released") && r.retention_released) return pick((to) => M({ kind: grp_("FIN").includes(to) ? "action" : "info", title: `Retention to pay: ${sub}`, title_km: `ត្រូវបង់ប្រាក់កាត់ទុកឱ្យ ${sub}` }));
         if (changed(b, r, "ratings")) return pick(() => M({ title: `${sub} rated on ${P}`, title_km: `បានវាយតម្លៃ ${sub} នៅ ${P}` }));
         return pick(() => M({ title: `${sub}: contract changed on ${P}`, title_km: `${sub}៖ បានកែប្រែកិច្ចសន្យានៅ ${P}` }));
@@ -2772,7 +2816,7 @@
       case "suppliers": return pick(() => M({ title: (isNew ? "New supplier: " : "Supplier changed: ") + r.name, title_km: (isNew ? "អ្នកផ្គត់ផ្គង់ថ្មី៖ " : "បានកែប្រែអ្នកផ្គត់ផ្គង់៖ ") + r.name, body: [r.trade, r.phone].filter(Boolean).join(" · ") }));
       case "stock_items": return pick(() => M({ title: (isNew ? "New stock item: " : "Stock item changed: ") + r.name, title_km: (isNew ? "មុខទំនិញស្តុកថ្មី៖ " : "បានកែប្រែមុខទំនិញស្តុក៖ ") + r.name, body: [r.unit, r.min_qty ? "minimum " + r.min_qty : ""].filter(Boolean).join(" · ") }));
       case "stores": return pick(() => M({ title: (isNew ? "New store: " : "Store changed: ") + r.name, title_km: (isNew ? "ឃ្លាំងថ្មី៖ " : "បានកែប្រែឃ្លាំង៖ ") + r.name }));
-      case "cost_lines": return pick(() => M({ amount: r.budget == null ? "" : money(r.budget), title: `${projFull(r.project_id)} BOQ ${r.category}: ` + (r.budget == null ? "section removed" : "budget " + money(r.budget)), title_km: `${projFull(r.project_id)} BOQ ${KMW(r.category)}៖ ` + (r.budget == null ? "បានដកផ្នែកចេញ" : "ថវិកា " + money(r.budget)), body: e.summary || "", body_km: "" }));
+      case "cost_lines": return pick(() => M({ amount: r.budget == null ? "" : moneyRaw(r.budget), title: `${projFull(r.project_id)} BOQ ${r.category}: ` + (r.budget == null ? "section removed" : "budget " + moneyRaw(r.budget)), title_km: `${projFull(r.project_id)} BOQ ${KMW(r.category)}៖ ` + (r.budget == null ? "បានដកផ្នែកចេញ" : "ថវិកា " + moneyRaw(r.budget)), body: e.summary || "", body_km: "" }));
       default: {
         const t = noteTitle(tbl, r, e.summary) || e.summary || "";
         return pick(() => M({ title: t, title_km: KMW(t), body: cut(noteBody(tbl, r, e.summary), 300) }));
@@ -2792,6 +2836,9 @@
   }
   // One alert row (columns of the notifications table) for one reader
   function noteRow(to, actorId, tbl, recordId, m, at) {
+    // v124: no prices in the alerts of site and design staff (the database checks it too)
+    if (PRICE_TBLS.includes(tbl) && priceBlocked(byId("staff", to)) && !(tbl === "requests" && ownTyped(byId(tbl, recordId), byId("staff", to))))
+      m = Object.assign({}, m, { amount: "", title: priceText(m.title), body: priceText(m.body), title_km: priceText(m.title_km), body_km: priceText(m.body_km) });
     return { to_id: to, actor_id: actorId, title: cut(m.title, 250), body: cutLines(m.body, 600), tbl, record_id: recordId, read: false, at,
       kind: m.kind || "info", module: NOTE_MODULE[tbl] || "", ref: m.ref || "", project: m.project || "", amount: m.amount || "", due: m.due || "",
       title_km: cut(m.title_km || "", 250), body_km: cutLines(m.body_km || "", 600), silent: !!m.silent };
@@ -3238,7 +3285,7 @@
     // (v23) in Khmer, the alert's own Khmer title and detail when it has them; project, amount and date on their own line
     const km = window.I18N && I18N.lang === "km" && n.title_km, ann = n.tbl === "announcements";
     const title = km ? n.title_km : n.title, body = km && !ann ? [n.body_km].filter(Boolean).join(" · ") : String(n.body || "");
-    const extra = [n.project, n.amount, n.due].filter(Boolean).join(" · ");
+    const extra = [n.project, priceHide() && !(n.tbl === "requests" && ownTyped(byId("requests", n.record_id), me())) ? "" : n.amount, n.due].filter(Boolean).join(" · ");
     return `<li class="${n.read || unreadable ? "" : "unread"} k-${esc(n.kind || "info")}" data-act="${act(async () => { closeDrawer(); if (!n.read && !unreadable) { await Store.update("notifications", n.id, { read: true }); updateBell(); } openRecord(n.tbl, n.record_id); })}">
       <span class="nic">${svgI(NOTE_ICON[n.tbl] || "bell")}</span><span${km || ann ? ' class="notr"' : ""}>${n.kind === "action" ? `<i class="nk">${km ? "រង់ចាំអ្នកចាត់ការ" : "Action needed"}</i>` : ""}<b>${esc(title)}</b><small>${esc(body.length > 160 ? body.slice(0, 157) + "…" : body)}</small>${extra ? `<small class="nx">${esc(extra)}</small>` : ""}<em>${esc(staffName(n.actor_id))} · ${ago_(n.at)}</em></span></li>`;
   }
@@ -4968,7 +5015,7 @@
   SCREENS.home = (u) => {
     const todo = [];
     const appr = myApprovals(u);
-    appr.forEach((r) => todo.push({ kind: "Approval", text: `${r.ref_no} ${r.title}`, sub: `${r.type}${r.amount ? " · " + money(r.amount) : ""} · ${staffName(r.requester_id)}`, go: () => openRequest(r), swipe: SWIPE_ROLES.includes(((r.steps || [])[r.step_index] || {}).role) ? r.id : "" }));
+    appr.forEach((r) => todo.push({ kind: "Approval", text: `${r.ref_no} ${r.title}`, sub: `${r.type}${reqMoney(r) ? " · " + reqMoney(r) : ""} · ${staffName(r.requester_id)}`, go: () => openRequest(r), swipe: SWIPE_ROLES.includes(((r.steps || [])[r.step_index] || {}).role) ? r.id : "" }));
     if (can(u, "daily", "approve") || hasTag(u, "SITEMGR"))
       db.daily_reports.filter((d) => d.kind !== "Design" && d.status === "Submitted" && inScope(u, d.project_id) && (hasTag(u, "SITEMGR") || isPMof(u, d.project_id)))
         .forEach((d) => todo.push({ kind: "Review report", text: `${repLabel(d)} ${(d.session || "End of day").toLowerCase()} report · ${reportPhotos(d).length} photos`, sub: fmtDate(d.report_date) + " · " + staffName(d.author_id), go: () => openDaily(d) }));
@@ -5132,14 +5179,14 @@
             <input data-i="${i}" data-k="qty" type="number" min="0" step="any" placeholder="Qty" value="${esc(x.qty)}" aria-label="Quantity"><span class="unit">${esc(x.unit)}</span>
             ${lines.length > 1 ? `<button class="x" data-rm="${i}" aria-label="Remove line">×</button>` : ""}</div>
           ${x.item_id === "__new" ? `<div class="line-top"><input data-i="${i}" data-k="name" placeholder="Item description" value="${esc(x.name)}"><input data-i="${i}" data-k="cost" type="number" min="0" step="any" placeholder="Unit price USD" value="${esc(x.cost)}"></div>` : ""}
-          ${x.it ? `<div class="avail">${pid ? `In stock: <b>${x.av.site}</b> at site store · <b>${x.av.main}</b> at main store` : "Restock: all ordered"} ${x.q ? `→ ${x.from ? `<span class="tag ok">${x.from} from stock</span>` : ""} ${x.order ? `<span class="tag order">${x.order} to order · ${money(x.order * x.unit_cost)}</span>` : ""}` : ""}</div>` : x.item_id === "__new" && x.q ? `<div class="avail"><span class="tag order">${x.q} to order · ${money(x.q * x.unit_cost)}</span></div>` : ""}
+          ${x.it ? `<div class="avail">${pid ? `In stock: <b>${x.av.site}</b> at site store · <b>${x.av.main}</b> at main store` : "Restock: all ordered"} ${x.q ? `→ ${x.from ? `<span class="tag ok">${x.from} from stock</span>` : ""} ${x.order ? `<span class="tag order">${x.order} to order${priceHide() ? "" : " · " + money(x.order * x.unit_cost)}</span>` : ""}` : ""}</div>` : x.item_id === "__new" && x.q ? `<div class="avail"><span class="tag order">${x.q} to order · ${moneyRaw(x.q * x.unit_cost)}</span></div>` : ""}
         </div>`).join("")}</div>
         <button class="btn small" id="mr-add">+ Add item</button>
         <label class="field" style="margin-top:12px"><span>Needed by</span><input id="mr-d" type="date" value="${esc(neededBy)}"></label>
         <label class="field"><span>Note</span><textarea id="mr-n" rows="2">${esc(note)}</textarea></label>
         <div class="field"><span>Photos (optional)</span><input type="file" accept="image/*" multiple id="mr-ph"><div class="gallery">${shots.map((p, i) => `<span class="ph"><img src="${esc(p)}" alt="Photo ${i + 1}"><button type="button" class="rm" data-rmph="${i}" aria-label="Remove photo">×</button></span>`).join("")}</div></div>
         <div class="summary">${anyStock ? `<div><span class="tag ok">From stock</span> ${sum(c, (x) => x.from)} units released by the store after PM approval</div>` : ""}
-          ${anyOrder ? `<div><span class="tag order">To order</span> ${money(orderAmt)} · route: PM → QS${orderAmt >= APPROVAL_LIMIT ? " → MD" : ""} → Procurement</div>` : ""}
+          ${anyOrder ? `<div><span class="tag order">To order</span> ${priceHide() ? "Route: PM → QS → Procurement, and the MD from USD " + APPROVAL_LIMIT : `${money(orderAmt)} · route: PM → QS${orderAmt >= APPROVAL_LIMIT ? " → MD" : ""} → Procurement`}</div>` : ""}
           ${!anyOrder && anyStock ? "<div>Nothing to buy: route is PM → Store.</div>" : ""}</div>
         <div class="form-actions"><button class="btn" data-act="${act(modalBack)}">Cancel</button><button class="btn primary" id="mr-go">Submit request</button></div>`;
     };
@@ -5183,6 +5230,8 @@
 
   function linesTable(items, withStock) {
     if (!items || !items.length) return "";
+    if (priceHide()) return `<h4>Items</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th class="n">Qty</th>${withStock ? '<th class="n">From stock</th><th class="n">To order</th>' : ""}</tr></thead><tbody>
+      ${items.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${esc(x.qty)} ${esc(x.unit)}</td>${withStock ? `<td class="n">${x.from_stock || "–"}</td><td class="n">${x.to_order || "–"}</td>` : ""}</tr>`).join("")}</tbody></table></div>`; // v124
     const noRate = (x) => (withStock ? Number(x.to_order) > 0 : true) && !(Number(x.unit_cost) > 0);
     return `<h4>Items</h4><div class="scroll"><table class="mini-t"><thead><tr><th>Item</th><th class="n">Qty</th>${withStock ? '<th class="n">From stock</th><th class="n">To order</th>' : ""}<th class="n">Unit rate</th><th class="n">Est. cost</th></tr></thead><tbody>
       ${items.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${esc(x.qty)} ${esc(x.unit)}</td>${withStock ? `<td class="n">${x.from_stock || "–"}</td><td class="n">${x.to_order || "–"}</td>` : ""}<td class="n">${noRate(x) ? '<span class="tag order">No rate yet</span>' : money(x.unit_cost)}</td><td class="n">${money((withStock ? x.to_order : x.qty) * x.unit_cost)}</td></tr>`).join("")}</tbody></table></div>`;
@@ -5322,7 +5371,7 @@
     acts.push(chatShareBtn("requests", r, r.ref_no + " · " + r.title)); // v103
     detail(r.ref_no + " · " + r.title, [
       ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(repLabel(r))], ["Requested by", esc(staffName(r.requester_id))],
-      ["Amount", r.amount ? money(r.amount) : ""], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
+      ["Amount", reqMoney(r)], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
       ["Purchase order", po ? `<a href="#" data-act="${act(() => openPO(po))}">${esc(po.po_no)} · ${badge(po.status)}</a>` : ""],
       PROC_TYPES.includes(r.type) ? ["Procurement", procTrack(r)] : null,
       r.received_at ? ["Received on site", esc(fmtDate(String(r.received_at).slice(0, 10)) + " · " + staffName(r.received_by) + (r.received_note ? " · " + r.received_note : ""))] : null
@@ -5340,7 +5389,7 @@
       ${T.html}${toolbar(u, { buttons: btn("New request", () => newRequest(u), "primary") })}
       ${table([
         { label: "Ref", get: (r) => esc(r.ref_no) }, { label: "Request", get: (r) => `<b>${esc(r.title)}</b>` }, { label: "Type", get: (r) => esc(r.type) },
-        { label: "Project", get: (r) => esc(repLabel(r)) }, { label: "Amount", get: (r) => (r.amount ? money(r.amount) : "") },
+        { label: "Project", get: (r) => esc(repLabel(r)) }, { label: "Amount", get: reqMoney },
         { label: "Status", get: (r) => badge(r.status) }, { label: "Waiting for", get: (r) => (r.status === "Pending" ? esc(waitingOn(r)) + ` <small class="age">${Math.floor(daysSince((r.history || [])[r.history.length - 1]?.at || r.created_at))}d</small>` : "") }
       ], rows, openRequest, T.cur === "approve" ? (r) => (SWIPE_ROLES.includes(((r.steps || [])[r.step_index] || {}).role) ? r.id : "") : null)}`;
   };
@@ -5512,8 +5561,8 @@
               ver = n; savedVer = { key, ver };
             } catch (err) {
               if (!isDupKey(err) || Store.mode !== "supabase" || !Store.client) throw err;
-              const { data } = await Store.client.from("plan_versions").select("*").eq("project_id", p.id);
-              (data || []).forEach((r) => { const i = db.plan_versions.findIndex((x) => x.id === r.id); if (i >= 0) db.plan_versions[i] = r; else db.plan_versions.push(r); });
+              const { data } = await Store.priceRows("plan_versions");
+              (data || []).filter((r) => r.project_id === p.id).forEach((r) => { const i = db.plan_versions.findIndex((x) => x.id === r.id); if (i >= 0) db.plan_versions[i] = r; else db.plan_versions.push(r); });
             }
           }
           if (!ver) throw new Error("The plan could not be saved. Try again.");
@@ -8052,10 +8101,10 @@
     detail(v.svr_no + " · " + v.client, [["Status", badge(v.status) + (p ? ` → <a href="#" data-act="${act(() => openProject(p))}">${esc(p.code)}</a>` : "") + (v.approved_by ? ` <span class="tag ok">Approved by ${esc(staffName(v.approved_by))}</span>` : "")],
       ["Contact", esc([v.contact_name, v.contact_phone, v.contact_telegram].filter(Boolean).join(" · "))], ["Site", esc(v.address) + (hasSitePin(v) ? ` · <a href="https://maps.google.com/?q=${v.lat},${v.lng}" target="_blank" rel="noopener">open map</a>` : "")],
       ["Visit", fmtDate(v.visit_date) + " · " + esc([v.time_from, v.time_to].filter(Boolean).join("–"))], ["Visited by", esc(svrVisitors(v).map((s) => s.name).join(", "))], ["Type of work", esc(v.work_type)], ["Lead source", esc(v.lead_source)],
-      ["Client wants", esc(v.requirements)], ["Budget", v.budget_min || v.budget_max ? esc(money(v.budget_min || 0) + " – " + money(v.budget_max || 0)) : ""], ["Timeline", esc(v.timeline)], ["Scope", esc((v.scopes || []).join(", "))],
+      ["Client wants", esc(v.requirements)], ["Budget", v.budget_min || v.budget_max ? esc(svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0)) : ""], ["Timeline", esc(v.timeline)], ["Scope", esc((v.scopes || []).join(", "))],
       ["Site constraints", esc(cons.join(", "))], ["Measurements", esc([v.plot_size && "Plot " + v.plot_size, v.floors && v.floors + " floors", v.floor_height && "height " + v.floor_height, v.floor_area].filter(Boolean).join(" · "))],
-      ["Risks", esc(v.risks)], ["Opportunities", esc(v.opportunities)], ["Recommendation", esc((SVR_DECISION.find((d) => d[0] === v.decision) || ["", v.decision || ""])[1]) + (v.est_value ? " · est. " + money(v.est_value) : "")],
-      v.quote_value ? ["Quotation", money(v.quote_value) + (v.quote_due ? " · deadline " + fmtDate(v.quote_due) : "")] : v.quote_due ? ["Quotation deadline", fmtDate(v.quote_due)] : null, v.lost_reason ? ["Lost because", esc(v.lost_reason)] : null, ["Proposed team", esc(v.proposed_team)]],
+      ["Risks", esc(v.risks)], ["Opportunities", esc(v.opportunities)], ["Recommendation", esc((SVR_DECISION.find((d) => d[0] === v.decision) || ["", v.decision || ""])[1]) + (v.est_value ? " · est. " + svM(v, v.est_value) : "")],
+      v.quote_value ? ["Quotation", svM(v, v.quote_value) + (v.quote_due ? " · deadline " + fmtDate(v.quote_due) : "")] : v.quote_due ? ["Quotation deadline", fmtDate(v.quote_due)] : null, v.lost_reason ? ["Lost because", esc(v.lost_reason)] : null, ["Proposed team", esc(v.proposed_team)]],
       acts.join(""), `<h4>Existing condition by scope</h4>${condT}<h4>Follow-up actions</h4>${actT}<h4>Photo log</h4>${gallery(v.photos || [], "", v.captions || [])}`);
     const md = $("#modal"); if (md) { md.querySelector(".modal").classList.add("wide");
       md.querySelectorAll("[data-done]").forEach((cb) => cb.onchange = async () => { const list = (v.actions || []).map((a) => Object.assign({}, a)); list[cb.dataset.done].done = cb.checked; await patch("site_visits", v.id, { actions: list }, v.svr_no + ": " + list[cb.dataset.done].action + (cb.checked ? " done" : " reopened")); }); }
@@ -8074,7 +8123,7 @@
       <div class="tile"><small>Quoted, waiting</small><b>${all.filter((v) => v.status === "Quoted").length}</b></div><div class="tile"><small>Won ${y} (win rate)</small><b>${done.filter((v) => v.status === "Won").length} <small>${done.length ? Math.round(done.filter((v) => v.status === "Won").length * 100 / done.length) + "%" : ""}</small></b></div></div>
       ${M.html}${svrDraftCard(u)}${T.html}${toolbar(u, { project: false, buttons: can(u, "svr", "edit") ? btn("New site visit", () => newSvr(u), "primary") : "" })}
       ${table([{ label: "No.", get: (v) => `<small>${esc(v.svr_no)}</small>` }, { label: "Client", get: (v) => `<b>${esc(v.client)}</b><br><small>${esc(v.address)}</small>` }, { label: "Visit", get: (v) => fmtDate(v.visit_date) },
-        { label: "Type", get: (v) => esc(v.work_type) }, { label: "Scope", get: (v) => `<small>${esc((v.scopes || []).join(", "))}</small>` }, { label: "Value", get: (v) => svrValue(v) ? money(svrValue(v)) : "" },
+        { label: "Type", get: (v) => esc(v.work_type) }, { label: "Scope", get: (v) => `<small>${esc((v.scopes || []).join(", "))}</small>` }, { label: "Value", get: (v) => svrValue(v) ? svM(v, svrValue(v)) : "" },
         { label: "Status", get: (v) => badge(v.status) + (v.project_id ? ` <small>${esc(projLabel(v.project_id))}</small>` : "") }], rows, openSvr)}`;
   };
   function svrDashCard() {
@@ -8888,7 +8937,7 @@
       v.work_type && [L.work, T(L.workMap, v.work_type)], has("lead") && v.lead_source && [L.source, esc(tr(v.lead_source))]]);
     out.push([L.details, `<table class="sf-t">${det}</table>${has("map") && mapImg ? `<div class="svmap"><img src="${mapImg}" alt=""><small>${esc(C.map)}</small></div>` : ""}`]);
     const req = [has("req") && v.requirements && `<tr><th>${L.wants}</th><td colspan="3">${esc(v.requirements)}</td></tr>`,
-      rows([has("budget") && (v.budget_min || v.budget_max) && [L.budget, esc(money(v.budget_min || 0) + " – " + money(v.budget_max || 0))], has("timeline") && v.timeline && [L.timeline, esc(v.timeline)]]),
+      rows([has("budget") && (v.budget_min || v.budget_max) && [L.budget, esc(svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0))], has("timeline") && v.timeline && [L.timeline, esc(v.timeline)]]),
       has("scope") && (v.scopes || []).length && `<tr><th>${L.scope}</th><td colspan="3">${(v.scopes || []).map((k) => tick(true, esc(tr(k)))).join("")}</td></tr>`].filter(Boolean).join("");
     if (req) out.push([L.req, `<table class="sf-t">${req}</table>`]);
     const conds = (v.conditions || []).filter((c) => c.cond || c.note);
@@ -8899,7 +8948,7 @@
     const view = [has("opp") && v.opportunities && `<b>${L.opp}:</b> ${esc(v.opportunities)}`, has("risk") && v.risks && `<b>${esc(C.check)}:</b> ${esc(v.risks)}`].filter(Boolean);
     if (view.length) out.push([has("risk") && v.risks ? L.risks : L.opp, `<div class="sf-box">${view.join("<br>")}</div>`]);
     const nx = [has("quote") && v.quote_due && `<tr><th>${esc(C.quote)}</th><td>${esc(rDate(v.quote_due, lang))}</td></tr>`, has("pteam") && v.proposed_team && `<tr><th>${L.team}</th><td>${esc(v.proposed_team)}</td></tr>`,
-      has("decision") && v.decision && `<tr><th>${L.go}</th><td>${esc(L.decMap[v.decision] || v.decision)}</td></tr>`, has("est") && v.est_value && `<tr><th>${L.est}</th><td>${esc(money(v.est_value))}</td></tr>`].filter(Boolean).join("");
+      has("decision") && v.decision && `<tr><th>${L.go}</th><td>${esc(L.decMap[v.decision] || v.decision)}</td></tr>`, has("est") && v.est_value && `<tr><th>${L.est}</th><td>${esc(svM(v, v.est_value))}</td></tr>`].filter(Boolean).join("");
     if (nx) out.push([C.next, `<table class="sf-t">${nx}</table>`]);
     if (has("acts") && (v.actions || []).length) out.push([L.acts, `<table class="sf-t sf-cols"><tr><th class="sf-wide">${L.aAct}</th><th>${L.aWho}</th><th>${L.aBy}</th></tr>${v.actions.map((a) => `<tr><td>${esc(a.action)}</td><td>${esc(staffName(a.who))}</td><td>${esc(a.by ? rDate(a.by, lang) : "")}</td></tr>`).join("")}</table>`]);
     const who = has("team") || has("pteam") ? (byId("staff", v.author_id) || vis[0] || {}).name || "" : "";
@@ -8916,13 +8965,13 @@
         <tr><th>${L.visit}</th><td>${esc(rDate(v.visit_date, lang))} · ${esc([v.time_from, v.time_to].filter(Boolean).join("–"))}</td><th>${L.by}</th><td>${esc(vis.map((s) => s.name).join(", "))}</td></tr>
         <tr><th>${L.source}</th><td>${v.lead_source ? esc(tr(v.lead_source)) : L.none}</td><th>${L.work}</th><td>${T(L.workMap, v.work_type)}</td></tr></table>`,
       `<h2><i>2</i>${L.req}</h2><table class="sf-t"><tr><th>${L.wants}</th><td colspan="3">${esc(v.requirements || "")}</td></tr>
-        <tr><th>${L.budget}</th><td>${v.budget_min || v.budget_max ? esc(money(v.budget_min || 0) + " – " + money(v.budget_max || 0)) : L.none}</td><th>${L.timeline}</th><td>${esc(v.timeline || L.none)}</td></tr>
+        <tr><th>${L.budget}</th><td>${v.budget_min || v.budget_max ? esc(svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0)) : L.none}</td><th>${L.timeline}</th><td>${esc(v.timeline || L.none)}</td></tr>
         <tr><th>${L.scope}</th><td colspan="3">${SCOPES.map((k) => tick((v.scopes || []).includes(k), esc(tr(k)))).join("")}</td></tr></table>`,
       `<h2><i>3</i>${L.cond}</h2><table class="sf-t sf-cols"><tr><th>${L.cScope}</th><th>${L.cCond}</th><th class="sf-wide">${L.cNote}</th></tr>${(v.conditions || []).map((c) => `<tr><td><b>${esc(tr(c.scope))}</b></td><td><span class="svc svc-${esc(String(c.cond).toLowerCase())}">${T(L.condMap, c.cond)}</span></td><td>${esc(c.note || "")}</td></tr>`).join("") || `<tr><td colspan="3">${L.none}</td></tr>`}</table>`,
       `<h2><i>4</i>${L.cons}</h2><div class="sf-box">${SVR_CONSTRAINTS.map(([k]) => tick((v.constraints || []).includes(k), esc(L.consMap[k]))).join("")}</div>`,
       `<h2><i>5</i>${L.meas}</h2><table class="sf-t"><tr><th>${L.plot}</th><td>${esc(v.plot_size || L.none)}</td><th>${L.floors}</th><td>${esc(v.floors || L.none)}</td></tr><tr><th>${L.height}</th><td>${esc(v.floor_height || L.none)}</td><th>${L.area}</th><td>${esc(v.floor_area || L.none)}</td></tr></table>`,
       `<h2><i>6</i>${L.risks}</h2><div class="sf-box"><b>${L.risk}:</b> ${esc(v.risks || L.none)}<br><b>${L.opp}:</b> ${esc(v.opportunities || L.none)}</div>`,
-      `<h2><i>7</i>${L.rec}</h2><table class="sf-t"><tr><th>${L.go}</th><td>${SVR_DECISION.map(([k]) => tick(v.decision === k, esc(L.decMap[k]))).join("")}</td></tr><tr><th>${L.est}</th><td>${v.est_value ? esc(money(v.est_value)) : L.none}${v.quote_value ? " · " + esc(money(v.quote_value)) : ""}</td></tr>
+      `<h2><i>7</i>${L.rec}</h2><table class="sf-t"><tr><th>${L.go}</th><td>${SVR_DECISION.map(([k]) => tick(v.decision === k, esc(L.decMap[k]))).join("")}</td></tr><tr><th>${L.est}</th><td>${v.est_value ? esc(svM(v, v.est_value)) : L.none}${v.quote_value ? " · " + esc(svM(v, v.quote_value)) : ""}</td></tr>
         <tr><th>${L.team}</th><td>${esc(v.proposed_team || L.none)}</td></tr>${v.lost_reason ? `<tr><th>${L.lost}</th><td>${esc(v.lost_reason)}</td></tr>` : ""}</table>`,
       `<h2><i>8</i>${L.acts}</h2><table class="sf-t sf-cols"><tr><th class="sf-wide">${L.aAct}</th><th>${L.aWho}</th><th>${L.aBy}</th><th>${L.aSt}</th></tr>${(v.actions || []).map((a) => `<tr><td>${esc(a.action)}</td><td>${esc(staffName(a.who))}</td><td>${esc(a.by ? rDate(a.by, lang) : "")}</td><td>${a.done ? L.done : L.open}</td></tr>`).join("") || `<tr><td colspan="4">${L.none}</td></tr>`}</table>
         <div class="svconv">${proj ? L.convDone(esc(proj.code + " " + proj.name)) : L.conv}</div>`,
@@ -9017,7 +9066,7 @@
   function svpData(v, lang, mapImg) {
     const S = SVP[lang], km = lang === "km", L = SVT[lang], T = (x) => (km ? kmText(x) : x);
     const vis = svrVisitors(v), author = byId("staff", v.author_id) || vis[0] || {};
-    const money0 = (n) => money(n), kmoney = (a, b) => "$" + Math.round(a / 1000) + "k–" + Math.round(b / 1000) + "k";
+    const money0 = (n) => money(n), kmoney = (a, b) => priceHide() && !(v && v.author_id === state.user) ? money(a) : "$" + Math.round(a / 1000) + "k–" + Math.round(b / 1000) + "k";
     return { S, km, lang, L, T, vis, author, v, money0, kmoney, D: (d) => rDate(d, lang), cond: (c) => (km ? L.condMap[c] || c : c), cons: (k) => L.consMap[k] || k, work: (w) => (km ? L.workMap[w] || w : w),
       dec: (d) => L.decMap[d] || d || "", mapImg, photos: (v.photos || []).map((src, i) => ({ src, cap: (v.captions || [])[i] || "" })) };
   }
@@ -9048,12 +9097,12 @@
   }
   // client tiles for the requirements slide
   const svpReqTiles = (s) => { const { X, has } = s, v = X.v, S = X.S;
-    return [has("budget") && (v.budget_min || v.budget_max) && [S.budget, money(v.budget_min || 0) + " – " + money(v.budget_max || 0)], has("timeline") && v.timeline && [S.timeline, v.timeline],
+    return [has("budget") && (v.budget_min || v.budget_max) && [S.budget, svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0)], has("timeline") && v.timeline && [S.timeline, v.timeline],
       has("meas") && v.plot_size && [S.plot, v.plot_size], has("meas") && v.floors && [S.floors, v.floors], has("meas") && v.floor_area && [S.total, v.floor_area],
       has("contact") && v.contact_name && [S.contact, [v.contact_name, v.contact_phone].filter(Boolean).join(" · ")]].filter(Boolean); };
   const svpSteps = (s) => { const { X, has } = s, v = X.v, S = X.S;
     return [has("quote") && v.quote_due && [S.quote, S.quoteBy(X.D(v.quote_due))], has("pteam") && v.proposed_team && [S.yourTeam, v.proposed_team], has("decision") && v.decision && [S.dec, X.dec(v.decision)],
-      has("est") && v.est_value && [S.value, money(v.est_value)], has("lead") && v.lead_source && [S.source, v.lead_source]].filter(Boolean); };
+      has("est") && v.est_value && [S.value, svM(v, v.est_value)], has("lead") && v.lead_source && [S.source, v.lead_source]].filter(Boolean); };
   // ---- HTML slides (preview and PDF), same look as the weekly deck ----
   function svpHtml(s, n) {
     const { X } = s, { S, v } = X, e = esc, logo = LOGO_DATA || "img/logo-landscape.png", bg = (u) => cssUrl(u || "");
@@ -9090,7 +9139,7 @@
       case "cover": return cover(S.report + " · " + v.svr_no, [(v.budget_min || v.budget_max) && [S.budget, X.kmoney(v.budget_min || 0, v.budget_max || 0)], v.floor_area && [S.area, String(v.floor_area).replace(/^about /, "~")], v.decision && [S.recom, v.decision === "More info" ? "Info" : v.decision]].filter(Boolean),
         S.visitedBy + " " + X.vis.map((x) => x.name).join(", "));
       case "glance": return `<div class="gs">${top(S.kGlance, S.tGlance)}<div class="body" style="display:grid;grid-template-columns:1fr 1fr;gap:34px">
-        <div class="kp" style="grid-template-columns:1fr 1fr;align-content:start"><div><small>${e(S.work)}</small><b style="font-size:26px">${e(X.work(v.work_type || "—"))}</b></div><div><small>${e(S.budget)}</small><b style="font-size:24px">${v.budget_min || v.budget_max ? e(money(v.budget_min || 0) + " – " + money(v.budget_max || 0)) : "—"}</b></div>
+        <div class="kp" style="grid-template-columns:1fr 1fr;align-content:start"><div><small>${e(S.work)}</small><b style="font-size:26px">${e(X.work(v.work_type || "—"))}</b></div><div><small>${e(S.budget)}</small><b style="font-size:24px">${v.budget_min || v.budget_max ? e(svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0)) : "—"}</b></div>
         <div><small>${e(S.timeline)}</small><b style="font-size:21px">${e(v.timeline || "—")}</b></div><div><small>${e(S.source)}</small><b style="font-size:21px">${e(v.lead_source || "—")}</b></div>
         <div style="grid-column:1/3"><small>${e(S.contact)}</small><b style="font-size:22px">${e([v.contact_name, v.contact_phone, v.contact_telegram].filter(Boolean).join(" · ") || "—")}</b></div></div>
         <div>${mapBox(300)}<div style="font-size:17px;margin-top:14px"><b>${e(S.site)}:</b> ${e(v.address || "")}</div><div style="font-size:15px;color:#5d6e63;margin-top:6px">${e(S.scope)}: ${e((v.scopes || []).map(X.T).join(" · "))}</div></div></div>${ft}</div>`;
@@ -9104,7 +9153,7 @@
       case "photos": return `<div class="gs">${top(S.kPh, S.tPh + pageOf(s))}${(s.ph || []).length ? photoGrid(s.ph, s.off) : `<div class="body"><p style="font-size:20px">—</p></div>`}${ft}</div>`;
       case "rec": return `<div class="gs">${top(S.kRec, S.tRec)}<div class="body" style="display:grid;grid-template-columns:440px 1fr;gap:32px">
         <div style="display:flex;flex-direction:column;gap:14px"><div style="background:linear-gradient(135deg,#1f6b3a,#2f8a4f);color:#fff;border-radius:20px;padding:24px 26px"><div style="font-size:13px;letter-spacing:.14em;font-weight:700;color:#cfeed8">${e(S.decision)}</div><div style="font-size:32px;font-weight:800;margin-top:6px">${e(X.dec(v.decision) || "—")}</div></div>
-        <div class="kp" style="grid-template-columns:1fr 1fr"><div><small>${e(S.est)}</small><b style="font-size:28px">${v.est_value ? e(money(v.est_value)) : "—"}</b></div><div><small>${e(S.due)}</small><b style="font-size:24px">${v.quote_due ? e(X.D(v.quote_due)) : "—"}</b></div></div>
+        <div class="kp" style="grid-template-columns:1fr 1fr"><div><small>${e(S.est)}</small><b style="font-size:28px">${v.est_value ? e(svM(v, v.est_value)) : "—"}</b></div><div><small>${e(S.due)}</small><b style="font-size:24px">${v.quote_due ? e(X.D(v.quote_due)) : "—"}</b></div></div>
         <div style="border:1px solid #dfe8e1;border-radius:16px;padding:14px 18px;font-size:15px;line-height:1.45"><b style="display:block;font-size:12px;letter-spacing:.08em;color:#5d6e63">${e(S.team)}</b>${e(v.proposed_team || "—")}</div></div>
         <div><table><thead><tr><th style="width:44px">${e(S.aNo)}</th><th>${e(S.aAct)}</th><th style="width:210px">${e(S.aWho)}</th><th style="width:150px">${e(S.aBy)}</th></tr></thead><tbody>
         ${(v.actions || []).slice(0, 8).map((a, i) => { const p = byId("staff", a.who) || {}; return `<tr><td>${i + 1}</td><td><b>${e(a.action)}</b></td><td>${e(p.name || "")}<br><small style="color:#7b8b80">${e(p.title || "")}</small></td><td>${a.by ? e(X.D(a.by)) : ""}</td></tr>`; }).join("")}</tbody></table></div></div>${ft}</div>`;
@@ -9210,7 +9259,7 @@
             sl.addText(s.mode === "client" ? (s.has("team") || s.has("pteam") ? who : "") : S.questions + ": " + who, { x: 0, y: 4.1, w: 13.33, h: 0.4, fontFace: FONT, fontSize: 16, color: "DCEEE0", align: "center" });
             sl.addText(S.line, { x: 0, y: 4.75, w: 13.33, h: 0.35, fontFace: FONT, fontSize: 12, color: "BFE3C8", align: "center" }); return;
           case "glance": head(sl, S.kGlance, S.tGlance);
-            tiles(sl, [[S.work, X.work(v.work_type || "—")], [S.budget, v.budget_min || v.budget_max ? money(v.budget_min || 0) + " – " + money(v.budget_max || 0) : "—"], [S.timeline, v.timeline || "—"], [S.source, v.lead_source || "—"]], 0.6, 1.55, 5.9, 2, 1.25, 18);
+            tiles(sl, [[S.work, X.work(v.work_type || "—")], [S.budget, v.budget_min || v.budget_max ? svM(v, v.budget_min || 0) + " – " + svM(v, v.budget_max || 0) : "—"], [S.timeline, v.timeline || "—"], [S.source, v.lead_source || "—"]], 0.6, 1.55, 5.9, 2, 1.25, 18);
             tile(sl, 0.6, 4.25, 5.9, 1.0, S.contact, [v.contact_name, v.contact_phone, v.contact_telegram].filter(Boolean).join(" · ") || "—", 16);
             mapPic(sl, 6.85, 1.55, 5.88, 3.3); sl.addText([{ text: S.site + ": ", options: { bold: true } }, { text: v.address || "" }], { x: 6.85, y: 4.95, w: 5.88, h: 0.4, fontFace: FONT, fontSize: 13, color: INK });
             sl.addText(S.scope + ": " + (v.scopes || []).map(X.T).join(" · "), { x: 6.85, y: 5.35, w: 5.88, h: 0.35, fontFace: FONT, fontSize: 11, color: MUTE }); foot(sl, s, n); return;
@@ -9238,7 +9287,7 @@
             foot(sl, s, n); return; }
           case "rec": { head(sl, S.kRec, S.tRec); card(sl, 0.6, 1.55, 4.4, 1.45, G);
             sl.addText([{ text: S.decision, options: { fontSize: 10, bold: true, color: "CFEED8", breakLine: true } }, { text: X.dec(v.decision) || "—", options: { fontSize: 24, bold: true, color: "FFFFFF" } }], { x: 0.85, y: 1.65, w: 4.0, h: 1.25, fontFace: FONT, valign: "top", fit: "shrink" });
-            tiles(sl, [[S.est, v.est_value ? money(v.est_value) : "—"], [S.due, v.quote_due ? X.D(v.quote_due) : "—"]], 0.6, 3.2, 4.4, 2, 1.15, 18);
+            tiles(sl, [[S.est, v.est_value ? svM(v, v.est_value) : "—"], [S.due, v.quote_due ? X.D(v.quote_due) : "—"]], 0.6, 3.2, 4.4, 2, 1.15, 18);
             tile(sl, 0.6, 4.55, 4.4, 1.6, S.team, v.proposed_team || "—", 12);
             const rows = [[S.aNo, S.aAct, S.aWho, S.aBy].map((t) => ({ text: t, options: { bold: true, color: "FFFFFF", fill: { color: G } } }))].concat((v.actions || []).slice(0, 8).map((a, j) => [String(j + 1), { text: a.action || "", options: { bold: true } }, staffName(a.who), a.by ? X.D(a.by) : ""]));
             sl.addTable(rows, { x: 5.3, y: 1.55, w: 7.43, fontFace: FONT, fontSize: 12, color: INK, border: { type: "solid", color: "E3EAE4", pt: 0.75 }, rowH: 0.45, colW: [0.5, 3.4, 1.9, 1.63] }); foot(sl, s, n); return; }
@@ -9456,11 +9505,11 @@
   }
   function voTable(rows) {
     return table([{ label: "No.", get: (v) => `<small>${esc(v.vo_no)}</small>` }, { label: "Variation", get: (v) => `<b>${esc(v.title)}</b><br><small>${esc(projLabel(v.project_id))}</small>` }, { label: "Asked by", get: (v) => esc(v.asked_by) },
-      { label: "Value", get: (v) => v.amount ? "+" + money(v.amount) : '<span class="muted">pricing…</span>' }, { label: "Days", get: (v) => v.time_days ? "+" + esc(v.time_days) : "—" }, { label: "Status", get: (v) => badge(v.status) },
+      { label: "Value", get: (v) => v.amount || priceHide() ? plusMoney(v.amount) : '<span class="muted">pricing…</span>' }, { label: "Days", get: (v) => v.time_days ? "+" + esc(v.time_days) : "—" }, { label: "Status", get: (v) => badge(v.status) },
       { label: "In claim", get: (v) => v.claim_id ? "IPC " + esc((byId("claims", v.claim_id) || {}).ipc_no || "") : "—" }], rows, openVO);
   }
   function voKpis(rows, p) {
-    return kpis5([["Approved variations", "+" + money(sum(rows.filter((v) => VO_OK.includes(v.status)), (v) => v.amount)), rows.filter((v) => VO_OK.includes(v.status)).length + " VOs", "g"],
+    return kpis5([["Approved variations", plusMoney(sum(rows.filter((v) => VO_OK.includes(v.status)), (v) => v.amount)), rows.filter((v) => VO_OK.includes(v.status)).length + " VOs", "g"],
       ["Waiting for client", money(sum(rows.filter((v) => v.status === "Sent to client"), (v) => v.amount)), rows.filter((v) => v.status === "Sent to client").length + " VOs", "o"],
       ["Being priced / checked", String(rows.filter((v) => ["Raised", "Priced", "PM checked", "MD approved"].includes(v.status)).length)],
       ["Rejected", String(rows.filter((v) => v.status === "Client rejected").length)],
@@ -9634,8 +9683,8 @@
     return table([{ label: "Subcontractor", get: (s) => `<b>${esc(s.name)}</b><br><small>${esc([s.contact, s.phone].filter(Boolean).join(" · "))}</small>` }, { label: "Trade", get: (s) => esc(s.trade) },
       { label: "Projects", get: (s) => `<small>${esc(contractsOf(s.id).map((k) => (byId("projects", k.project_id) || {}).code).join(", "))}</small>` },
       { label: "Contract", get: (s) => money(sum(contractsOf(s.id).filter((k) => !pid || k.project_id === pid), (k) => k.contract_value)) },
-      { label: "Paid", get: (s) => { const ks = contractsOf(s.id).filter((k) => !pid || k.project_id === pid), v = sum(ks, (k) => k.contract_value), pd = sum(ks, kPaid); return `${pct(pd, v)}% ${bar(pct(pd, v))}`; } },
-      { label: "Retention held", get: (s) => { const h = sum(contractsOf(s.id).filter((k) => !pid || k.project_id === pid), kRetention); return h ? money(h) : contractsOf(s.id).some((k) => k.retention_pct) ? "$0" : "None"; } },
+      { label: "Paid", get: (s) => { const ks = contractsOf(s.id).filter((k) => !pid || k.project_id === pid), v = sum(ks, (k) => k.contract_value), pd = sum(ks, kPaid); if (priceHide()) return money(0); return `${pct(pd, v)}% ${bar(pct(pd, v))}`; } },
+      { label: "Retention held", get: (s) => { const h = sum(contractsOf(s.id).filter((k) => !pid || k.project_id === pid), kRetention); return priceHide() ? money(0) : h ? money(h) : contractsOf(s.id).some((k) => k.retention_pct) ? "$0" : "None"; } },
       { label: "Rating", get: (s) => subRating(s.id) ? stars(subRating(s.id)) : '<span class="muted">—</span>' }, { label: "Status", get: (s) => subStatusChip(s) }], list, openSub);
   }
   SCREENS.subs = (u) => {
@@ -9846,14 +9895,14 @@
     const ks = db.sub_contracts.filter((k) => k.project_id === p.id);
     return `${kpis5([["Progress", esc(p.progress) + "%", bar(p.progress)], plan == null ? null : ["Plan today", pc1(plan), gap >= 0 ? "on or ahead of plan" : Math.abs(gap) + " points behind", gap < -15 ? "r" : gap < -5 ? "o" : "g"],
       can(u, "cost", "view") ? ["Cost used", cu + "%", "of " + money(sum(L, (l) => l.budget)) + " budget", cu > Number(p.progress) + 15 ? "r" : cu > Number(p.progress) + 5 ? "o" : ""] : null,
-      can(u, "vo", "view") ? ["Variations", "+" + money(voApproved(p.id)), voWait.length + " in progress" + (can(u, "cost", "view") ? " · contract " + money(revisedContract(p)) : "")] : null,
+      can(u, "vo", "view") ? ["Variations", plusMoney(voApproved(p.id)), voWait.length + " in progress" + (can(u, "cost", "view") ? " · contract " + money(revisedContract(p)) : "")] : null,
       ["Open issues", String(odDef.length + openSafe.length + failT.length), odDef.length + " defects · " + openSafe.length + " safety · " + failT.length + " failed tests", odDef.length + openSafe.length + failT.length ? "r" : "g"]])}
       <div class="g3"><section class="card"><div class="card-head"><h2>Needs attention on this project</h2></div>${att.length ? `<ul class="mini-l">${att.slice(0, 8).map(([c, t, s, go]) => `<li ${go ? `data-act="${act(go)}" class="click"` : ""}>${c}<span><b>${esc(t)}</b><small>${esc(s)}</small></span>${go ? '<span class="rt btn small">Open</span>' : ""}</li>`).join("")}</ul>` : '<p class="muted">Nothing waiting. 👍</p>'}</section>
       <section class="card"><div class="card-head"><h2>Progress by scope</h2></div>${scopeTable(p)}</section></div>
       ${projScurve(u, p, SC)}
       <div class="g2"><section class="card"><div class="card-head"><h2>Latest site reports</h2><a class="link" href="#" data-act="${act(() => { state.tab["p:" + p.id] = "daily"; render(); })}">View all</a></div>${lastReps.length ? `<ul class="mini-l">${lastReps.map((d) => `<li data-act="${act(() => openDaily(d))}" class="click">${chip(d.report_date === today() ? "Today" : fmtDate(d.report_date), d.report_date === today() ? "g" : "n")}<span><b>${esc(d.session || "Report")} · ${esc(d.manpower || 0)} workers</b><small>${esc(staffName(d.author_id))}${d.submitted_at ? " · " + esc(timeOf(d.submitted_at)) : ""}${d.loc_status ? " · " + esc(d.loc_status) : ""} · ${reportPhotos(d).length} photos</small></span></li>`).join("")}</ul>${gallery(lastReps.flatMap(reportPhotos).slice(0, 4), "small")}` : '<p class="muted">No site report yet.</p>'}</section>
       ${can(u, "subs", "view") ? `<section class="card"><div class="card-head"><h2>Subcontractors on this job</h2></div>${ks.length ? `<ul class="mini-l">${ks.map((k) => { const s = byId("subcontractors", k.sub_id) || {}; const r = (k.ratings || []).length ? sum(k.ratings, (x) => (x.quality + x.time + x.safety) / 3) / k.ratings.length : 0;
-        return `<li data-act="${act(() => openSub(s))}" class="click"><span><b>${esc(s.name)}</b><small>${esc(k.scope)} · ${money(k.contract_value)}${k.retention_pct ? " · retention " + esc(k.retention_pct) + "%" : " · no retention"}</small></span><span class="rt"><b>${pct(kPaid(k), k.contract_value)}% paid</b><br>${r ? stars(r) : ""}</span></li>`; }).join("")}</ul>` : '<p class="muted">None yet.</p>'}</section>` : ""}</div>`;
+        return `<li data-act="${act(() => openSub(s))}" class="click"><span><b>${esc(s.name)}</b><small>${esc(k.scope)} · ${money(k.contract_value)}${k.retention_pct ? " · retention " + esc(k.retention_pct) + "%" : " · no retention"}</small></span><span class="rt"><b>${priceHide() ? "" : pct(kPaid(k), k.contract_value) + "% paid"}</b><br>${r ? stars(r) : ""}</span></li>`; }).join("")}</ul>` : '<p class="muted">None yet.</p>'}</section>` : ""}</div>`;
   }
   // v93: the project's S-curve on its page (same box as the dashboard)
   function projScurve(u, p, S) {
@@ -10709,7 +10758,7 @@
     if (p.status === "On hold") return { key: "hold", label: "On hold", plan, gap };
     return gap >= -5 ? { key: "ok", label: "On track", plan, gap } : gap >= -15 ? { key: "risk", label: "At risk", plan, gap } : { key: "late", label: "Behind", plan, gap };
   }
-  const moneyShort = (v) => { v = Number(v) || 0; return v >= 1e6 ? "$" + (v / 1e6).toFixed(v >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "M" : v >= 1e4 ? "$" + Math.round(v / 1e3) + "k" : money(v); };
+  const moneyShort = (v) => { if (priceHide()) return money(v); v = Number(v) || 0; return v >= 1e6 ? "$" + (v / 1e6).toFixed(v >= 1e7 ? 1 : 2).replace(/\.?0+$/, "") + "M" : v >= 1e4 ? "$" + Math.round(v / 1e3) + "k" : money(v); };
   function projectMap(projs) {
     const M = window.GID_MAP; if (!M) return empty("Map not loaded.");
     const P = M.proj, mp = (lon, lat) => [(lon - P.lon0) * P.k * P.sx, (P.lat1 - lat) * P.sx];
@@ -12080,6 +12129,20 @@
       <p class="muted small">${gd || od ? "Only signed-in staff can open the files, through short private links." : "Connect Google Drive to keep photos and PDFs there instead. First make the Google client (steps in docs/GOOGLE-DRIVE-SETUP.md), then press Connect and sign in with the Google account for GID files."}</p>
       <div class="quick">${gBtn}${oBtn}${stop}</div></section>`;
   }
+  // v124 (decided by Jack): hide prices from site and design staff, with a switch (MD and System Admin)
+  function priceBlockCard(u) {
+    if (!canManagePerms(u)) return "";
+    const on = priceBlockOn();
+    AFTER.push(() => document.querySelectorAll('input[name="priceblock"]').forEach((el) => el.addEventListener("change", async () => {
+      if (!canManagePerms(me())) return toast("Only the MD or the System Admin can change this", true);
+      const v = el.value === "on";
+      try { await putSetting(PRICE_KEY, { on: v }, v ? "Prices hidden from site and design staff" : "Site and design staff can see prices"); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
+      render(); })));
+    return `<section class="card projset"><h2>Prices</h2><h3>Contract values and prices for site and design staff</h3>
+      <label class="chk"><input type="radio" name="priceblock" value="on" ${on ? "checked" : ""}> Hidden</label>
+      <label class="chk"><input type="radio" name="priceblock" value="off" ${on ? "" : "checked"}> Shown</label>
+      <p class="muted small">For people who work only in Site or Design. They still see the amounts they typed themselves (petty cash, payment requests, their own site visits). Phones follow the next time they load the data.</p></section>`;
+  }
   // v29: who PMs see
   function projectSettingsCard(u) {
     const pm = canSetPmScope(u);
@@ -12483,7 +12546,7 @@
     const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], canCloseout(u) ? [["closeout", "Close-out"]] : []);
     const go = (k) => { state.tab.settings = k; render(); };
     const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
-    const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + permEditor(u)
+    const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + priceBlockCard(u) + permEditor(u)
       : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : fileStorageCard(u) + dataCard();
     AFTER.push(() => { const on = document.querySelector(".st-tabs .tab.on"), bar = on && on.parentElement; if (on && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2); });
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
