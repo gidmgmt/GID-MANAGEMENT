@@ -170,7 +170,7 @@ Each note describes the app on the day of that version, so a newer note can repl
 
 ## Version 129
 - Signing a device out in Settings → Devices ends its sign-in on the server at once. For a lost phone, choose "All phones and computers of this person".
-- The accounts of the MD, the System Admins and the backup admin can be reset, disabled or approved only by the MD or a System Admin. HR still does this for everyone else.
+- The accounts of the MD, the System Admins and the backup admin can be reset, disabled or approved only by the MD or a System Admin. HR still does this for everyone else. HR also cannot remove these people from the staff list.
 - "Forgot password" for the MD and the admins sends the temporary password to their own Telegram.
 - A temporary password opens only the "Choose a new password" screen until it is changed.
 - Lines in the activity log can only be added, never changed or deleted. Wrong passwords are recorded for 90 days, and 30 wrong tries from one internet connection pause sign-in from it for up to 15 minutes. People already signed in are not touched.

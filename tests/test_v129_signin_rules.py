@@ -40,7 +40,7 @@ try:
     check(db.must("select staff_id from public.device_sessions where id = 'd13'") == "s13", "the device is listed under the person signed in, not the name sent")
     check(db.must("select device_id from private.sessions s join private.accounts a on a.id = s.account_id where a.staff_id = 's13'") == "d13", "an older sign-in is linked to its device")
     beat(T["s33"], "d33"); beat(T["s30"], "d30")
-    check(beat(T["s14"], "d33") == "active" and db.must("select staff_id from public.device_sessions where id = 'd33'") == "s33", "a device in use cannot be taken over")
+    check(beat(T["s14"], "d33") == "new id" and db.must("select staff_id from public.device_sessions where id = 'd33'") == "s33", "a device in use cannot be taken over")
     beat(T["s14"], "d14")
     check(db.app(T["s13"], "select string_agg(id, ',' order by id) from public.device_sessions")[1] == "d13", "a person sees only their own devices")
     check(db.app(T["s30"], "select count(*) from public.device_sessions")[1] == "4", "the backup admin sees all devices")
@@ -53,6 +53,11 @@ try:
     check(not live(T["s13"]) and reads(T["s13"]) == "0", "its sign-in ends on the server at once")
     check(db.must("select ended_by from public.device_sessions where id = 'd13'") == "s33", "the name of who signed it out is the real one")
     check(live(T["s14"]), "other people stay signed in")
+    check(beat(T["s13"], "d13") == "terminated" and beat(T["s13"], "other") == "signed out", "the app on that phone is told within a minute")
+    u1, u2 = sign_in("s15")["token"], sign_in("s15")["token"]; beat(u1, "d15a")
+    check(beat(T["s14"], "d15a") == "new id", "nor a device whose owner has sign-ins not linked yet")
+    check(upd(T["s33"], "d15a", "status = 'terminated'") and not live(u1) and not live(u2), "signing out a device also ends sign-ins not linked to a device yet")
+    T["s15"] = sign_in("s15")["token"]
     check(not upd(T["s33"], "d13", "status = 'active'"), "a signed-out device cannot be switched on again")
     T["s13"] = sign_in("s13", dev="d13")["token"]
     check(beat(T["s13"], "d13") == "terminated" and live(T["s13"]) and beat(T["s13"], "d13b") == "active", "the person signs in again on that phone with a new device id")
@@ -93,11 +98,17 @@ try:
     tg = lambda who, whom, v: db.app(T[who], "update public.staff set telegram_chat_id = '%s' where id = '%s' returning 1" % (v, whom))[1] == "1"
     check(not tg("s35", "s01", "666") and tg("s35", "s14", "777") and tg("s01", "s01", "901") and tg("s33", "s01", "9011"), "Telegram link of a key person: only that person, MD, System Admin")
 
+    left = lambda who, whom, v: db.app(T[who], "update public.staff set left_on = %s where id = '%s' returning 1" % (v, whom))[1] == "1"
+    check(not left("s35", "s01", "current_date") and not left("s35", "s33", "current_date") and live(T["s01"]), "HR cannot remove the MD or a System Admin")
+    check(left("s35", "s14", "current_date") and left("s35", "s14", "null"), "HR still removes and restores others")
+    db.must("update private.accounts set status = 'active' where staff_id = 's14'")
+
     # ---- temporary password ----
     t2 = sign_in("s15", r["temp_password"])
     check(t2["ok"] and t2["must_change_password"] and live(t2["token"]) and reads(t2["token"]) == "0", "a temporary password opens no data")
     db.must("grant usage on schema public to service_role")
     check(db.run("select public.gid_files_check('%s') is null" % t2["token"])[1] == "t", "and no files")
+    check(db.rpc(t2["token"], "gid_change_password('%s', '%s', '%s')" % (t2["token"], r["temp_password"], r["temp_password"])).get("error") == "weak_password", "the temporary password cannot be kept")
     check(db.rpc(t2["token"], "gid_change_password('%s', '%s', 'NewPass99')" % (t2["token"], r["temp_password"]))["ok"] and reads(t2["token"]) != "0", "after choosing a new password everything opens")
     r = reset("s01", "s35"); h = sign_in("s35", r["temp_password"])["token"]
     check(db.rpc(h, "gid_accounts('%s')" % h).get("error") == "not_allowed", "HR with a temporary password cannot manage accounts yet")
@@ -107,7 +118,8 @@ try:
     check(forgot("s01") == "9011", "key person: only their own Telegram", forgot("s01"))
     check(forgot("s13") == "email,9011,930,933", "others: the admins and email, as before", forgot("s13"))
     pw = db.must("select substring(body ->> 'text' from '<code>(.*)</code>') from net.sent where url like '%telegram%' limit 1")
-    check(len(pw) == 11 and sign_in("s13", pw)["must_change_password"], "the temporary password works", pw)
+    o13 = sign_in("s13")["token"]
+    check(len(pw) == 11 and sign_in("s13", pw)["must_change_password"] and not live(o13), "the temporary password works, the other phones must sign in again", pw)
     db.must("update public.staff set telegram_chat_id = '' where id = 's30'")
     check(forgot("s30") == "9011,933", "key person without Telegram: the MD and System Admin", forgot("s30"))
 
@@ -118,21 +130,25 @@ try:
     for i in range(24): sign_in("0119999%02d" % i, "x", ip="2.2.2.2")
     check(sign_in("s33", ip="2.2.2.2").get("ok"), "29 wrong tries from one connection: others still sign in")
     sign_in("011999999", "x", ip="2.2.2.2")
-    r = sign_in("s33", ip="2.2.2.2"); check(r.get("error") == "locked" and 1 <= r["minutes"] <= 15, "30 wrong tries: that connection waits", r)
-    sign_in("s33", ip="2.2.2.2")
+    check(sign_in("s33", ip="2.2.2.2").get("ok"), "a person who signed in from that connection before still can")
+    r = sign_in("s01", ip="2.2.2.2"); check(r.get("error") == "locked" and 1 <= r["minutes"] <= 15, "30 wrong tries: that connection waits", r)
+    sign_in("s01", ip="2.2.2.2")
     check(db.must("select count(*) from public.audit_log where action = 'Sign-in paused'") == "1", "one line about it, not one for each try")
     check(sign_in("s33", ip="4.4.4.4").get("ok") and live(T["s33"]), "another connection and people already signed in are not touched")
-    db.must("update private.sign_in_log set at = at - interval '16 minutes'"); check(sign_in("s33", ip="2.2.2.2").get("ok"), "after 15 minutes it opens again")
+    db.must("update private.sign_in_log set at = at - interval '16 minutes'"); check(sign_in("s01", ip="2.2.2.2").get("ok"), "after 15 minutes it opens again")
     ok, out, e = db.run("begin; select set_config('request.headers', '', true); select public.gid_sign_in('x', 'x', ''); commit;"); check(ok, "works when the address is unknown", e)
     db.must("update private.accounts set locked_until = null, failed_count = 0")
     for i in range(5): r = db.rpc(T["s33"], "gid_change_password('%s', 'nope', 'NewPass99')" % T["s33"])
-    r = db.rpc(T["s33"], "gid_change_password('%s', 'Pass1234', 'NewPass99')" % T["s33"]); check(r.get("error") == "locked", "wrong current passwords lock too", r)
+    r = db.rpc(T["s33"], "gid_change_password('%s', 'Pass1234', 'NewPass99')" % T["s33"]); check(r.get("error") == "locked", "wrong current passwords must wait too", r)
+    check(sign_in("s33").get("ok"), "that does not stop signing in")
     check(not db.app(T["s33"], "select * from private.sign_in_log")[0] and not db.app(T["s33"], "select private.sign_in_wait()")[0], "the record of tries is not open to the app")
 
     # ---- the way back ----
     ok, out, e = db.run(read("undo-v129.sql")); check(ok, "undo-v129.sql runs", e)
     check(live(T["s33"]) and upd(T["s33"], "d33", "label = 'z'") and db.app(T["s33"], "update public.audit_log set summary = 'y' where id = 'l1' returning 1")[1] == "1", "undo: the earlier rules are back, people stay signed in")
+    db.must("update private.accounts set temp_hash = 'x' where staff_id in ('s01', 's14')")
     ok, out, e = db.run(read("update-v129.sql")); check(ok, "the update can be put back", e)
+    check(db.must("select string_agg(staff_id, ',') from private.accounts where temp_hash = 'x'") == "s14", "earlier temporary passwords of key people are cleared")
 finally:
     db.stop()
 print("\n%d failed" % len(fails) if fails else "\nALL PASSED"); sys.exit(1 if fails else 0)

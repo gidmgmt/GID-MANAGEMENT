@@ -10305,7 +10305,7 @@
     const depts = groupsOf(s).map((g) => DEPT_NAME[g] || GROUPS[g]).filter(Boolean);
     // the same buttons (and the same rules) as before; a button that opens a window first puts the badges away
     const off = (f) => () => { closeBadges(true); f(); };
-    const actions = canManageStaff(u) ? (s.left_on ? btn("Restore", off(() => restoreStaff(s)), "primary") : btn("Remove", off(() => removeStaff(s)), "danger") + btn("Edit", off(() => staffForm(s)), "primary"))
+    const actions = canManageStaff(u) ? (s.left_on ? (canKeyAcc(s.id) ? btn("Restore", off(() => restoreStaff(s)), "primary") : "") : (canKeyAcc(s.id) ? btn("Remove", off(() => removeStaff(s)), "danger") : "") + btn("Edit", off(() => staffForm(s)), "primary"))
       : s.id === u.id ? btn("Edit my phone and Telegram", off(() => formModal("My contact details", [{ name: "phone", label: "Phone number", value: s.phone || "", required: true }, { name: "telegram_user", label: "Telegram username", value: s.telegram_user || "" }], async (v) => { await patch("staff", s.id, v, "Contact details updated: " + s.name); })), "primary") : "";
     const row = (k, v) => v === null ? "" : `<div class="bdg-row"><dt>${esc(k)}</dt><dd>${v === "" || v == null ? "—" : v}</dd></div>`;
     const front = `<div class="bdg-mark" aria-hidden="true"><img src="img/logo-mark.png" alt=""></div>
@@ -12087,6 +12087,7 @@
       let fresh = false; try { fresh = sessionStorage.getItem("gid-fresh-signin") === "1"; } catch (e) { /* ignore */ }
       // v49: the person has just signed in again on this phone: an old "signed out" mark on its device id must not sign him out again
       if (st && st !== "active" && fresh) { try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } st = await devBeat(); }
+      if (st === "new id") { try { localStorage.removeItem(DEV_ID_KEY); } catch (e) { /* ignore */ } st = await devBeat(); if (st === "new id") return; } // v129: this id is in use by someone else
       if (st === "active") { try { sessionStorage.removeItem("gid-fresh-signin"); } catch (e) { /* ignore */ } }
       else if (st) devKick(st);
     } catch (e) { /* no internet or table missing: try again later */ }
@@ -12134,9 +12135,11 @@
   }
   function endOthers(list) {
     formModal("Sign out all other devices", [{ name: "why", label: "Reason (optional, for the activity log)" }], async (v) => {
-      for (const d of list) await devUpdate(d.id, { status: "terminated", ended_at: nowIso(), ended_by: state.user, ended_note: v.why || "" });
-      try { await Store.insert("audit_log", { at: nowIso(), actor_id: state.user, action: "Signed out device", tbl: "device_sessions", record_id: "", summary: list.length + " devices signed out" + (v.why ? " · " + v.why : "") }); } catch (e) { /* ignore */ }
-      toast(list.length + " devices signed out.");
+      let done = 0, err = null;
+      for (const d of list) { try { await devUpdate(d.id, { status: "terminated", ended_at: nowIso(), ended_by: state.user, ended_note: v.why || "" }); done++; } catch (e) { err = e; } } // v129: one that signed itself out meanwhile never stops the rest
+      if (!done && err) throw err;
+      try { await Store.insert("audit_log", { at: nowIso(), actor_id: state.user, action: "Signed out device", tbl: "device_sessions", record_id: "", summary: done + " devices signed out" + (v.why ? " · " + v.why : "") }); } catch (e) { /* ignore */ }
+      toast(done + " devices signed out.");
     }, "Sign out " + list.length + " devices", { extraHtml: `<p class="muted small">Every device except this one is signed out and must sign in again (${list.length} devices).</p>` });
   }
   function renameDevice(d) {

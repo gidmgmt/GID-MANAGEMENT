@@ -5507,7 +5507,7 @@ language plpgsql stable set search_path = pg_catalog, pg_temp as $$
 declare h json;
 begin
   h := current_setting('request.headers', true)::json;
-  return left(coalesce(nullif(btrim(h ->> 'cf-connecting-ip'), ''), nullif(btrim(split_part(h ->> 'x-forwarded-for', ',', 1)), '')), 60);
+  return left(nullif(btrim(h ->> 'cf-connecting-ip'), ''), 60);
 exception when others then return null;
 end $$;
 
@@ -5586,15 +5586,16 @@ declare n record; a private.accounts%rowtype; st_left date; st_found boolean; to
 begin
   delete from private.sessions where expires_at < now() - interval '7 days';
   n := private.norm_login(p_login);
-  wait_min := private.sign_in_wait();
-  if wait_min > 0 then
-    perform private.sign_in_note(null, 'ip_limit');
-    return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', wait_min);
-  end if;
   if n.kind is not null then
     select * into a from private.accounts
     where (n.kind = 'phone' and login_phone = n.val) or (n.kind = 'email' and login_email = n.val)
     for update;
+  end if;
+  -- many wrong tries from this connection: wait, except for people who signed in from it before (their own account lock still counts)
+  wait_min := private.sign_in_wait();
+  if wait_min > 0 and not exists (select 1 from private.sign_in_log l where l.account_id = a.id and l.ip = private.req_ip() and l.result = 'ok' and l.at > now() - interval '30 days') then
+    perform private.sign_in_note(null, 'ip_limit');
+    return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', wait_min);
   end if;
   if a.id is null then
     perform crypt(coalesce(p_password, ''), gen_salt('bf', 10));
@@ -5621,6 +5622,7 @@ begin
   if st_found is null or st_left is not null then return jsonb_build_object('ok', false, 'error', 'disabled'); end if;
   if used_temp then
     update private.accounts set pass_hash = a.temp_hash, temp_hash = null, temp_expires = null, must_change_password = true where id = a.id;
+    update private.sessions set revoked_at = now() where account_id = a.id and revoked_at is null;   -- the other phones ask for the new password
     a.must_change_password := true;
   end if;
   perform private.sign_in_note(a.id, 'ok');
@@ -5820,20 +5822,20 @@ end $$;
 
 create or replace function public.gid_change_password(p_token text, p_old text, p_new text)
 returns jsonb language plpgsql security definer set search_path = public, private, extensions as $$
-declare acc uuid; h text; lk timestamptz;
+declare acc uuid; h text;
 begin
   acc := private.session_account(p_token);
   if acc is null then return jsonb_build_object('ok', false, 'error', 'no_session'); end if;
-  select pass_hash, locked_until into h, lk from private.accounts where id = acc for update;
-  if lk > now() then
-    return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', greatest(1, ceil(extract(epoch from (lk - now())) / 60)::int));
+  select pass_hash into h from private.accounts where id = acc for update;
+  -- five wrong tries in 15 minutes: wait (separate from the sign-in lock, so nobody outside can block a new password)
+  if (select count(*) from private.sign_in_log l where l.account_id = acc and l.result = 'wrong_current' and l.at > now() - interval '15 minutes') >= 5 then
+    return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', 15);
   end if;
   if crypt(coalesce(p_old, ''), h) <> h then
-    perform private.sign_in_note(acc, 'wrong');
-    perform private.wrong_password(acc);
+    perform private.sign_in_note(acc, 'wrong_current');
     return jsonb_build_object('ok', false, 'error', 'wrong');
   end if;
-  if not private.pw_ok(p_new) then return jsonb_build_object('ok', false, 'error', 'weak_password'); end if;
+  if not private.pw_ok(p_new) or crypt(p_new, h) = h then return jsonb_build_object('ok', false, 'error', 'weak_password'); end if;
   update private.accounts set pass_hash = crypt(p_new, gen_salt('bf', 10)), must_change_password = false, failed_count = 0, temp_hash = null, temp_expires = null where id = acc;
   update private.sessions set revoked_at = now()
   where account_id = acc and revoked_at is null and token_hash <> private.token_hash(p_token);
@@ -5894,6 +5896,9 @@ begin
        and new.telegram_chat_id is distinct from old.telegram_chat_id then
       raise exception 'Only this person, the MD or the System Admin can change this Telegram link.' using errcode = '42501';
     end if;
+    if tg_op = 'UPDATE' and cardinality(was) > 0 and new.left_on is distinct from old.left_on then
+      raise exception 'Only the MD or the System Admin can remove or restore this person.' using errcode = '42501';
+    end if;
     return new;
   end if;
   if tg_op = 'UPDATE' and old.id = me and (to_jsonb(new) - own) = (to_jsonb(old) - own) then return new; end if;
@@ -5906,14 +5911,23 @@ returns text language plpgsql security definer set search_path = public, private
 declare st text; owner_ text; me text; th text; mine uuid;
 begin
   me := public.gid_req_staff();
-  if me is null or coalesce(btrim(p_id), '') = '' or length(p_id) > 100 then return 'active'; end if;
   th := private.req_token_hash();
+  if me is null then
+    -- the sign-in was ended (here or by the System Admin): the app on this device signs out within a minute
+    select status into st from public.device_sessions where id = p_id;
+    if st is not null and st <> 'active' then return st; end if;
+    if th is not null and not exists (select 1 from private.sessions s join private.accounts a on a.id = s.account_id join public.staff p on p.id = a.staff_id
+      where s.token_hash = th and s.revoked_at is null and s.expires_at > now() and a.status = 'active' and p.left_on is null) then return 'signed out'; end if;
+    return 'active';
+  end if;
+  if coalesce(btrim(p_id), '') = '' or length(p_id) > 100 then return 'active'; end if;
   select account_id into mine from private.sessions where token_hash = th;
   select status, staff_id into st, owner_ from public.device_sessions where id = p_id;
   if st is not null and st <> 'active' then return st; end if;
-  -- a device in use by someone else is never taken over
-  if owner_ is distinct from me and exists (select 1 from private.sessions s where s.device_id = p_id and s.account_id <> mine and s.revoked_at is null and s.expires_at > now()) then
-    return 'active';
+  -- a device that may still be in use by someone else is never taken over: the app then makes a new device id
+  if owner_ is distinct from me and exists (select 1 from private.sessions s join private.accounts a on a.id = s.account_id
+    where a.staff_id = owner_ and a.id <> mine and s.revoked_at is null and s.expires_at > now() and coalesce(s.device_id, p_id) = p_id) then
+    return 'new id';
   end if;
   insert into public.device_sessions (id, staff_id, device_name, os, browser, kind, user_agent, first_seen, last_seen, status)
   values (p_id, me, left(p_name, 100), left(p_os, 60), left(p_browser, 60), left(p_kind, 30), left(p_ua, 300), now(), now(), 'active')
@@ -5950,13 +5964,14 @@ end $$;
 drop trigger if exists device_guard on public.device_sessions;
 create trigger device_guard before insert or update or delete on public.device_sessions for each row execute function public.device_guard();
 
--- Signing a device out ends its sign-in. (The caller's own sign-in is ended by the app itself a moment later.)
+-- Signing a device out ends its sign-in. When an admin does it, sign-ins of this person that are not linked to a device yet end too,
+-- because one of them can be this device. (The caller's own sign-in is ended by the app itself a moment later.)
 create or replace function private.device_ended() returns trigger
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
 begin
   if new.status is distinct from 'active' and old.status = 'active' then
     update private.sessions s set revoked_at = now()
-    where s.device_id = new.id and s.revoked_at is null and s.token_hash is distinct from private.req_token_hash()
+    where (s.device_id = new.id or (s.device_id is null and new.status = 'terminated')) and s.revoked_at is null and s.token_hash is distinct from private.req_token_hash()
       and s.account_id in (select a.id from private.accounts a where a.staff_id = new.staff_id);
   end if;
   return null;
@@ -6010,6 +6025,9 @@ begin
 end $$;
 drop trigger if exists audit_guard on public.audit_log;
 create trigger audit_guard before insert or update or delete on public.audit_log for each row execute function public.audit_guard();
+
+-- Temporary passwords asked for before this update went to more people: the MD and the admins ask again if they still need one
+update private.accounts set temp_hash = null, temp_expires = null where temp_hash is not null and private.is_key_staff(staff_id);
 
 notify pgrst, 'reload schema';
 
