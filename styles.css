@@ -3482,3 +3482,12 @@ html[data-theme="dark"] .nc4 { color: #f0cd84; } html[data-theme="dark"] .nc5 { 
 .cq-x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); font: inherit; font-size: 16px; cursor: pointer; }
 .cm.hit .cb { animation: cmHit 1.6s ease-out; }
 @keyframes cmHit { 0%, 45% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 4px transparent; } }
+
+/* v130: My devices and backup codes */
+.mydev { list-style: none; margin: 0 0 12px; padding: 0; }
+.mydev li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); min-height: 44px; }
+.mydev small { display: block; margin-top: 2px; }
+.mydev .btn, .mydev .chip { flex: none; }
+.bcodes { margin: 12px 0; padding-left: 26px; }
+.bcodes li { padding: 5px 0; }
+.bcodes code { font-size: 20px; font-weight: 700; letter-spacing: .1em; user-select: all; }

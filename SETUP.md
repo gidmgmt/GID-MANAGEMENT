@@ -168,6 +168,17 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 130
+- The MD, System Admins, backup admin and HR type a 6-digit code when they sign in on a new phone or computer. The code comes from the GID bot to their own Telegram and works for 10 minutes. A known phone needs only the password, also after signing out.
+- Each of them should open My account → **Backup codes** once, make 5 codes and keep them on paper, for a day when Telegram does not work.
+- Everyone gets an alert (GID and Telegram) when their account signs in on a new phone or computer. The first sign-in after this version counts as new.
+- My account → **My devices** shows a person's own phones and computers, with "Sign out" for each and "Sign out everywhere else".
+- People who are signed in stay signed in.
+- Order: put version 130 online first, wait until the four roles have it, then run `supabase/update-v130.sql` once. Its last answer lists who types a code and whether their Telegram is linked. To go back: `supabase/undo-v130.sql`.
+- These people give their password to change their own Telegram. HR cannot change it for them.
+- Before the database step: each of the four roles presses My account → Send test message and sees "Last message delivered", then makes backup codes.
+- Somebody shut out (new Telegram, no backup codes)? Supabase → SQL Editor: `select private.give_code('012 345 678');` answers with one backup code for the next 24 hours. First make sure it is really them, then read it to them. If their password may be known to somebody, reset it first.
+
 ## Version 129
 - Signing a device out in Settings → Devices ends its sign-in on the server at once. For a lost phone, choose "All phones and computers of this person".
 - The accounts of the MD, the System Admins and the backup admin can be reset, disabled or approved only by the MD or a System Admin. HR still does this for everyone else. HR also cannot remove these people from the staff list.
