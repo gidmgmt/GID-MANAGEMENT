@@ -168,6 +168,14 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 125
+- New look for Chat (design 1 "Fresh", chosen by Jack), on phone and computer, light and dark, English and Khmer.
+- The chat list: people on top (online first, a tap opens a private chat), larger buttons, and the project name instead of the code. The code is in Chat info.
+- The + button beside the message box: Camera, Photos, File, Request, Site report, Task. Each person can send only the records they may open.
+- Hold a message (right click on a computer): reactions, Copy text, Make a task from this (for people who may give tasks), See who reacted, and Edit / Delete for your own messages.
+- Chat info: a switch for the alerts of that chat, its photos and files, and who is online.
+- No database change. No Reset demo needed.
+
 ## Version 124
 - People who work only in Site or Design no longer see contract values, budgets, unit rates and amounts. They see "Hidden", and the database leaves the prices out of the data sent to their phone. They still see what they typed themselves: petty cash, payment requests and their own site visits.
 - The MD, System Admin, backup admin, PM, QS, Finance, HR, Admin, Procurement and Engineering see prices as before.
