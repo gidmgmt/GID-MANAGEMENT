@@ -168,6 +168,14 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 127
+- GID opens much faster on a phone that has used it before: the last saved data shows first, then the newest data replaces it a moment later. A button tapped in that moment waits for the newest data.
+- The sign-in is still checked first. If prices were hidden, or the person's role or permissions changed, the saved copy is deleted and everything is read again. Signing out deletes it, as before.
+- A new alert no longer makes the phone read all alerts and the whole activity log again. Everything is still read in full at least every 12 hours.
+- The app files stay on the phone until the next version. The Daily reports and People pages open faster.
+- The moving-dots intro ends as soon as GID is ready for people who are signed in. Before the sign-in screen it plays in full.
+- No database change. No Reset demo needed. To go back: put version 126 online again under a new number.
+
 ## Version 126
 - Chat: Reply to a message. Hold a message (right click on a computer) and choose Reply. The answer shows who and what it answers; a tap on that line goes to the first message. It works for text, photos, files, voice, stickers and records.
 - If the first message is deleted, the answer says "Message deleted". Its words are not kept in the answer.
