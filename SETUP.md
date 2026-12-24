@@ -187,6 +187,12 @@ Each note describes the app on the day of that version, so a newer note can repl
 - Lines in the activity log can only be added, never changed or deleted. Wrong passwords are recorded for 90 days, and 30 wrong tries from one internet connection pause sign-in from it for up to 15 minutes. People already signed in are not touched.
 - Database change: run `supabase/update-v129.sql` once (before or after the new version, both work). Nobody is signed out by it. No Reset demo needed. To go back: `supabase/undo-v129.sql`.
 
+## Version 128
+- Photos a person has already seen are kept on that phone and open at once the next time, also with no internet. A photo the person sends is kept straight away.
+- They are deleted when the person signs out, when someone else signs in on that phone, and when the person's role, a permission or the price switch changes. Photos not opened for 30 days go, and at most 150 MB is used. PDFs and voice messages are not kept. Nothing is kept when "Remember this device" is off, or when GID opens with nobody signed in. A photo deleted in GID no longer shows; its stored copy goes by itself within 30 days.
+- People who are signed in see the whole original intro, played a little faster: about 4 seconds, then GID opens. Before the sign-in screen it plays at the normal speed.
+- No database change. No Reset demo needed. To go back: put version 127 online again under a new number.
+
 ## Version 127
 - GID opens much faster on a phone that has used it before: the last saved data shows first, then the newest data replaces it a moment later. A button tapped in that moment waits for the newest data.
 - The sign-in is still checked first. If prices were hidden, or the person's role or permissions changed, the saved copy is deleted and everything is read again. Signing out deletes it, as before.

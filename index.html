@@ -103,7 +103,7 @@
     window.GID_LOCK = function () { drop(PASS_KEY); drop(SESSION_KEY); dropDay(); location.reload(); };
     window.GID_DROP_SESSION = function () { drop(SESSION_KEY); drop(SESSION_DAY); drop(SESSION_EXP); };
     // app.js calls this when a saved sign-in is no longer valid: show the sign-in screen again and wait
-    window.GID_SHOW_GATE = function (msg) { drop(SESSION_KEY); drop(SESSION_DAY); drop(SESSION_EXP); window.GID_AUTH = null; var g = newGate(); showGate(msg); return g; };
+    window.GID_SHOW_GATE = function (msg) { drop(SESSION_KEY); drop(SESSION_DAY); drop(SESSION_EXP); window.GID_AUTH = null; var g = newGate(); showGate(msg); try { window.dispatchEvent(new CustomEvent("gid:app-ready")); } catch (e) { /* ignore */ } return g; };
 
     // Load the Supabase library only when config.js has a Supabase address; otherwise run the browser demo.
     function bootApp() {
