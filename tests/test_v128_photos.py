@@ -106,7 +106,7 @@ async def main():
             await ctx.add_init_script(("localStorage.setItem('gid-session','tok-s08');" if signed else "") + "window.addEventListener('gid:splash-done',()=>{window.__done=performance.now()});")
             pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200])); await pg.goto("http://localhost/index.html")
             await pg.wait_for_function("window.__done", timeout=12000); t = await pg.evaluate("window.__done")
-            check(t < 4200 if signed else t > 5500, ("signed in: short intro" if signed else "sign-in screen: full intro") + f" ({t:.0f} ms)")
+            check(t < 5000 if signed else t > 5500, ("signed in: short intro" if signed else "sign-in screen: full intro") + f" ({t:.0f} ms)")
             check(await pg.locator(".rail" if signed else "#gin").count() > 0, "the page is there when the intro leaves")
             await ctx.close()
         await b.close()

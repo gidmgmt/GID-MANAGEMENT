@@ -35,7 +35,7 @@
   // v128 (asked by Jack): people who are signed in see this same intro, complete, only faster: the whole scene runs on one clock
   // that goes SPEED times as fast. When the phone is busy opening the app the clock waits, so nothing jumps or is cut off.
   var saved = function (k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k); } catch (e) { return ""; } };
-  var fast = !reduce && !!(saved("gid-session") || saved("gid-pass")), SPEED = fast ? 2.6 : 1;
+  var fast = !reduce && !!(saved("gid-session") || saved("gid-pass")), SPEED = fast ? 1.88 : 1;
   var clock = 0, lastNow = 0, anims = null, ready = false, T_ALL = 4.6; // T_ALL: the last word is in place (seconds of the scene)
 
   if (!document.getElementById("gs-font")) {
@@ -103,10 +103,10 @@
 @media (max-width:480px){#gid-splash .gs-services{gap:6px}#gid-splash .gs-chip{font-size:9.5px;letter-spacing:.12em;padding:5px 9px}}
 @media (prefers-reduced-motion:reduce){#gid-splash *{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
 `.replace(/LOGO_URL/g, LOGO) + (fast ? `
-#gid-splash{transition-duration:.42s}
+#gid-splash{transition-duration:.58s}
 #gid-splash .gs-bar{transition-duration:.15s}
 #gid-splash .gs-status{transition-duration:.08s}
-#gid-splash.gs-exit .gs-stage>*:not(.gs-markbox),#gid-splash.gs-exit .gs-bottom{transition-duration:.16s}
+#gid-splash.gs-exit .gs-stage>*:not(.gs-markbox),#gid-splash.gs-exit .gs-bottom{transition-duration:.22s}
 ` : "");
 
   var style = document.createElement("style");
@@ -217,7 +217,7 @@
       for (var i = 0; i < parts.length; i++) {
         var p = parts[i];
         if (phase === "exit") {
-          for (var g2 = fast ? 2 : 1; g2 > 0; g2--) { p.x += p.vx; p.y += p.vy; p.vx *= 0.985; p.vy *= 0.985; p.vy += 0.04; p.a *= 0.965; }
+          p.x += p.vx; p.y += p.vy; p.vx *= 0.985; p.vy *= 0.985; p.vy += 0.04; p.a *= 0.965;
         } else {
           var k = (t - p.delay) / p.dur;
           if (k <= 0) { p.x = p.sx; p.y = p.sy; p.a = Math.min(1, t / 0.6) * 0.5; }
@@ -286,7 +286,7 @@
       cancelAnimationFrame(raf); root.remove(); style.remove();
       document.documentElement.style.overflow = prevOverflow;
       window.dispatchEvent(new CustomEvent("gid:splash-done"));
-    }, fast ? 430 : 850);
+    }, fast ? 600 : 850);
   }
 
   function start() {
@@ -306,9 +306,9 @@
     root.addEventListener("pointermove", function (e) { pointer.x = e.clientX; pointer.y = e.clientY; });
     root.addEventListener("pointerleave", function () { pointer.x = pointer.y = -9999; });
     setTimeout(finish, SETTINGS.durationMs);
-    // v127: the page behind it is ready: the fast intro leaves when it is complete (frame), at the latest after 3.5 s;
+    // v127: the page behind it is ready: the fast intro leaves when it is complete (frame), at the latest 1.5 s later;
     // the sign-in screen (never fast) keeps the full intro
-    window.addEventListener("gid:app-ready", function () { ready = true; if (fast) setTimeout(finish, Math.max(0, 3500 - (performance.now() - t0))); }, { once: true });
+    window.addEventListener("gid:app-ready", function () { ready = true; if (fast) setTimeout(finish, Math.max(0, T_ALL / SPEED * 1000 + 1500 - (performance.now() - t0))); }, { once: true });
     if (SETTINGS.allowSkip) setTimeout(function () {
       root.addEventListener("click", finish);
       window.addEventListener("keydown", finish, { once: true });
