@@ -32,6 +32,11 @@
 
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) SETTINGS.durationMs = 1800;
+  // v128 (asked by Jack): people who are signed in see this same intro, complete, only faster: the whole scene runs on one clock
+  // that goes SPEED times as fast. When the phone is busy opening the app the clock waits, so nothing jumps or is cut off.
+  var saved = function (k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k); } catch (e) { return ""; } };
+  var fast = !reduce && !!(saved("gid-session") || saved("gid-pass")), SPEED = fast ? 1.35 : 1;
+  var clock = 0, lastNow = 0, anims = null, ready = false, T_ALL = 4.6; // T_ALL: the last word is in place (seconds of the scene)
 
   if (!document.getElementById("gs-font")) {
     var lf = document.createElement("link");
@@ -97,7 +102,12 @@
 @keyframes gsChip{to{opacity:1;transform:none}}
 @media (max-width:480px){#gid-splash .gs-services{gap:6px}#gid-splash .gs-chip{font-size:9.5px;letter-spacing:.12em;padding:5px 9px}}
 @media (prefers-reduced-motion:reduce){#gid-splash *{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}}
-`.replace(/LOGO_URL/g, LOGO);
+`.replace(/LOGO_URL/g, LOGO) + (fast ? `
+#gid-splash{transition-duration:.58s}
+#gid-splash .gs-bar{transition-duration:.15s}
+#gid-splash .gs-status{transition-duration:.08s}
+#gid-splash.gs-exit .gs-stage>*:not(.gs-markbox),#gid-splash.gs-exit .gs-bottom{transition-duration:.22s}
+` : "");
 
   var style = document.createElement("style");
   style.id = "gid-splash-style"; style.textContent = css;
@@ -186,6 +196,10 @@
 
   function frame(now) {
     var t = (now - t0) / 1000;
+    if (fast) {
+      clock += Math.min(50, Math.max(0, now - (lastNow || now))) / 1000 * SPEED; lastNow = now; t = clock;
+      if (phase === "build") { if (anims) anims.forEach(function (a) { a.currentTime = t * 1000; }); if (t >= T_ALL && (ready || window.GID_APP_READY)) finish(); }
+    }
     ctx.clearRect(0, 0, W, H);
 
     // floating dust in the background
@@ -244,14 +258,14 @@
 
   function initProgress() {
     var bar = root.querySelector(".gs-bar"), pct = root.querySelector(".gs-pct"), st = root.querySelector(".gs-status");
-    var steps = SETTINGS.statusSteps, total = SETTINGS.durationMs - 500, startAt = 800, shown = 0;
+    var steps = SETTINGS.statusSteps, total = fast ? T_ALL * 1000 : SETTINGS.durationMs - 500, startAt = 800, shown = 0;
     var timer = setInterval(function () {
-      var el = performance.now() - t0 - startAt;
+      var el = (fast ? clock * 1000 : performance.now() - t0) - startAt;
       if (el < 0) return;
-      var k = Math.min(1, el / (total - startAt)), v = Math.round((1 - Math.pow(1 - k, 2.2)) * 100);
+      var k = Math.min(fast && !ready && !window.GID_APP_READY ? 0.79 : 1, el / (total - startAt)), v = Math.round((1 - Math.pow(1 - k, 2.2)) * 100);
       bar.style.width = v + "%"; pct.textContent = v + "%";
       var idx = k >= 1 ? steps.length - 1 : Math.min(steps.length - 1, Math.floor(k * steps.length));
-      if (idx !== shown) { shown = idx; st.style.opacity = 0; setTimeout(function () { st.textContent = steps[idx]; st.style.opacity = 1; }, 180); }
+      if (idx !== shown) { shown = idx; st.style.opacity = 0; setTimeout(function () { st.textContent = steps[idx]; st.style.opacity = 1; }, fast ? 60 : 180); }
       if (k >= 1) clearInterval(timer);
     }, 60);
   }
@@ -272,12 +286,14 @@
       cancelAnimationFrame(raf); root.remove(); style.remove();
       document.documentElement.style.overflow = prevOverflow;
       window.dispatchEvent(new CustomEvent("gid:splash-done"));
-    }, 850);
+    }, fast ? 600 : 850);
   }
 
   function start() {
     cv = root.querySelector("canvas"); ctx = cv.getContext("2d");
     t0 = performance.now();
+    // the logo, the letters and the rest follow the same clock as the dots
+    if (fast && root.getAnimations) { anims = root.getAnimations({ subtree: true }); anims.forEach(function (a) { a.pause(); a.currentTime = 0; }); }
     initProgress();
     img.onload = function () {
       setup();
@@ -290,9 +306,9 @@
     root.addEventListener("pointermove", function (e) { pointer.x = e.clientX; pointer.y = e.clientY; });
     root.addEventListener("pointerleave", function () { pointer.x = pointer.y = -9999; });
     setTimeout(finish, SETTINGS.durationMs);
-    // v127: signed-in staff: leave as soon as the first page is ready (at least 0.9 s, so it never flashes)
-    var began = Date.now(), early = function () { setTimeout(finish, Math.max(0, 900 - (Date.now() - began))); };
-    if (window.GID_APP_READY) early(); else window.addEventListener("gid:app-ready", early, { once: true });
+    // v127: the page behind it is ready: the fast intro leaves when it is complete (frame), at the latest 1.5 s later;
+    // the sign-in screen (never fast) keeps the full intro
+    window.addEventListener("gid:app-ready", function () { ready = true; if (fast) setTimeout(finish, Math.max(0, T_ALL / SPEED * 1000 + 1500 - (performance.now() - t0))); }, { once: true });
     if (SETTINGS.allowSkip) setTimeout(function () {
       root.addEventListener("click", finish);
       window.addEventListener("keydown", finish, { once: true });
