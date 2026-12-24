@@ -3470,3 +3470,15 @@ html[data-theme="dark"] .nc4 { color: #f0cd84; } html[data-theme="dark"] .nc5 { 
 .cm-ph .cm-img, .cm-ph .cm-img img { width: 100%; height: auto; } .cm-ph > :only-child img { aspect-ratio: 4 / 3; }
 @media (hover: hover) { .cl-faces { scrollbar-width: thin; scrollbar-color: var(--line) transparent; } }
 @media (prefers-reduced-motion: reduce) { .cc-clip svg, .ci-mute input, .ci-mute input::after { transition: none; } }
+
+/* ===== v126 Chat: reply to a message ===== */
+.cq { display: block; flex: 1 0 100%; box-sizing: border-box; width: 100%; max-width: 100%; margin: 2px 0 5px; padding: 6px 10px; border: 0; border-left: 3px solid var(--own); border-radius: 10px; background: var(--card-solid); color: var(--ink); font: inherit; font-size: 13.5px; line-height: 1.45; text-align: left; cursor: pointer; overflow: hidden; }
+.cq-n, .cq-t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cq-n { font-size: 13px; } .cq-t { color: var(--chat-mu); }
+.cm.me .cq { border-left-color: #fff; background: rgba(255, 255, 255, .16); color: #fff; } .cm.me .cq-n, html[data-theme="dark"] .cm.me .cq-n { color: #fff; } .cm.me .cq-t { color: var(--own-2); }
+.cm.me.fail .cq { background: var(--card-solid); color: var(--ink); } .cm.me.fail .cq-n, html[data-theme="dark"] .cm.me.fail .cq-n { color: var(--ink); } .cm.me.fail .cq-t { color: var(--ink-2); }
+.cm.me .cb.stk .cq { background: var(--oth); color: var(--ink); border-left-color: var(--own); } .cm.me .cb.stk .cq-n, html[data-theme="dark"] .cm.me .cb.stk .cq-n { color: var(--accent-ink); } .cm.me .cb.stk .cq-t { color: var(--chat-mu); }
+.cr-reply { flex: none; display: flex; align-items: center; gap: 12px; margin: 0 12px; padding: 8px 4px 8px 14px; border-radius: 16px; background: var(--oth); font-size: 14px; line-height: 1.45; }
+.cr-reply[hidden] { display: none; } .cr-reply > svg { flex: none; width: 21px; height: 21px; color: var(--accent-ink); } .cq-in { flex: 1; min-width: 0; }
+.cq-x { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); font: inherit; font-size: 16px; cursor: pointer; }
+.cm.hit .cb { animation: cmHit 1.6s ease-out; }
+@keyframes cmHit { 0%, 45% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 4px transparent; } }

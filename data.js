@@ -107,8 +107,9 @@
     chat_rooms: { kind: "text", project_id: "text", title: "text", direct_key: "text", created_by: "text", removed_at: "timestamptz" },
     chat_members: { room_id: "text", staff_id: "text", role: "text", joined_at: "timestamptz default now()", left_at: "timestamptz", last_read_at: "timestamptz", muted: "boolean default false" },
     // kind text|photo|file|voice|record|sticker|system (v107 sticker: body = set a/b/c + 1-8, e.g. "c3", no attachments/record); attachments [{ref,name,type,size,dur}]; record {tbl,id,label}; mentions [staff ids]
+    // v126: reply_to = the id of the message that is answered (same room; checked by the database, update-v126.sql)
     chat_messages: { room_id: "text", sender_id: "text", kind: "text", body: "text", attachments: "jsonb default '[]'::jsonb", record: "jsonb", mentions: "jsonb default '[]'::jsonb",
-      edited_at: "timestamptz", removed_at: "timestamptz" },
+      edited_at: "timestamptz", removed_at: "timestamptz", reply_to: "text" },
     // v107 emoji reactions: one row per message + person + emoji (unique). Toggle off = removed_at set; toggle back on = removed_at null
     // (update the old row, never insert a second one). room_id is filled by the database from the message. See supabase/update-v107.sql.
     chat_reactions: { room_id: "text", message_id: "text", staff_id: "text", emoji: "text", removed_at: "timestamptz" },
