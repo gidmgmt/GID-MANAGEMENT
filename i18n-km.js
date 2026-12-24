@@ -1480,6 +1480,7 @@ Object.assign(window.GID_KM, { "New": "ថ្មី", "Choose at least one scope
 window.GID_KM_PATTERNS.push([/^New scope added: (.+)\. Set the shares so they add up to 100%, then Save progress\.$/, (m, tr) => "បានបន្ថែមផ្នែកការងារថ្មី៖ " + m[1].split(", ").map((k) => tr(k) || k).join(", ") + "។ សូមកំណត់ចំណែកឱ្យសរុបបាន 100% រួចចុច រក្សាទុកវឌ្ឍនភាព។"]);
 // v90 save-trap sweep
 Object.assign(window.GID_KM, { "Reading photos…": "កំពុងអានរូបថត…", "Photos are still being read. Wait a moment.": "រូបថតកំពុងអាននៅឡើយ។ សូមរង់ចាំបន្តិច។",
+  "Getting the newest data…": "កំពុងទាញយកទិន្នន័យថ្មីបំផុត…", // v127
   "Waiting for the photos to finish…": "កំពុងរង់ចាំរូបថតឱ្យរួចរាល់…" });
 window.GID_KM_PATTERNS.push([/^Add “(.+)” as a new item\?$/, (m) => "បន្ថែម “" + m[1] + "” ជាចំណុចថ្មីឬ?"]);
 // v91 UI animation: pull to refresh, loading shimmer, phone swipe on approvals, swipe confirm titles

@@ -14,7 +14,9 @@
   // a value placed inside style="...url('...')": quotes and line breaks encoded, then made safe for the attribute (v73 security review)
   const cssUrl = (u) => esc(String(u || "").replace(/['"\\\n\r()]/g, (c) => encodeURIComponent(c)));
   const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : "id" + Date.now().toString(36) + Math.random().toString(36).slice(2));
-  const today = () => new Date().toLocaleDateString("en-CA");
+  // v127 (speed): making a date formatter is slow on phones, so each kind is made once and used again
+  const DF = {}, dfmt = (k, loc, o) => { const f = DF[k] || (DF[k] = new Intl.DateTimeFormat(loc, o)); return (d) => (isNaN(d) ? "Invalid Date" : f.format(d)); };
+  const today = () => dfmt("day", "en-CA")(new Date());
   const nowIso = () => new Date().toISOString();
   // v72 (asked by Jack): never round money: whole amounts show as $9,750, amounts with cents keep them ($9,749.50)
   // v124 (decided by Jack): site and design staff see "Hidden" instead of prices (priceBlocked); moneyRaw = always the number
@@ -23,7 +25,7 @@
   const moneyRaw = (n) => { if (n == null || n === "") return ""; const v = Math.round(Number(n) * 100) / 100; if (!isFinite(v)) return "";
     const cents = Math.abs(v % 1) > 0.000001; return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }); };
   if (window.GID_TEST_LIBS !== undefined || window.GID_MEDAL_START) window.GID_money = money;
-  const fmtDate = (d) => { if (!d) return ""; const x = new Date(String(d).length === 10 ? d + "T00:00:00" : d); return isNaN(x) ? esc(d) : x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit" }); };
+  const fmtDate = (d) => { if (!d) return ""; const x = new Date(String(d).length === 10 ? d + "T00:00:00" : d); return isNaN(x) ? esc(d) : dfmt("short", "en-GB", { day: "numeric", month: "short", year: "2-digit" })(x); };
   // a date like "2026-12-01" means local midnight (Phnom Penh), not UTC
   const daysSince = (d) => (Date.now() - new Date(String(d).length === 10 ? d + "T00:00:00" : d).getTime()) / 86400000;
   const daysUntil = (d) => -daysSince(d);
@@ -44,6 +46,13 @@
   function runAct(el, e) {
     const fn = el && ACTS.get(el.dataset.act); if (!fn) return;
     e = e || null;
+    // v127: the page shows the saved copy while the newest data loads. A button on it waits for the newest data (a second or two), so nobody acts on old figures
+    if (Store.warm && state.route !== "chat" && el.closest(".main") && !el.closest(".head, .tabs")) {
+      if (runAct.wait) { runAct.wait = [fn, e, el]; return; }
+      runAct.wait = [fn, e, el]; toast("Getting the newest data…");
+      Store.warm.then(() => { const [f, ev, x] = runAct.wait; runAct.wait = null; OPENER = () => f(ev, x); try { f(ev, x); } finally { OPENER = null; } });
+      return;
+    }
     OPENER = () => fn(e, el); // a window opened by this tap can be opened again (fresh) when the person comes back to it
     try { fn(e, el); } finally { OPENER = null; }
   }
@@ -104,6 +113,7 @@
         const sid = AUTH().staff_id;
         try { this.connect(); } catch (e) { if (await this.loadSnapshot(sid)) return; throw e; }
         if (AUTH().offline) { if (await this.loadSnapshot(sid)) return; throw authErr("network"); }
+        if (await this.openWarm(sid)) return; // v127: the saved copy first, the newest data right behind it
         try { await this.loadAllRemote(); }
         catch (e) { if (isNetErr(e) && await this.loadSnapshot(sid)) return; throw e; }
       } else {
@@ -114,6 +124,64 @@
         if (!db.holidays.length) { db.holidays = HOLIDAYS_STD.map((h) => Object.assign({ created_at: nowIso() }, h)); if (saved) this.writeLocal(); } // v22: data saved before the Schedule existed
         if (!saved) this.writeLocal();
       }
+    },
+    // ---------- v127 (speed, asked by Jack): open like a chat app: the saved copy first, the newest data right behind it ----------
+    // warm = the promise of the newest data while the saved copy is on screen; saves and buttons wait for it.
+    warm: null, fullAt: "",
+    // what decides which data a person may read: his groups, tags and the company switches (prices, permissions). Not theme or alert choices
+    accessKey(staffRow, settings) {
+      return JSON.stringify([staffRow && [staffRow.id, staffRow.groups || "", staffRow.tags || "", staffRow.left_on || ""],
+        (settings || []).filter((x) => !/^(ui|notify):/.test(String(x.key))).map((x) => [x.key, x.value]).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+    },
+    // asked together with the sign-in check: this person's row and the settings as they are now on the server
+    askAccess(sid) {
+      if (!sid || !this.client) return null;
+      const own = Promise.all([this.client.from("staff").select("*").eq("id", sid), this.client.from("app_settings").select("*").order("id", { ascending: true })])
+        .then(([a, b]) => (a.error || b.error || !a.data || !a.data[0] ? null : { sid, staff: a.data[0], settings: b.data || [] }), () => null);
+      return Promise.race([own, new Promise((r) => setTimeout(() => r(null), 8000))]);
+    },
+    async openWarm(sid) {
+      let now, had = false;
+      try {
+        const [acc, snap] = await Promise.all([this.pre && this.pre.sid === sid ? this.pre.ask : this.askAccess(sid), SNAP.read(sid)]);
+        this.pre = null; now = acc;
+        if (!now || !snap || !snap.data || now.staff.left_on) return false;
+        // the role, a permission or the price switch changed since the copy was saved: never show it, delete it and read everything again
+        if (this.accessKey(now.staff, now.settings) !== this.accessKey((snap.data.staff || []).find((x) => x.id === sid), snap.data.app_settings)) { await SNAP.drop(sid); return false; }
+        had = await this.loadSnapshot(sid, snap);
+      } catch (e) { return false; } // older than 7 days or unreadable: read everything as before
+      if (!had) return false;
+      db.app_settings = now.settings;
+      db.chat_messages = []; db.chat_reactions = []; // chat reads its own rooms
+      const at = this.dataAt; this.offlineAt = 0;
+      const late = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000));
+      this.warm = Promise.race([this.loadAllRemote(true), late])
+        .catch(() => { this.offlineAt = at; setTimeout(backOnline, 5000); }) // no signal: goes on as "Offline · showing data from"
+        .then(() => {
+          this.warm = null;
+          const st = byId("staff", sid); if (!st || st.left_on) { location.reload(); return; }
+          if (state.user) { if ($("#modal") || $("#drawer")) updateBell(); else renderKeep(); }
+        });
+      return true;
+    },
+    // the alerts and the activity log are 85% of all data: only their new lines are read, except this person's own alerts (read marks, edits)
+    async readNew(t, max) {
+      const known = db[t].filter((r) => !r._pending), top = known.reduce((a, r) => (String(r.at || "") > a ? String(r.at) : a), "");
+      const from = new Date(Math.min(Date.parse(top) || 0, Date.parse(this.dataAt) || 0, Date.now()) - 3600000).toISOString(); // one hour back: phone clocks differ
+      const page = async (own) => {
+        let out = [];
+        for (let i = 0; i < max; i += 1000) {
+          let q = this.client.from(t).select("*"); q = own ? q.eq("to_id", offWho()) : q.gt("at", from);
+          const r = await q.order("at", { ascending: false }).range(i, i + 999); if (r.error) return r;
+          out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
+        }
+        return { data: out, error: null };
+      };
+      const [fresh, mine] = await Promise.all([page(false), t === "notifications" ? page(true) : { data: [], error: null }]);
+      if (fresh.error || mine.error) return fresh.error ? fresh : mine;
+      const got = new Map(); fresh.data.concat(mine.data).forEach((r) => got.set(r.id, r));
+      const keep = db[t].filter((r) => !got.has(r.id) && !r._pendingNew && !(t === "notifications" && r.to_id === offWho() && mine.data.length < max));
+      return { data: [...got.values(), ...keep].sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))), error: null };
     },
     readLocal() { try { const s = localStorage.getItem(LS_KEY); return s ? JSON.parse(s) : null; } catch (e) { return this.memory; } },
     writeLocal() {
@@ -138,7 +206,10 @@
     backCols: (t) => (t in PRICE_COLS ? "id, created_at" + (PRICE_COLS[t] ? ", " + PRICE_COLS[t] : "") : "*"),
     // site and design staff: the steps and rates of a new request are worked out by the database, so read it again
     async afterInsert(t, r) { if (!(t in PRICE_COLS) || !priceHide()) return; try { const x = await this.rowById(t, r.id); if (!x.error && x.data && x.data[0]) Object.assign(r, x.data[0]); } catch (e) { /* the next load brings it */ } },
-    async loadAllRemote() {
+    // onlyNew (v127): alerts and the activity log bring only new lines; everything is still read in full at least every 12 hours
+    async loadAllRemote(onlyNew) {
+      const part = !!onlyNew && Date.now() - (Date.parse(this.fullAt) || 0) < 12 * 3600000 && Array.isArray(db.notifications) && Array.isArray(db.audit_log);
+      const keyWas = part ? this.accessKey(byId("staff", offWho()), db.app_settings) : "";
       // All tables are read at the same time (one round trip instead of 22 in a row)
       const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions" && t !== "push_subscriptions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too). v112: push_subscriptions is server-only (rpc gid_push_*), never read here
       if (!db.chat_messages) db.chat_messages = [];
@@ -155,6 +226,7 @@
           return { data: all, error: null };
         }
         const [col, cap] = NEWEST[t] || ["id", 50000];
+        if (part && NEWEST[t]) return this.readNew(t, cap);
         let out = [];
         for (let from = 0; from < cap; from += 1000) {
           const r = await this.client.from(t).select("*").order(col, { ascending: !NEWEST[t] }).range(from, Math.min(cap, from + 1000) - 1);
@@ -169,16 +241,21 @@
         return { data: out, error: null };
       };
       const res = await Promise.all(names.map((t) => readAll(t)));
+      if (part) { // the role, a permission or the price switch changed meanwhile: nothing old is kept, everything is read again
+        const st = res[names.indexOf("staff")], se = res[names.indexOf("app_settings")];
+        if (!st.error && !se.error && this.accessKey(st.data.find((x) => x.id === offWho()), se.data) !== keyWas) { await SNAP.drop(offWho()); return this.loadAllRemote(); }
+      }
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
         if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
-        db[names[i]] = data || [];
+        db[names[i]] = this.warm ? this.sameRows(db[names[i]], data || []) : data || [];
       });
       // v64 fix: a person added to a project team twice (a double tap) is counted once everywhere (oldest row kept)
       { const seen = new Set(); db.project_members = (db.project_members || []).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""))).filter((m) => { const k = m.project_id + "|" + m.staff_id; if (seen.has(k)) return false; seen.add(k); return true; }); }
       // reports saved on this phone without internet stay visible until they are sent
       this.dataAt = nowIso(); this.offlineAt = 0;
+      if (!part) this.fullAt = this.dataAt;
       this.afterLoad();
       SNAP.later();
       setTimeout(() => flushOutbox(true), 2000);
@@ -189,17 +266,24 @@
       WQ.apply();
     },
     // v95: no internet: open with the last data this person saw on this phone. false = nothing saved for this person
-    async loadSnapshot(sid) {
-      const s = sid && await SNAP.read(sid);
+    // a button drawn from the saved copy holds its row: the newest values go into that same row, so the button never works on old ones
+    sameRows(old, rows) {
+      const by = new Map((old || []).map((r) => [r.id, r]));
+      return rows.map((r) => { const o = by.get(r.id); if (!o) return r; Object.keys(o).forEach((k) => { if (!(k in r)) delete o[k]; }); return Object.assign(o, r); });
+    },
+    async loadSnapshot(sid, snap) {
+      const s = snap || (sid && await SNAP.read(sid));
       if (!s || s.staff_id !== sid || !s.data) return false;
       if (Date.now() - new Date(s.at || 0).getTime() > 7 * 86400000) { const e = authErr("network"); e.offMsg = "Connect to the internet to continue."; throw e; } // security review: no week-old copy
       for (const t of Object.keys(TABLES)) db[t] = Array.isArray(s.data[t]) ? s.data[t] : [];
+      this.fullAt = s.fullAt || "";
       this.missing = s.missing || []; this.dataAt = s.at; this.offlineAt = s.at || nowIso();
       this.afterLoad();
       return true;
     },
     clean(t, row) { const out = { id: row.id, created_at: row.created_at }; for (const c of Object.keys(TABLES[t])) if (c in row) out[c] = row[c] === "" && TABLES[t][c] !== "text" ? null : row[c]; return out; },
     async insert(t, row) {
+      if (this.warm) await this.warm; // v127: never save on top of the saved copy
       row.id = row.id || uid(); row.created_at = row.created_at || nowIso();
       const r = this.clean(t, row);
       if (this.mode === "supabase") {
@@ -219,6 +303,7 @@
     },
     // Many rows of one table in one request (for example one alert per person for an announcement)
     async insertMany(t, rows) {
+      if (this.warm) await this.warm; // v127: never save on top of the saved copy
       const list = rows.map((row) => { row.id = row.id || uid(); row.created_at = row.created_at || nowIso(); return this.clean(t, row); });
       if (!list.length) return [];
       if (this.mode === "supabase") {
@@ -236,6 +321,7 @@
       return list;
     },
     async update(t, id, patch) {
+      if (this.warm) await this.warm; // v127: never save on top of the saved copy
       const cleanPatch = {}; for (const c of Object.keys(patch)) if (c in TABLES[t]) cleanPatch[c] = patch[c] === "" && TABLES[t][c] !== "text" ? null : patch[c];
       const r = db[t].find((x) => x.id === id);
       if (this.mode === "supabase") {
@@ -255,6 +341,7 @@
       return r;
     },
     async remove(t, id) {
+      if (this.warm) await this.warm; // v127: never save on top of the saved copy
       if (this.mode === "supabase") {
         const r = byId(t, id); let queued = WQ.first(t, r, "remove", r);
         if (!queued) { let res; try { res = await this.client.from(t).delete().eq("id", id); } catch (e) { res = { error: e }; }
@@ -308,8 +395,8 @@
   // v57: a record may carry a typed project name instead of a company project (site reports for "Other project", tasks)
   const repLabel = (r) => (r && (projLabel(r.project_id) || r.project_name)) || "";
   const repP = (d) => byId("projects", d.project_id) || (d.project_name ? { code: "", name: d.project_name } : {});
-  const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" }); } catch (e) { return String(iso || "").slice(11, 16); } };
-  const dateInPP = (iso) => { try { return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Phnom_Penh" }); } catch (e) { return String(iso || "").slice(0, 10); } };
+  const timeOf = (iso) => { try { return dfmt("ppTime", "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Phnom_Penh" })(new Date(iso)); } catch (e) { return String(iso || "").slice(11, 16); } };
+  const dateInPP = (iso) => { try { return dfmt("ppDay", "en-CA", { timeZone: "Asia/Phnom_Penh" })(new Date(iso)); } catch (e) { return String(iso || "").slice(0, 10); } };
   const supplierName = (id) => (byId("suppliers", id) || {}).name || "";
   // Staff who have left (removed by HR) stay in the records' history but are hidden from lists, pickers and alerts
   const staffNow = () => db.staff.filter((s) => !s.left_on);
@@ -818,7 +905,7 @@
   }
   let flushing = false;
   async function flushOutbox(quiet) {
-    if (flushing || Store.mode !== "supabase" || !navigator.onLine || !state.user || !Store.client || AUTH().offline || Store.offlineAt) return 0; // v95: only after the sign-in was checked again // (v23) only once someone is signed in
+    if (flushing || Store.warm || Store.mode !== "supabase" || !navigator.onLine || !state.user || !Store.client || AUTH().offline || Store.offlineAt) return 0; // v95: only after the sign-in was checked again // (v23) only once someone is signed in
     const l = outbox(); if (!l.length) return 0;
     flushing = true; let sent = 0;
     try {
@@ -883,9 +970,9 @@
     ok: () => Store.mode === "supabase" && accountMode() && !!offWho(),
     later() { if (!this.ok() || this.t) return; this.t = setTimeout(() => { this.t = 0; this.write(); }, 4000); }, // at most every 4 s, never pushed back by busy saving
     async write() {
-      if (!this.ok() || !Store.dataAt) return;
+      if (!this.ok() || !Store.dataAt || Store.warm) return;
       const data = {}; for (const t of Object.keys(TABLES)) data[t] = (db[t] || []).filter((r) => !r._pendingNew); // waiting changes are added again from the queue
-      try { await OFFDB.put("snap", { staff_id: offWho(), at: Store.dataAt, data: JSON.parse(JSON.stringify(data)), missing: Store.missing || [] }, "snap:" + offWho()); } catch (e) { /* phone storage full: the app still works online */ }
+      try { await OFFDB.put("snap", { staff_id: offWho(), at: Store.dataAt, fullAt: Store.fullAt || "", data: JSON.parse(JSON.stringify(data)), missing: Store.missing || [] }, "snap:" + offWho()); } catch (e) { /* phone storage full: the app still works online */ }
     },
     read: (sid) => OFFDB.get("snap", "snap:" + sid),
     drop: (sid) => OFFDB.del("snap", "snap:" + sid),
@@ -980,7 +1067,7 @@
       return !!x && (!it.row.created_at || !x.created_at || Math.abs(new Date(x.created_at) - new Date(it.row.created_at)) < 2000);
     },
     async flush(quiet) {
-      if (this.busy || Store.mode !== "supabase" || navigator.onLine === false || !state.user || !Store.client || Store.offlineAt) return 0;
+      if (this.busy || Store.warm || Store.mode !== "supabase" || navigator.onLine === false || !state.user || !Store.client || Store.offlineAt) return 0;
       const todo = this.live(); if (!todo.length) return 0;
       this.busy = true; let sent = 0, refused = 0; const told = [];
       try {
@@ -3429,11 +3516,11 @@
     try { const before = new Set(db.notifications.map((n) => n.id)); Object.assign(db, JSON.parse(e.newValue)); const fresh = db.notifications.filter((n) => n.to_id === state.user && !before.has(n.id) && n.kind !== "chat"); if (!$("#modal")) renderWhenFree(); else updateBell(); announceNew(fresh); } catch (x) { /* ignore */ }
   });
   setInterval(async () => {
-    if (Store.mode !== "supabase" || !state.user) return;
+    if (Store.mode !== "supabase" || !state.user || Store.warm) return;
     try {
       const { data } = await Store.client.from("notifications").select("id").eq("to_id", state.user).or("kind.is.null,kind.neq.chat").gt("at", lastNoteCheck).limit(50);
       lastNoteCheck = nowIso();
-      if (data && data.length) { const known = new Set(db.notifications.map((n) => n.id)); await Store.loadAllRemote(); const fresh = db.notifications.filter((n) => n.to_id === state.user && !known.has(n.id) && n.kind !== "chat"); if (!$("#modal") && !$("#drawer")) renderWhenFree(); else updateBell(); announceNew(fresh); }
+      if (data && data.length) { const known = new Set(db.notifications.map((n) => n.id)); await Store.loadAllRemote(true); const fresh = db.notifications.filter((n) => n.to_id === state.user && !known.has(n.id) && n.kind !== "chat"); if (!$("#modal") && !$("#drawer")) renderWhenFree(); else updateBell(); announceNew(fresh); }
     } catch (e) { /* try again next time */ }
   }, 20000);
 
@@ -3807,7 +3894,7 @@
     if (Date.now() - PTR_AT < 15000) { ptrHide(); return; }
     PTR_AT = Date.now();
     const el = ptrEl(); el.classList.remove("ready"); el.classList.add("spin"); el.style.transition = "transform .2s ease"; el.style.opacity = "1"; el.style.transform = "translate(-50%, 34px)";
-    try { if (Store.mode === "supabase") await Store.loadAllRemote(); if (typeof flushOutbox === "function") flushOutbox(true); }
+    try { if (Store.mode === "supabase") await Store.loadAllRemote(true); if (typeof flushOutbox === "function") flushOutbox(true); }
     catch (e) { toast("Could not load the newest data. Check the internet and try again.", true); }
     finally { setTimeout(ptrHide, 250); if (!document.getElementById("modal")) renderKeep(); }
   }
@@ -12788,6 +12875,8 @@
       if (A.mode !== "account") return;
       if (!A.verified) {
         let r;
+        // v127: asked at the same time as the sign-in check, used only when that check passes (Store.openWarm)
+        try { const w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); Store.connect(); if (w && w.staff_id) Store.pre = { sid: w.staff_id, ask: Store.askAccess(w.staff_id) }; } catch (e) { Store.pre = null; }
         try { r = await authRpc("gid_session", { p_token: A.token }); }
         catch (e) {
           // v95: no internet: a phone that was signed in opens with its last data; the sign-in is checked again when the signal is back
@@ -13157,7 +13246,7 @@
     if (PUSH.alerts) { PUSH.alerts = false; setTimeout(() => { if (state.user) openDrawer("mine"); }, 60); }
     pageFx(prevRoute === route ? null : prevRoute === undefined ? "up" : navDir(prevRoute, route, navItems), route); tabsFx();
     if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
-    clearTimeout(render.mt); render.mt = setTimeout(() => { medalCheck().catch(() => {}); docReminders().catch(() => {}); if (state.user && PUSH.started !== state.user && pushAccount(me())) { PUSH.started = state.user; pushSync(false); } }, 900);
+    clearTimeout(render.mt); render.mt = setTimeout(() => { if (Store.warm) return; /* v127: runs after the newest data */ medalCheck().catch(() => {}); docReminders().catch(() => {}); if (state.user && PUSH.started !== state.user && pushAccount(me())) { PUSH.started = state.user; pushSync(false); } }, 900);
   }
   document.documentElement.dataset.skin = "glass";
 
@@ -13165,6 +13254,8 @@
 
   // The app and its data load in the background while the sign-in screen is open; screens appear once the person is in
   const gateOpen = () => window.GID_GATE || Promise.resolve();
+  // v127: the first page is drawn: the moving-dots intro may leave (splash-particles.js)
+  const appReady = () => { window.GID_APP_READY = true; try { window.dispatchEvent(new CustomEvent("gid:app-ready")); } catch (e) { /* ignore */ } };
   async function start() {
     // Start reading the data now (in the background) while the sign-in screen is open
     let loadErr = null, loaded = false;
@@ -13195,8 +13286,9 @@
       }
       sessionWatch();
       const deep = /^#open=([a-z_]+):(.+)$/.exec(location.hash || "");
-      if (deep) { history.replaceState(null, "", location.pathname + location.search); render(); devStart(); setTimeout(() => flushOutbox(true), 1500); openRecord(deep[1], decodeURIComponent(deep[2])); return; }
+      if (deep) { history.replaceState(null, "", location.pathname + location.search); render(); devStart(); setTimeout(() => flushOutbox(true), 1500); appReady(); if (Store.warm) await Store.warm; openRecord(deep[1], decodeURIComponent(deep[2])); return; }
       render();
+      appReady();
       devStart();
       setTimeout(() => flushOutbox(true), 1500); // reports saved on this phone without internet (or before signing in again) are sent now
     } catch (e) {

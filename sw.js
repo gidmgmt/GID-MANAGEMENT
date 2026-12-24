@@ -23,6 +23,13 @@ const never = (url) => /\.supabase\.(co|in)$/i.test(url.hostname) || /\/function
   || /version\.json$/.test(url.pathname) || /\.(mp4|webm|mov)$/i.test(url.pathname);
 
 // network first (6 s on a weak signal), then the copy on the phone
+// v127: the page itself waits at most 1.5 s for the network when this version is on the phone; the answer still renews the copy
+async function pageFast(req) {
+  const c = await caches.open(CACHE), hit = await c.match("index.html"), net = netFirst(req, true);
+  if (!hit) return net;
+  net.catch(() => {});
+  return Promise.race([net.catch(() => hit.clone()), new Promise((res) => setTimeout(() => res(hit.clone()), 1500))]);
+}
 async function netFirst(req, nav) {
   const c = await caches.open(CACHE);
   try {
@@ -51,7 +58,10 @@ self.addEventListener("fetch", (e) => {
   let url; try { url = new URL(req.url); } catch (x) { return; }
   if (never(url)) return; // company data, sign-in and files: always the network, never kept here
   if (url.origin === self.location.origin) {
-    if (req.mode === "navigate") return e.respondWith(netFirst(req, true));
+    const uv = url.searchParams.get("v");
+    if (req.mode === "navigate") return e.respondWith(uv && uv !== V ? netFirst(req, true) : pageFast(req)); // ?v=<new version> = an update: always the network
+    // v127 (speed): files of this version (?v=NN) come from the phone at once and are checked again in the background
+    if (uv === V && /\.(js|css)$/i.test(url.pathname)) return e.respondWith(cacheFirst(req, CACHE));
     if (/\.(js|css|html|webmanifest|json)$/i.test(url.pathname)) return e.respondWith(netFirst(req, false));
     if (/\.(png|jpe?g|svg|webp|gif|woff2?|ico)$/i.test(url.pathname)) return e.respondWith(cacheFirst(req, CACHE));
     return;

@@ -290,6 +290,9 @@
     root.addEventListener("pointermove", function (e) { pointer.x = e.clientX; pointer.y = e.clientY; });
     root.addEventListener("pointerleave", function () { pointer.x = pointer.y = -9999; });
     setTimeout(finish, SETTINGS.durationMs);
+    // v127: signed-in staff: leave as soon as the first page is ready (at least 0.9 s, so it never flashes)
+    var began = Date.now(), early = function () { setTimeout(finish, Math.max(0, 900 - (Date.now() - began))); };
+    if (window.GID_APP_READY) early(); else window.addEventListener("gid:app-ready", early, { once: true });
     if (SETTINGS.allowSkip) setTimeout(function () {
       root.addEventListener("click", finish);
       window.addEventListener("keydown", finish, { once: true });
