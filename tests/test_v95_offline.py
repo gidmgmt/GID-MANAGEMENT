@@ -395,4 +395,4 @@ async def main():
     print(f"\n{passes} passed, {len(fails)} failed")
     if fails: print("FAILED:", *fails, sep="\n  "); sys.exit(1)
 
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

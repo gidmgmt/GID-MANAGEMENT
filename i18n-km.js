@@ -1859,3 +1859,12 @@ Object.assign(window.GID_KM, {
   "Only the MD or the System Admin can give or remove the MD, SYSADMIN and BACKUPADMIN roles.": "មានតែនាយកគ្រប់គ្រង ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចផ្តល់ ឬដកតួនាទី MD, SYSADMIN និង BACKUPADMIN។",
   "You are not allowed to change this setting.": "អ្នកមិនមានសិទ្ធិប្តូរការកំណត់នេះទេ។"
 });
+// v124: prices hidden from site and design staff
+Object.assign(window.GID_KM, {
+  "Hidden": "លាក់", "Shown": "បង្ហាញ", "Prices": "តម្លៃ",
+  "Contract values and prices for site and design staff": "តម្លៃកិច្ចសន្យា និងតម្លៃទំនិញ សម្រាប់បុគ្គលិកការដ្ឋាន និងផ្នែករចនា",
+  "For people who work only in Site or Design. They still see the amounts they typed themselves (petty cash, payment requests, their own site visits). Phones follow the next time they load the data.": "សម្រាប់អ្នកដែលធ្វើការតែនៅការដ្ឋាន ឬផ្នែករចនាប៉ុណ្ណោះ។ ពួកគេនៅតែឃើញចំនួនទឹកប្រាក់ដែលខ្លួនបានវាយបញ្ចូល (សាច់ប្រាក់រាយ សំណើទូទាត់ ការចុះពិនិត្យការដ្ឋានរបស់ខ្លួន)។ ទូរស័ព្ទនឹងប្តូរតាម នៅពេលផ្ទុកទិន្នន័យលើកក្រោយ។",
+  "Only the MD or the System Admin can change this": "មានតែនាយកគ្រប់គ្រង ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរបាន",
+  "Prices hidden from site and design staff": "បានលាក់តម្លៃពីបុគ្គលិកការដ្ឋាន និងផ្នែករចនា", "Site and design staff can see prices": "បុគ្គលិកការដ្ឋាន និងផ្នែករចនាអាចឃើញតម្លៃ",
+  "Route: PM → QS → Procurement, and the MD from USD 500": "ផ្លូវអនុម័ត៖ PM → QS → លទ្ធកម្ម និង MD ចាប់ពី 500 ដុល្លារ"
+});
