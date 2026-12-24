@@ -175,7 +175,8 @@ Each note describes the app on the day of that version, so a newer note can repl
 - My account → **My devices** shows a person's own phones and computers, with "Sign out" for each and "Sign out everywhere else".
 - People who are signed in stay signed in.
 - Order: put version 130 online first, wait until the four roles have it, then run `supabase/update-v130.sql` once. Its last answer lists who types a code and whether their Telegram is linked. To go back: `supabase/undo-v130.sql`.
-- These people give their password to change their own Telegram. HR cannot change it for them.
+- These people give their password to change their own Telegram. Nobody else can change it for them. Somebody who once had one of these roles keeps typing codes.
+- After giving somebody one of these roles, sign out all their phones and computers once in Settings → Devices, so each one passes the code.
 - Before the database step: each of the four roles presses My account → Send test message and sees "Last message delivered", then makes backup codes.
 - Somebody shut out (new Telegram, no backup codes)? Supabase → SQL Editor: `select private.give_code('012 345 678');` answers with one backup code for the next 24 hours. First make sure it is really them, then read it to them. If their password may be known to somebody, reset it first.
 

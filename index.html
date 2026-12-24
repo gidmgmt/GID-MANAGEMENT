@@ -147,12 +147,11 @@
       var app = document.getElementById("app"), ch = r.challenge;
       var how = function (x) { return x.sent ? "We sent a 6-digit code to your Telegram. It works for 10 minutes." : x.backup ? "Telegram is not linked or not working. Type one of your backup codes." : "GID cannot send you a code. Ask the System Admin for a backup code."; };
       app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>New phone or computer</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub lg-need" id="chow">' + how(r) + '</p>' +
-        '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="' + (r.sent ? "numeric" : "text") + '" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>', r.sent && r.backup ? "No Telegram? You can type a backup code here." : "") +
+        '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>', "No Telegram? You can type a backup code here.") +
         '<div class="gate-err" id="cerr" role="alert"></div><button class="btn primary gate-go" type="submit">Sign in</button>' +
         '<p class="gate-note">' + (r.sent ? '<button type="button" class="gate-link" id="cnew">Send a new code</button> · ' : '') + '<button type="button" class="gate-link" id="cback">Back to sign in</button></p></form></div>');
       window.GID_LOGIN.mount(app.querySelector(".lg"));
       var f = document.getElementById("gcode"), cc = document.getElementById("cc"), cerr = document.getElementById("cerr"), b = f.querySelector(".gate-go"), nw = document.getElementById("cnew"), busy = false;
-      if (r.sent && r.backup) cc.inputMode = "text";
       var over = function () { if (admin) showAdminGate(); else showGate(); };
       document.getElementById("cback").onclick = over;
       var lock = function (on) { busy = on; b.disabled = on; if (nw) nw.disabled = on; };

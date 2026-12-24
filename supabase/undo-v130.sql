@@ -228,3 +228,5 @@ drop function if exists private.info_txt(text);
 drop function if exists private.needs_code(text);
 -- The tables private.trusted_devices, sign_in_codes, backup_codes and code_staff are kept.
 notify pgrst, 'reload schema';
+-- Known devices end here: a phone lost in between must not be known again if the update is put back.
+update private.trusted_devices set revoked_at = now() where revoked_at is null;

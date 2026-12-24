@@ -1921,7 +1921,7 @@ Object.assign(window.GID_KM, {
   "Write these on paper and keep the paper in a safe place. They are shown only now.": "សូមសរសេរលេខទាំងនេះលើក្រដាស ហើយទុកនៅកន្លែងមានសុវត្ថិភាព។ វាបង្ហាញតែពេលនេះទេ។",
   "Each code works once, instead of the code from Telegram. Your password is still needed.": "លេខកូដនីមួយៗប្រើបានម្តង ជំនួសលេខកូដពី Telegram។ នៅតែត្រូវការពាក្យសម្ងាត់របស់អ្នក។",
   "On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, a backup code does.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID សួររកលេខកូដពី Telegram របស់អ្នក។ បើ Telegram មិនដំណើរការ អ្នកអាចប្រើលេខកូដបម្រុង។",
-  "Signed in without a code": "បានចូលដោយគ្មានលេខកូដ", "Backup code used": "បានប្រើលេខកូដបម្រុង", "Backup codes made": "បានបង្កើតលេខកូដបម្រុង"
+  "Change your own Telegram in My account. It asks for your password.": "សូមប្តូរ Telegram របស់អ្នកនៅក្នុង «គណនីរបស់ខ្ញុំ»។ វានឹងសួរពាក្យសម្ងាត់របស់អ្នក។", "Only this person can change this Telegram link.": "មានតែម្ចាស់គណនីប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Only this person, the MD or the System Admin can change this Telegram link.": "មានតែម្ចាស់គណនី MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Backup code used": "បានប្រើលេខកូដបម្រុង", "Backup codes made": "បានបង្កើតលេខកូដបម្រុង"
 });
 window.GID_KM_PATTERNS.unshift(
   [/^You have (\d+) backup codes? left\. Making new codes stops the old ones\.$/, (m) => "អ្នកនៅសល់លេខកូដបម្រុង " + m[1] + "។ ការបង្កើតលេខកូដថ្មី ធ្វើឱ្យលេខកូដចាស់ប្រើលែងបាន។"]

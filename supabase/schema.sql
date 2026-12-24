@@ -6085,10 +6085,12 @@ alter table private.code_staff enable row level security;
 revoke all on private.trusted_devices, private.sign_in_codes, private.backup_codes, private.code_staff from public, anon, authenticated;
 
 -- ---------- 2. helpers ----------
+-- Has, or once had, one of the four roles. Once is enough: taking the role away for a moment must not switch the code off.
 create or replace function private.needs_code(p_staff text) returns boolean
 language sql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
   select exists (select 1 from public.staff s where s.id = p_staff and (private.has_tag(s.tags, 'MD') or private.has_tag(s.tags, 'SYSADMIN')
     or private.has_tag(s.tags, 'BACKUPADMIN') or private.has_tag(s.tags, 'HR')))
+    or exists (select 1 from private.code_staff c where c.staff_id = p_staff)
 $$;
 
 insert into private.code_staff (staff_id) select s.id from public.staff s where private.needs_code(s.id) on conflict do nothing;
@@ -6096,7 +6098,7 @@ insert into private.code_staff (staff_id) select s.id from public.staff s where 
 -- Used by staff_guard, which runs with the rights of the app
 create or replace function public.gid_code_person(p_staff text) returns boolean
 language sql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
-  select public.gid_req_staff() is not null and (private.needs_code(p_staff) or exists (select 1 from private.code_staff where staff_id = p_staff))
+  select public.gid_req_staff() is not null and private.needs_code(p_staff)
 $$;
 
 create or replace function private.backup_left(p_account uuid) returns int
@@ -6503,6 +6505,9 @@ begin
   if tg_op = 'UPDATE' and old.id = me and coalesce(btrim(new.telegram_chat_id), '') <> coalesce(btrim(old.telegram_chat_id), '') and public.gid_code_person(me) then
     raise exception 'Change your own Telegram in My account. It asks for your password.' using errcode = '42501';
   end if;
+  if tg_op = 'UPDATE' and old.id is distinct from me and coalesce(btrim(new.telegram_chat_id), '') not in ('', coalesce(btrim(old.telegram_chat_id), '')) and public.gid_code_person(old.id) then
+    raise exception 'Only this person can change this Telegram link.' using errcode = '42501';   -- their sign-in codes go there
+  end if;
   if roles && array['MD', 'SYSADMIN'] then
     if tg_op = 'UPDATE' and new.id is distinct from old.id then raise exception 'The staff record number cannot change.' using errcode = '42501'; end if;
     return new;
@@ -6549,6 +6554,8 @@ begin
   if private.needs_code(new.id) then insert into private.code_staff (staff_id) values (new.id) on conflict do nothing; end if;
   if new.left_on is not null then
     update private.trusted_devices set revoked_at = now() where revoked_at is null and account_id in (select id from private.accounts where staff_id = new.id);
+    -- somebody who comes back needs a code again, also when no code was used before
+    update private.accounts set code_since = now() where staff_id = new.id and code_since is null and private.needs_code(new.id);
   end if;
   return null;
 end $$;

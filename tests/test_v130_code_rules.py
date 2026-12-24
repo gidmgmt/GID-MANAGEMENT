@@ -127,17 +127,21 @@ try:
     # ---- from the security review ----
     check(not upd(h["token"], "s01", "") and not upd(h["token"], "s36", ""), "HR cannot empty them either")
     tag = lambda v: db.app(h["token"], "update public.staff set tags = '%s' where id = 's36' returning 1" % v)[1] == "1"
-    check(tag("") and not upd(h["token"], "s36", "666") and tag("HR"), "nor by taking the HR role away for a moment")
+    check(tag("") and not upd(h["token"], "s36", "666") and sign_in("s36")["error"] == "code" and tag("HR"), "nor by taking the HR role away for a moment")
     check(db.app(h["token"], "update public.staff set telegram_chat_id = '', left_on = current_date where id = 's36' returning 1")[1] == "1", "HR can still remove an HR person from the staff list")
+    db.must("update private.accounts set code_since = null where staff_id = 's36'; update public.staff set left_on = null where id = 's36'; update public.staff set left_on = current_date where id = 's36'; update public.staff set left_on = null where id = 's36'; update private.accounts set status = 'active' where staff_id = 's36'")
+    r = sign_in("s36"); check(r.get("error") == "code", "somebody removed and restored needs a code", r)
     fresh(); m = full("s01"); link = lambda pw, c: db.rpc(m["token"], "gid_link_telegram('%s', '%s', '%s')" % (m["token"], pw, c))
     check(not upd(m["token"], "s01", "77777") and link("bad", "77777")["error"] == "wrong" and link("Pass1234", "-10012345")["error"] == "bad_chat" and link("Pass1234", "77777")["ok"] and "was changed" in tg("901"), "own Telegram: with the password only, never a group")
+    db.must("update public.staff set telegram_chat_id = '933' where id = 's33'"); check(not upd(full("s33")["token"], "s01", "666"), "not even another administrator can move it")
     check(sign_in("s01")["sent"] and "code" in tg("77777"), "codes go to the new Telegram")
     db.must("update public.staff set telegram_chat_id = '' where id = 's01'"); r = sign_in("s01"); check(r["error"] == "code" and not r["sent"] and not r["backup"], "used a code once: never again without one", r)
     db.must("update public.staff set telegram_chat_id = '-100123' where id = 's01'"); check(sign_in("s01")["sent"] is False, "a group never gets a code"); db.must("update public.staff set telegram_chat_id = '901' where id = 's01'")
     fresh(); x = sign_in("s14"); db.must("update public.staff set tags = 'SYSADMIN' where id = 's14'"); check(sign_in("s14", trust=x["trust"])["error"] == "code", "a new administrator needs the code on phones known before")
     db.must("update public.staff set tags = '' where id = 's14'")
     db.rpc(m["token"], "gid_backup_codes('%s', 'Pass1234')" % m["token"]); fresh(); res = [sign_in("s01") for _ in range(9)]; check(res[8]["error"] == "code" and res[8]["sent"] is False and res[8]["backup"], "after 6 codes the backup codes still work", res[8])
-    x = sign_in("s14"); db.rpc(m["token"], "gid_decide_account('%s', '%s', 'disable', null)" % (m["token"], acc["s14"])); check(db.must("select private.trust_of('%s', '%s') is null" % (acc["s14"], x["trust"])) == "t", "a disabled account forgets its phones")
+    db.must("update private.accounts set pass_hash = extensions.crypt('Pass1234', extensions.gen_salt('bf', 4)), must_change_password = false where staff_id = 's13'")
+    x = sign_in("s13"); db.rpc(m["token"], "gid_decide_account('%s', '%s', 'disable', null)" % (m["token"], acc["s13"])); check(db.must("select private.trust_of('%s', '%s') is null" % (acc["s13"], x["trust"])) == "t", "a disabled account forgets its phones")
     db.must("select private.finish_sign_in('%s', false, false, '', 'go to evil-gid.com', null, true)" % acc["s33"]); check("evil-gid.com" not in db.must("select string_agg(body ->> 'text', '') from net.sent"), "no web address in messages")
 
     # ---- the way back ----
