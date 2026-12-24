@@ -185,6 +185,14 @@ The GID database already has this update.
 What is new in version 18: Settings → Devices shows every phone or computer that unlocked the app, who is using it, when it was last active and whether it is online now. The System Admin (and backup admin) can sign one device, or all other devices, out; that device locks within a minute and asks for the passkey again. The MD can see the list but not sign devices out. The lock button in the menu now also marks the device as signed out.
 Note: this is a demo control. Until real logins are added, it signs the app out on that device but does not stop a technical person from reading the database with the public key.
 
+## Version 122
+- Photos and PDFs kept in Supabase storage are now private: only signed-in staff can open or upload them, the same as files on Google Drive.
+- Staff see no difference. A link copied out of the app stops working after 30 minutes.
+- Do these **in this order**: (1) put the v122 app online; (2) deploy the Edge Function `supabase/functions/gid-files` (JWT check off, as before), so photos still reach Telegram; (3) wait until phones show the new version, then run `supabase/update-v122.sql`. Its answer must show `public_bucket = false` and only two rules, both named "staff files".
+- Then check: open an old site photo, send a new one, send a report to Telegram, on a computer and in the Android app.
+- To go back: run `supabase/undo-v122.sql`. The new app works with both the old and the new rules. No file is moved or deleted either way.
+- No Reset demo needed.
+
 ## Version 121
 - New sign-in screen (chosen by Jack): slogan on one side, sign-in card on the other, moving green water behind. Night is the normal look; the button beside EN / Khmer gives Auto, Day or Night (kept on that phone or computer, only for the sign-in screen).
 - One question at a time: phone number, then password. Create account asks five short questions.

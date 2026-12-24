@@ -203,6 +203,10 @@ async function fileBytes(ref) {
   else if (r0.startsWith("od:")) r = await graph("/me/drive/items/" + encodeURIComponent(r0.slice(3)) + "/content");
   else if (r0.startsWith("data:")) { const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(r0); if (!m) return null;
     const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { bytes: u, type: m[1] || "image/jpeg" }; }
+  else if (r0.startsWith(SB_URL.replace(/\/$/, "") + "/storage/v1/object/public/gid-demo-files/")) { // v122: Supabase storage is private, so the helper reads it with its own key
+    const { data, error } = await db.storage.from("gid-demo-files").download(decodeURIComponent(r0.split("/public/gid-demo-files/")[1].split(/[?#]/)[0]));
+    if (error || !data) return null;
+    return { bytes: new Uint8Array(await data.arrayBuffer()), type: data.type || "image/jpeg" }; }
   else if (/^https:\/\//.test(r0)) r = await fetch(r0);
   else return null;
   if (!r || !r.ok) return null;

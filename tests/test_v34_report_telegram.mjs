@@ -3,8 +3,9 @@
 //   node tests/test_v34_report_telegram.mjs
 import { execSync } from "child_process"; import fs from "fs";
 const out = "/tmp/gid-files-test.mjs";
-execSync(`npx --yes esbuild@0.24.0 supabase/functions/gid-files/index.ts --bundle --format=esm --platform=neutral --outfile=${out} --log-level=error --external:npm:@supabase/supabase-js@2`);
-let src = fs.readFileSync(out, "utf8").replace(/import \{ createClient \} from "npm:@supabase\/supabase-js@2";/, "const createClient = globalThis.__createClient;");
+execSync(`npx --yes esbuild@0.24.0 supabase/functions/gid-files/index.ts --bundle --format=esm --platform=neutral --outfile=${out} --log-level=error "--external:npm:*"`);
+let src = fs.readFileSync(out, "utf8").replace(/import \{ createClient \} from "npm:@supabase\/supabase-js@2";/, "const createClient = globalThis.__createClient;")
+  .replace(/import \* as (\w+) from "npm:[^"]+";/g, "const $1 = {};"); // the Excel tools (payables sheet) are not used here
 fs.writeFileSync(out, src);
 let fails = 0; const check = (ok, name) => { console.log((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; };
 const REPORT = { id: "r1", author_id: "s13", project_id: "p1", session: "End of day", report_date: "2026-12-03", manpower: 14, trades: [{ trade: "Internal ", workers: 4 }, { trade: "ELV", workers: 10 }],
@@ -15,7 +16,9 @@ const SETTINGS = { telegram_bot_token: "TEST-TOKEN", gdrive_refresh: "R" };
 globalThis.__createClient = () => ({
   rpc: async (n, a) => n === "gid_files_check" ? { data: { staff: a.p_token, admin: false } } : n === "gid_files_get" ? { data: SETTINGS[a.p_key] || "" } : { data: null },
   from: (t) => { let rows = (DB[t] || []).slice(); const q = { select: () => q, eq: (k, v) => { rows = rows.filter((x) => x[k] === v); return q; }, in: (k, vs) => { rows = rows.filter((x) => vs.includes(x[k])); return Object.assign(Promise.resolve({ data: rows }), q); }, maybeSingle: async () => ({ data: rows[0] || null }),
-    insert: async (row) => { (DB[t] = DB[t] || []).push(row); return {}; }, update: () => q }; return q; } });
+    insert: async (row) => { (DB[t] = DB[t] || []).push(row); return {}; }, update: () => q, delete: () => q, lt: () => q }; return q; },
+  // v122: the private Supabase storage; the public address no longer answers (a fetch to it is "unexpected")
+  storage: { from: (b) => ({ download: async (p) => b === "gid-demo-files" && p === "2026-12-01/a b-site.jpg" ? { data: new Blob([new Uint8Array([255, 216, 255, 2])], { type: "image/jpeg" }), error: null } : { data: null, error: { message: "not found" } } }) } });
 globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "srk", GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs" })[k] }, serve: (h) => { globalThis.__handler = h; } };
 const TG = [];
 globalThis.fetch = async (url, init = {}) => {
@@ -65,4 +68,9 @@ check(r.status === 200 && TG.every((x) => x.chat === "777"), "v38: design report
 check(dt.startsWith("Design Daily Report\nDate: 04/12/2026") && /Project Name: ORCHID \(OSS-ER, PR\)\n- ARCHITECTURE DRAWING = 100%\n- FURNITURE DRAWING \(4th FLOOR\) = 90%/.test(dt) && /Project Name: BAGS SHOP\n- ELEVATION PLAN = 100%/.test(dt), "v38: grouped by project, item = %");
 check(/Other work\n- Client meeting \(1 h\)/.test(dt) && /Reported by Panha Sakvita, Senior Architect/.test(dt), "v38: other work and the designer's name");
 check(TG.some((x) => x.method === "sendPhoto"), "v38: the design screenshot is sent too");
+// v122: photos kept in Supabase storage are read with the helper's own key; a missing one is counted, not fatal
+const SB = "https://x.supabase.co/storage/v1/object/public/gid-demo-files/2026-12-01/";
+DB.daily_reports.push(Object.assign({}, REPORT, { id: "r2", photos: [SB + "a%20b-site.jpg", SB + "gone.jpg"], captions: [] }));
+TG.length = 0; r = await call("s01", { id: "r2" }); j = await r.json();
+check(r.status === 200 && j.photos === 1 && j.missing === 1 && TG.some((x) => x.method === "sendPhoto"), "v122: a photo in private Supabase storage still goes to Telegram");
 console.log("\n" + (fails ? fails + " failing" : "all passed")); process.exit(fails ? 1 : 0);

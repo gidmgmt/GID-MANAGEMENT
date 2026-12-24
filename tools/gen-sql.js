@@ -43,12 +43,10 @@ for (const t of names) {
 }
 sql += `\n-- Let the app reach these tables through the Supabase API.\ngrant usage on schema public to anon, authenticated;\ngrant select, insert, update, delete on all tables in schema public to anon, authenticated;\n`;
 sql += `
--- File storage for photos and drawing PDFs (public bucket, DEMO ONLY)
-insert into storage.buckets (id, name, public) values ('gid-demo-files', 'gid-demo-files', true) on conflict (id) do nothing;
+-- File storage for photos and drawing PDFs: private bucket, closed until update-v122.sql adds the rules for signed-in staff.
+insert into storage.buckets (id, name, public) values ('gid-demo-files', 'gid-demo-files', false) on conflict (id) do nothing;
 drop policy if exists "demo files read" on storage.objects;
 drop policy if exists "demo files upload" on storage.objects;
-create policy "demo files read" on storage.objects for select to anon, authenticated using (bucket_id = 'gid-demo-files');
-create policy "demo files upload" on storage.objects for insert to anon, authenticated with check (bucket_id = 'gid-demo-files');
 `;
 sql += `
 -- ================= Telegram alerts =================
