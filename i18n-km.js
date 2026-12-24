@@ -1852,3 +1852,10 @@ Object.assign(window.GID_KM, {
   "Marking…": "កំពុងសម្គាល់…",
   "Showing the newest 80 of {n}.": "កំពុងបង្ហាញ 80 ថ្មីបំផុត ក្នុងចំណោម {n}។"
 });
+// v123: staff roles and settings checked by the database
+Object.assign(window.GID_KM, {
+  "Special roles": "តួនាទីពិសេស",
+  "HEAD, QAQC, DOC, HR, PROC, FINMGR, GOLD (gold GID badge). Only the MD or the System Admin can change MD, SYSADMIN and BACKUPADMIN.": "HEAD, QAQC, DOC, HR, PROC, FINMGR, GOLD (ផ្លាក GID ពណ៌មាស)។ មានតែនាយកគ្រប់គ្រង ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរ MD, SYSADMIN និង BACKUPADMIN។",
+  "Only the MD or the System Admin can give or remove the MD, SYSADMIN and BACKUPADMIN roles.": "មានតែនាយកគ្រប់គ្រង ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចផ្តល់ ឬដកតួនាទី MD, SYSADMIN និង BACKUPADMIN។",
+  "You are not allowed to change this setting.": "អ្នកមិនមានសិទ្ធិប្តូរការកំណត់នេះទេ។"
+});
