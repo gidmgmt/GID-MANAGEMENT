@@ -35,7 +35,7 @@
   // v128 (asked by Jack): people who are signed in see this same intro, complete, only faster: the whole scene runs on one clock
   // that goes SPEED times as fast. When the phone is busy opening the app the clock waits, so nothing jumps or is cut off.
   var saved = function (k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k); } catch (e) { return ""; } };
-  var fast = !reduce && !!(saved("gid-session") || saved("gid-pass")), SPEED = fast ? 1.88 : 1;
+  var fast = !reduce && !!(saved("gid-session") || saved("gid-pass")), SPEED = fast ? 1.35 : 1;
   var clock = 0, lastNow = 0, anims = null, ready = false, T_ALL = 4.6; // T_ALL: the last word is in place (seconds of the scene)
 
   if (!document.getElementById("gs-font")) {

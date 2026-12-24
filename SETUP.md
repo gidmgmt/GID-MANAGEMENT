@@ -171,7 +171,7 @@ Each note describes the app on the day of that version, so a newer note can repl
 ## Version 128
 - Photos a person has already seen are kept on that phone and open at once the next time, also with no internet. A photo the person sends is kept straight away.
 - They are deleted when the person signs out, when someone else signs in on that phone, and when the person's role, a permission or the price switch changes. Photos not opened for 30 days go, and at most 150 MB is used. PDFs and voice messages are not kept. Nothing is kept when "Remember this device" is off, or when GID opens with nobody signed in. A photo deleted in GID no longer shows; its stored copy goes by itself within 30 days.
-- People who are signed in see the whole original intro, played a little faster: about 3 seconds, then GID opens. Before the sign-in screen it plays at the normal speed.
+- People who are signed in see the whole original intro, played a little faster: about 4 seconds, then GID opens. Before the sign-in screen it plays at the normal speed.
 - No database change. No Reset demo needed. To go back: put version 127 online again under a new number.
 
 ## Version 127
