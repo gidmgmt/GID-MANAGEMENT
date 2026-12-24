@@ -59,6 +59,8 @@ self.addEventListener("fetch", (e) => {
   if (never(url)) return; // company data, sign-in and files: always the network, never kept here
   if (url.origin === self.location.origin) {
     const uv = url.searchParams.get("v");
+    const app = new URL(self.registration.scope).pathname, page = url.pathname === app || url.pathname === app + "index.html"; // privacy.html and admin.html are their own pages
+    if (req.mode === "navigate" && !page) return;
     if (req.mode === "navigate") return e.respondWith(uv && uv !== V ? netFirst(req, true) : pageFast(req)); // ?v=<new version> = an update: always the network
     // v127 (speed): files of this version (?v=NN) come from the phone at once and are checked again in the background
     if (uv === V && /\.(js|css)$/i.test(url.pathname)) return e.respondWith(cacheFirst(req, CACHE));

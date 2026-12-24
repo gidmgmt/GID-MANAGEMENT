@@ -94,6 +94,28 @@ async def main():
         await pg.wait_for_timeout(4500)
         rd = await pg.evaluate("() => new Promise((res) => { const r = indexedDB.open('gid-offline', 1); r.onsuccess = () => { const q = r.result.transaction('snap').objectStore('snap').get('snap:s01'); q.onsuccess = () => { const n = q.result.data.notifications; res([n.length, n.find((x) => x.id === 'n-own').read]); }; }; })")
         check(rd[1] is True and rd[0] >= len(D["notifications"]), "alert read on another phone is read here too, no alert lost (%s)" % rd)
+        # a decision from search, the bell's list or a chat card never uses the saved copy (security review)
+        rq = next(x for x in D["requests"] if x["status"] == "Pending"); ref = rq["ref_no"]
+        for how in ("search", "drawer", "record"):
+            st0 = rq["step_index"]
+            await reopen(pg, "#projects"); await pg.wait_for_selector(".rail", timeout=6000)
+            if how == "search":
+                await pg.locator("#gq").evaluate("(el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }", ref); await pg.wait_for_timeout(200)
+                await pg.locator("#gres button", has_text=ref).first.dispatch_event("click")
+            elif how == "drawer":
+                D["notifications"].append({"id": "n-rq", "to_id": md, "actor_id": "s04", "title": "Read alert", "body": "", "at": "2026-12-30T00:00:00.000Z", "created_at": "2026-12-30T00:00:00.000Z", "read": True, "kind": "info", "tbl": "requests", "record_id": rq["id"]})
+                await release(pg, 4800); await reopen(pg, "#projects"); await pg.wait_for_selector(".rail", timeout=6000)
+                await pg.locator("#bell").click(); await pg.wait_for_timeout(300)
+                await pg.locator("#drawer [data-act]", has_text="Read alert").first.click()
+            else:
+                await pg.goto("about:blank"); await pg.goto("http://localhost/index.html#open=requests:" + rq["id"]); await pg.wait_for_selector(".rail", timeout=6000)
+            await pg.wait_for_timeout(400)
+            check(await pg.locator("#modal").count() == 0, how + ": the request does not open from the saved copy")
+            rq["step_index"] = st0 + 1 if st0 + 1 < len(rq["steps"]) else 0
+            rq["history"] = (rq.get("history") or []) + [{"at": "2026-12-24T00:00:00Z", "by": "s31", "action": "Approved", "note": "OTHER " + how}]
+            await release(pg, 900)
+            check(await pg.locator("#modal").count() == 1 and "OTHER " + how in await pg.locator("#modal").inner_text(), how + ": it opens with what the other person did")
+            await T.close_all(pg); await pg.wait_for_timeout(4300)
         # no signal during the refresh
         async def down(r): await r.abort("internetdisconnected")
         GATE["wait"] = None; await reopen(pg, "#projects"); await pg.wait_for_selector(".rail", timeout=6000)

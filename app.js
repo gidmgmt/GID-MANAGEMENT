@@ -47,7 +47,7 @@
     const fn = el && ACTS.get(el.dataset.act); if (!fn) return;
     e = e || null;
     // v127: the page shows the saved copy while the newest data loads. A button on it waits for the newest data (a second or two), so nobody acts on old figures
-    if (Store.warm && state.route !== "chat" && el.closest(".main") && !el.closest(".head, .tabs")) {
+    if (Store.warm && !el.closest(".rail, .tabbar, .tabs, .scrim, .head .menu-btn, #bell, .hinfo-b, .x") && !(state.route === "chat" && el.closest(".main"))) {
       if (runAct.wait) { runAct.wait = [fn, e, el]; return; }
       runAct.wait = [fn, e, el]; toast("Getting the newest data…");
       Store.warm.then(() => { const [f, ev, x] = runAct.wait; runAct.wait = null; OPENER = () => f(ev, x); try { f(ev, x); } finally { OPENER = null; } });
@@ -127,7 +127,7 @@
     },
     // ---------- v127 (speed, asked by Jack): open like a chat app: the saved copy first, the newest data right behind it ----------
     // warm = the promise of the newest data while the saved copy is on screen; saves and buttons wait for it.
-    warm: null, fullAt: "",
+    warm: null, fullAt: "", readNo: 0, readDone: 0,
     // what decides which data a person may read: his groups, tags and the company switches (prices, permissions). Not theme or alert choices
     accessKey(staffRow, settings) {
       return JSON.stringify([staffRow && [staffRow.id, staffRow.groups || "", staffRow.tags || "", staffRow.left_on || ""],
@@ -155,7 +155,9 @@
       db.chat_messages = []; db.chat_reactions = []; // chat reads its own rooms
       const at = this.dataAt; this.offlineAt = 0;
       const late = new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 20000));
-      this.warm = Promise.race([this.loadAllRemote(true), late])
+      const read = this.loadAllRemote(true);
+      read.then(() => { if (!this.warm && state.user) renderWhenFree(); }, () => {}); // it arrived after the 20 seconds
+      this.warm = Promise.race([read, late])
         .catch(() => { this.offlineAt = at; setTimeout(backOnline, 5000); }) // no signal: goes on as "Offline · showing data from"
         .then(() => {
           this.warm = null;
@@ -167,19 +169,20 @@
     // the alerts and the activity log are 85% of all data: only their new lines are read, except this person's own alerts (read marks, edits)
     async readNew(t, max) {
       const known = db[t].filter((r) => !r._pending), top = known.reduce((a, r) => (String(r.at || "") > a ? String(r.at) : a), "");
-      const from = new Date(Math.min(Date.parse(top) || 0, Date.parse(this.dataAt) || 0, Date.now()) - 3600000).toISOString(); // one hour back: phone clocks differ
-      const page = async (own) => {
+      const from = new Date(Math.min(Date.parse(top) || 0, Date.parse(this.dataAt) || 0, Date.now()) - 86400000).toISOString(); // one day back: phone clocks differ, and lines made with no internet arrive later
+      const page = async (own) => { // own: this person's alerts · "ann": announcement alerts of everyone ("Read by" count)
         let out = [];
         for (let i = 0; i < max; i += 1000) {
-          let q = this.client.from(t).select("*"); q = own ? q.eq("to_id", offWho()) : q.gt("at", from);
+          let q = this.client.from(t).select("*"); q = own === "ann" ? q.eq("tbl", "announcements") : own ? q.eq("to_id", offWho()) : q.gt("at", from);
           const r = await q.order("at", { ascending: false }).range(i, i + 999); if (r.error) return r;
           out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
         }
         return { data: out, error: null };
       };
-      const [fresh, mine] = await Promise.all([page(false), t === "notifications" ? page(true) : { data: [], error: null }]);
-      if (fresh.error || mine.error) return fresh.error ? fresh : mine;
-      const got = new Map(); fresh.data.concat(mine.data).forEach((r) => got.set(r.id, r));
+      const none = { data: [], error: null }, N = t === "notifications";
+      const [fresh, mine, ann] = await Promise.all([page(false), N ? page(true) : none, N ? page("ann") : none]);
+      const bad = [fresh, mine, ann].find((x) => x.error); if (bad) return bad;
+      const got = new Map(); fresh.data.concat(ann.data, mine.data).forEach((r) => got.set(r.id, r));
       const keep = db[t].filter((r) => !got.has(r.id) && !r._pendingNew && !(t === "notifications" && r.to_id === offWho() && mine.data.length < max));
       return { data: [...got.values(), ...keep].sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))), error: null };
     },
@@ -209,6 +212,7 @@
     // onlyNew (v127): alerts and the activity log bring only new lines; everything is still read in full at least every 12 hours
     async loadAllRemote(onlyNew) {
       const part = !!onlyNew && Date.now() - (Date.parse(this.fullAt) || 0) < 12 * 3600000 && Array.isArray(db.notifications) && Array.isArray(db.audit_log);
+      const no = ++this.readNo; // v127: a slow old read never replaces a newer one
       const keyWas = part ? this.accessKey(byId("staff", offWho()), db.app_settings) : "";
       // All tables are read at the same time (one round trip instead of 22 in a row)
       const names = Object.keys(TABLES).filter((t) => t !== "chat_messages" && t !== "chat_reactions" && t !== "push_subscriptions"); // v103: chat messages are read per room (newest 50), never all at once (v107: their reactions too). v112: push_subscriptions is server-only (rpc gid_push_*), never read here
@@ -245,16 +249,19 @@
         const st = res[names.indexOf("staff")], se = res[names.indexOf("app_settings")];
         if (!st.error && !se.error && this.accessKey(st.data.find((x) => x.id === offWho()), se.data) !== keyWas) { await SNAP.drop(offWho()); return this.loadAllRemote(); }
       }
+      if (no < this.readDone || signOut.busy) return;
+      const inPlace = !!this.warm || !!this.offlineAt;
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
         if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
-        db[names[i]] = this.warm ? this.sameRows(db[names[i]], data || []) : data || [];
+        db[names[i]] = inPlace ? this.sameRows(db[names[i]], data || []) : data || [];
       });
       // v64 fix: a person added to a project team twice (a double tap) is counted once everywhere (oldest row kept)
       { const seen = new Set(); db.project_members = (db.project_members || []).slice().sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || ""))).filter((m) => { const k = m.project_id + "|" + m.staff_id; if (seen.has(k)) return false; seen.add(k); return true; }); }
       // reports saved on this phone without internet stay visible until they are sent
       this.dataAt = nowIso(); this.offlineAt = 0;
+      this.readDone = no;
       if (!part) this.fullAt = this.dataAt;
       this.afterLoad();
       SNAP.later();
@@ -551,6 +558,10 @@
   const myApprovals = (u) => db.requests.filter((r) => r.status === "Pending" && approversFor(r).includes(u.id));
 
   async function decide(req, approve, note, extra) {
+    if (Store.warm) { // v127: never decide on the saved copy: wait for the newest request and check its step is still the same
+      const seen = req.step_index + "|" + req.status; await Store.warm; req = byId("requests", req.id) || req;
+      if (seen !== req.step_index + "|" + req.status) throw new Error("This request changed. Open it to check.");
+    }
     extra = extra || {};
     const u = me();
     const step = req.steps[req.step_index];
@@ -967,7 +978,7 @@
   // the person this phone's data belongs to (state.user is set only after the data is loaded)
   const offWho = () => state.user || (accountMode() && AUTH().staff_id) || "";
   const SNAP = {
-    ok: () => Store.mode === "supabase" && accountMode() && !!offWho(),
+    ok: () => !signOut.busy && Store.mode === "supabase" && accountMode() && !!offWho(),
     later() { if (!this.ok() || this.t) return; this.t = setTimeout(() => { this.t = 0; this.write(); }, 4000); }, // at most every 4 s, never pushed back by busy saving
     async write() {
       if (!this.ok() || !Store.dataAt || Store.warm) return;
@@ -996,7 +1007,7 @@
     if (!w || !w.staff_id) return null;
     const h = await tokHash(tok); return h && h === w.h ? w : null;
   }
-  async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } if (sid) await SNAP.drop(sid); }
+  async function forgetOffline(sid) { try { localStorage.removeItem(WHO_KEY); } catch (e) { /* ignore */ } clearTimeout(SNAP.t); SNAP.t = 0; if (sid) await SNAP.drop(sid); }
 
   // fields that say which step a record is at: an offline change to one of them is sent only if the step is still the same
   const STEP_FIELDS = ["status", "step_index", "stage", "proc_status", "client_status"];
@@ -1188,7 +1199,7 @@
       }
       if (Store.offlineAt) {
         const keep = Store.offlineAt;
-        try { Store.offlineAt = 0; await Store.loadAllRemote(); } catch (e) { Store.offlineAt = keep; return; }
+        try { await Store.loadAllRemote(); } catch (e) { Store.offlineAt = keep; return; } // v127: stays "offline" until the newest data is in, so a change made meanwhile keeps its step check
         if (!$("#modal")) render(); else queueRefresh();
       }
       await WQ.flush(true); flushOutbox(true);
@@ -3355,6 +3366,7 @@
   }
   const ago_ = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " d ago"; };
   function openRecord(tbl, id) {
+    if (Store.warm) { toast("Getting the newest data…"); Store.warm.then(() => openRecord(tbl, id)); return; } // v127
     const r = byId(tbl, id);
     const map = { requests: openRequest, purchase_orders: openPO, daily_reports: openDaily, documents: openDoc, tasks: openTask, claims: openClaim, invoices: openInvoice, defects: openDefect, safety: openSafety,
       inspections: openInspection, projects: openProject, staff: openPerson, stock_items: openItem, site_visits: openSvr,
@@ -4055,7 +4067,7 @@
         // v91: photos show a small spinning ring while they upload; no green tick for Reject / Remove / Delete windows
         const gals = form.querySelectorAll(".gallery, .photo-prev"); gals.forEach((g) => g.classList.add("ph-upl"));
         const noTick = /reject|remove|delete|withdraw|cancel|sign out|disable/i.test(title + " " + (submitLabel || "")); if (noTick) successTick.block = Date.now() + 600000;
-        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; const ok = await onSubmit(vals); if (ok !== false) { if (m._dropDraft) m._dropDraft(); closeModal(); render(); if (!noTick) successTick(); } } catch (err) { toast(err.message || String(err), true); }
+        try { UPLOAD_PROJECT = vals.project_id || state.project || ""; if (Store.warm) await Store.warm; const ok = await onSubmit(vals); if (ok !== false) { if (m._dropDraft) m._dropDraft(); closeModal(); render(); if (!noTick) successTick(); } } catch (err) { toast(err.message || String(err), true); }
         finally { if (noTick) successTick.block = 0; gals.forEach((g) => g.classList.remove("ph-upl")); }
         b.disabled = false; b.textContent = submitLabel || "Save";
       });
@@ -5068,7 +5080,8 @@
   }
   // a record card opens the record with the usual window (only if the person may open that part of the app)
   const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs" };
-  function chatOpenRec(rec) {
+  async function chatOpenRec(rec) {
+    if (Store.warm) { toast("Getting the newest data…"); await Store.warm; } // v127: never open a record from the saved copy
     const u = me(), mod = rec && Object.prototype.hasOwnProperty.call(CHAT_REC, rec.tbl) ? CHAT_REC[rec.tbl] : "";
     if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks and documents
     if (!navVisible(u, mod)) { toast("You cannot open this", true); return; }
