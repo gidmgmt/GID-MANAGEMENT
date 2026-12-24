@@ -706,25 +706,35 @@
   }
   // od: references → short private links (cached for 25 minutes), for pictures, links and backgrounds on screen and in PDFs
   const OD_CACHE = new Map(); // full reference ("od:…" or "gd:…") → { url, exp }
-  const isRef = (r) => /^(od|gd):/.test(String(r || ""));
+  // v122: photos and PDFs in Supabase storage are private too. The record keeps the same address as before; showing it asks the
+  // storage for a 30-minute link, which it gives only to signed-in staff (supabase/update-v122.sql).
+  const SB_FILE = new RegExp("^" + String((window.GID_CONFIG || {}).SUPABASE_URL || "-").trim().replace(/\/+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/storage/v1/object/public/" + BUCKET + "/([^?#]+)");
+  const sbPath = (r) => { const m = SB_FILE.exec(String(r || "")); if (!m) return ""; try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; } };
+  const isRef = (r) => /^(od|gd):/.test(String(r || "")) || !!sbPath(r);
   async function resolveRefs(refs) {
     const now = Date.now(), need = [...new Set(refs.map(String).filter(isRef))].filter((r) => !(OD_CACHE.get(r) && OD_CACHE.get(r).exp > now));
-    if (need.length && sessionToken()) { try {
-      const ids = need.filter((r) => r.startsWith("od:")).map((r) => r.slice(3));
-      const j = await filesCall("/sign", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ids, refs: need }) });
-      need.forEach((r) => { const url = (j.urls || {})[r] || (r.startsWith("od:") && (j.urls || {})[r.slice(3)]); if (url) OD_CACHE.set(r, { url, exp: now + 25 * 60000 }); });
+    const sb = need.filter(sbPath), cloud = need.filter((r) => !sbPath(r));
+    if (sb.length && sessionToken() && Store.client) for (let i = 0; i < sb.length; i += 100) { try {
+      const part = sb.slice(i, i + 100), { data } = await Store.client.storage.from(BUCKET).createSignedUrls(part.map(sbPath), 30 * 60);
+      (data || []).forEach((x, k) => { const url = (x && !x.error && x.signedUrl) || ""; OD_CACHE.set(part[k], { url, exp: now + (url ? 25 * 60000 : 60000) }); }); // refused or missing: asked again after a minute, not on every screen change
+    } catch (e) { /* shown as a broken picture; tried again next time */ } }
+    if (cloud.length && sessionToken()) { try {
+      const ids = cloud.filter((r) => r.startsWith("od:")).map((r) => r.slice(3));
+      const j = await filesCall("/sign", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ids, refs: cloud }) });
+      cloud.forEach((r) => { const url = (j.urls || {})[r] || (r.startsWith("od:") && (j.urls || {})[r.slice(3)]); if (url) OD_CACHE.set(r, { url, exp: now + 25 * 60000 }); });
     } catch (e) { /* shown as a broken picture; tried again next time */ } }
   }
   const odUrl = (ref) => { const c = OD_CACHE.get(String(ref)); return c ? c.url : ""; };
   async function resolveRef(url) { if (!isRef(url)) return url; await resolveRefs([url]); return odUrl(url) || url; }
+  const SB_PUB = "/storage/v1/object/public/" + BUCKET + "/", SB_SEL = ["src", "href", "style"].map((a) => `, [${a}*="${SB_PUB}"]`).join("");
   async function resolveRefsIn(root) {
-    const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"], [src^="gd:"], [href^="gd:"], [style*="gd:"]')];
+    const els = [...root.querySelectorAll('[src^="od:"], [href^="od:"], [style*="od:"], [src^="gd:"], [href^="gd:"], [style*="gd:"]' + SB_SEL)];
     if (!els.length) return;
-    const refs = []; const bg = /url\((['"]?)((?:od|gd):[^'")]+)\1\)/g;
-    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v)) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) refs.push(m[2]); });
+    const refs = []; const bg = /url\((['"]?)((?:(?:od|gd):|https:)[^'")]+)\1\)/g;
+    els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v)) refs.push(v); }); let m; const st = el.getAttribute("style") || ""; while ((m = bg.exec(st))) if (isRef(m[2])) refs.push(m[2]); });
     await resolveRefs(refs);
     els.forEach((el) => { ["src", "href"].forEach((a) => { const v = el.getAttribute(a); if (isRef(v) && odUrl(v)) el.setAttribute(a, odUrl(v)); });
-      const st = el.getAttribute("style") || ""; if (/(od|gd):/.test(st)) el.setAttribute("style", st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all))); });
+      const st = el.getAttribute("style") || ""; if (/(od|gd):/.test(st) || st.includes(SB_PUB)) { const nx = st.replace(bg, (all, q, ref) => (odUrl(ref) ? "url('" + odUrl(ref) + "')" : all)); if (nx !== st) el.setAttribute("style", nx); } });
   }
   if (typeof MutationObserver !== "undefined") {
     let odQ = 0;
@@ -1316,7 +1326,7 @@
   // ("The operation is insecure"). So every outside picture is fetched again as a fresh local copy before drawing.
   const pdfLocalUrls = [];
   async function pdfLocalImg(url) {
-    const u = String(url || "");
+    const u = String((await resolveRef(url)) || ""); // v122: private files (also staff photos in a PDF header) first get their short link
     if (!u || /^(data:|blob:)/.test(u)) return u;
     let abs; try { abs = new URL(u, location.href); } catch (e) { return u; }
     if (abs.origin === location.origin) return u;
@@ -6829,7 +6839,7 @@
         pg.drawText("SUPERSEDED · rev " + d.revision + " · do not use", { x: 24, y: H - 30, size: 13, font, color: P.rgb(0.78, 0.14, 0.12) }); }
       const blob = new Blob([await doc.save()], { type: "application/pdf" });
       pdfDeliver(blob, d.doc_no + "-rev" + d.revision + "-SUPERSEDED.pdf");
-    } catch (e) { toast("Could not add the mark: " + ((e && e.message) || e) + ". Opening the file.", true); const h = fileHref(d.file_url); if (h) window.open(h, "_blank", "noopener"); }
+    } catch (e) { toast("Could not add the mark: " + ((e && e.message) || e) + ". Opening the file.", true); const h = fileHref(await resolveRef(d.file_url)); if (h) window.open(h, "_blank", "noopener"); }
   }
   function docHistoryHtml(d) {
     const sib = docSiblings(d).sort((a, b) => Number(b.revision) - Number(a.revision));
@@ -12227,7 +12237,7 @@
     const mediaName = (t, r, i) => t === "documents" ? "Drawings/" + coSafe(r.doc_no + " rev " + (r.revision || 0)) + (i ? " (" + (i + 1) + ")" : "")
       : "Photos/" + (CO_NAMES[t] || t) + "/" + coSafe((r.report_date || r.rec_date || r.insp_date || String(r.created_at || "").slice(0, 10)) + " " + (r.session || r.ref_no || r.vo_no || "") + " " + staffName(r.author_id || r.raised_by || "").split(" ")[0] + " " + (i + 1));
     if (kind === "project") Object.entries(tables).forEach(([t, rows]) => rows.forEach((r) => photosOf(r).forEach((ref, i) => media.push({ ref, name: mediaName(t, r, i) }))));
-    const links = media.filter((m) => isRef(m.ref)).map((m) => m.name + "\t" + (String(m.ref).startsWith("gd:") ? "https://drive.google.com/file/d/" + String(m.ref).slice(3) + "/view" : m.ref)).join("\r\n");
+    const links = media.filter((m) => /^(od|gd):/.test(m.ref)).map((m) => m.name + "\t" + (String(m.ref).startsWith("gd:") ? "https://drive.google.com/file/d/" + String(m.ref).slice(3) + "/view" : m.ref)).join("\r\n");
     files.push({ name: "READ ME.txt", blob: new Blob([`GID Management System - close-out package\r\n${base}\r\nExported ${fmtDate(today())} by ${staffName(state.user)}\r\n\r\n1. Record book (PDF): read everything.\r\n2. Data (Excel): the same data, one sheet per topic.\r\n3. Photos / Drawings: the original files.\r\n4. Restore file: lets the System Admin put the data back into the app. No need to open it.\r\n` + (links ? "\r\nFiles kept in Google Drive:\r\n" + links + "\r\n" : "")], { type: "text/plain" }) });
     return { base, files, media, records: coCount(tables), tables };
   }
