@@ -1992,3 +1992,31 @@ Object.assign(window.GID_KM, {
 window.GID_KM_PATTERNS.unshift(
   [/^We sent a 6-digit code to (\S+@\S+)\. It works for 10 minutes\. Not there\? Look in Spam\.$/, (m) => "យើងបានផ្ញើលេខកូដ ៦ ខ្ទង់ទៅ " + m[1] + "។ ប្រើបាន ១០ នាទី។ មិនឃើញ? សូមមើលក្នុង Spam។"]
 );
+
+// v138: Settings → Backup
+Object.assign(window.GID_KM, {
+  "Backup": "ការចម្លងទុក", "Daily backup": "ការចម្លងទុកប្រចាំថ្ងៃ", "The backup is not on yet": "ការចម្លងទុកមិនទាន់បើកទេ",
+  "Make the recovery key first. It is the only key that opens the copies.": "សូមបង្កើតសោសង្គ្រោះជាមុនសិន។ វាជាសោតែមួយគត់ដែលបើកឯកសារចម្លងបាន។",
+  "Every night at 02:00 GID makes a locked copy of the database on Google Drive (30 days, and one copy a month). On Sundays the copy also goes to the Telegram of the person who made the recovery key.": "រៀងរាល់យប់ម៉ោង 02:00 GID ចម្លងទិន្នន័យដែលបានចាក់សោទុកនៅ Google Drive (30 ថ្ងៃ និងមួយច្បាប់ក្នុងមួយខែ)។ នៅថ្ងៃអាទិត្យ ឯកសារចម្លងក៏ផ្ញើទៅ Telegram របស់អ្នកដែលបានបង្កើតសោសង្គ្រោះដែរ។",
+  "Make the recovery key": "បង្កើតសោសង្គ្រោះ", "Make a new recovery key": "បង្កើតសោសង្គ្រោះថ្មី", "Only the MD or the System Admin can do this.": "មានតែ MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះដែលអាចធ្វើបាន។",
+  "The first copy is being made…": "កំពុងចម្លងលើកដំបូង…", "A new copy is being made…": "កំពុងចម្លងថ្មី…", "No good copy yet": "មិនទាន់មានឯកសារចម្លងល្អទេ",
+  "Back up now": "ចម្លងទុកឥឡូវនេះ", "Test a copy": "សាកល្បងឯកសារចម្លង", "The backup has started": "បានចាប់ផ្តើមចម្លងទុក",
+  "A copy was made a few minutes ago. Try again in 10 minutes.": "ទើបតែបានចម្លងប៉ុន្មាននាទីមុន។ សូមព្យាយាមម្តងទៀតក្នុង 10 នាទី។",
+  "Result": "លទ្ធផល", "Size": "ទំហំ", "Failed": "បរាជ័យ", "Working…": "កំពុងដំណើរការ…",
+  "This browser cannot make the key. Use Chrome on a computer.": "កម្មវិធីរុករកនេះមិនអាចបង្កើតសោបានទេ។ សូមប្រើ Chrome លើកុំព្យូទ័រ។",
+  "First save the key file, then choose it in step 2.": "សូមរក្សាទុកឯកសារសោជាមុន រួចជ្រើសរើសវានៅជំហានទី 2។",
+  "The daily backup is on. Keep the key file safe.": "បានបើកការចម្លងទុកប្រចាំថ្ងៃ។ សូមរក្សាឯកសារសោឱ្យមានសុវត្ថិភាព។", "Turn on the backup": "បើកការចម្លងទុក",
+  "✓ The key file is good.": "✓ ឯកសារសោត្រឹមត្រូវ។", "This is not the key file you just saved.": "នេះមិនមែនជាឯកសារសោដែលអ្នកទើបរក្សាទុកទេ។",
+  "Save the key file on this computer": "រក្សាទុកឯកសារសោលើកុំព្យូទ័រនេះ", "Save the key file": "រក្សាទុកឯកសារសោ", "Choose the file you just saved": "ជ្រើសរើសឯកសារដែលអ្នកទើបរក្សាទុក",
+  "Copy it to two USB sticks": "ចម្លងវាទៅ USB ពីរ", "and keep them in two safe places. Do not send it by chat or email.": "ហើយទុកនៅកន្លែងសុវត្ថិភាពពីរ។ កុំផ្ញើតាមសារ ឬអ៊ីមែល។",
+  "Without this file nobody can open the copies, also not your developer. Older copies still need their old key.": "បើគ្មានឯកសារនេះ គ្មាននរណាអាចបើកឯកសារចម្លងបានទេ សូម្បីអ្នកអភិវឌ្ឍន៍របស់អ្នក។ ឯកសារចម្លងចាស់ៗនៅតែត្រូវការសោចាស់។",
+  "Choose both files.": "សូមជ្រើសរើសឯកសារទាំងពីរ។", "The copy opens": "ឯកសារចម្លងបើកបាន", "Made": "បានបង្កើត", "All records": "កំណត់ត្រាទាំងអស់", "Test": "សាកល្បង",
+  "Choose a copy from Google Drive (GID Management → Backup) or Telegram, and your key file. They are only read on this device. Nothing is changed.": "ជ្រើសរើសឯកសារចម្លងពី Google Drive (GID Management → Backup) ឬ Telegram និងឯកសារសោរបស់អ្នក។ វាត្រូវបានអានតែលើឧបករណ៍នេះប៉ុណ្ណោះ។ គ្មានអ្វីផ្លាស់ប្តូរទេ។",
+  "Backup file (.gidbak)": "ឯកសារចម្លង (.gidbak)", "Key file": "ឯកសារសោ", "This is not a GID recovery key file.": "នេះមិនមែនជាឯកសារសោសង្គ្រោះ GID ទេ។", "This is not a GID backup file.": "នេះមិនមែនជាឯកសារចម្លង GID ទេ។",
+  "The copy did not open: the file is damaged or the key is wrong.": "ឯកសារចម្លងបើកមិនបាន៖ ឯកសារខូច ឬសោខុស។",
+  "Daily backup switched on": "បានបើកការចម្លងទុកប្រចាំថ្ងៃ", "Backup recovery key changed": "បានប្តូរសោសង្គ្រោះ"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Last good copy: (.+)$/, (m) => "ឯកសារចម្លងល្អចុងក្រោយ៖ " + m[1]], [/^Recovery key ([0-9A-F]{8})$/, (m) => "សោសង្គ្រោះ " + m[1]],
+  [/^This copy was locked with recovery key ([0-9A-F]{8})\. You chose key ([0-9A-F]{8})\.$/, (m) => "ឯកសារចម្លងនេះបានចាក់សោដោយសោសង្គ្រោះ " + m[1] + "។ អ្នកបានជ្រើសរើសសោ " + m[2] + "។"]
+);

@@ -12821,6 +12821,66 @@
       <p class="muted small">${gd || od ? "Only signed-in staff can open the files, through short private links." : "Connect Google Drive to keep photos and PDFs there instead. First make the Google client (steps in docs/GOOGLE-DRIVE-SETUP.md), then press Connect and sign in with the Google account for GID files."}</p>
       <div class="quick">${gBtn}${oBtn}${stop}</div></section>`;
   }
+  // v138 (asked by Jack): a locked copy of the database every night (update-v138.sql, Edge Function gid-backup). Only the recovery key file opens it.
+  const BK = { st: null, busy: false, err: "" };
+  const packLib = () => loadScript("supabase/functions/gid-backup/pack.js?v=" + (window.GID_VERSION || "0")).then(() => window.GID_PACK);
+  const bkSize = (n) => !n ? "" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  async function backupLoad() {
+    if (BK.busy) return; BK.busy = true;
+    try { const r = await authRpc("gid_backup_status", {}); BK.st = r.ok ? r : null; BK.err = r.ok ? "" : SERVER_MSG; }
+    catch (e) { BK.err = /gid_backup_status|schema cache/i.test(e.detail || "") ? "The database must be updated first (update-v138.sql)." : e.message; }
+    BK.busy = false; BK.at = Date.now(); if (state.route === "admin") swapCard(".bkcard", () => backupCard(me()));
+  }
+  function backupCard(u) {
+    if (!isAdminPage(u)) return "";
+    if (!BK.at || Date.now() - BK.at > 60000) AFTER.push(backupLoad);
+    const s = BK.st, head = `<section class="card health bkcard"><div class="card-head"><h2>Daily backup</h2>${s || BK.err ? btn("Check again", () => backupLoad()) : ""}</div>`;
+    if (!s) return head + `<p class="muted">${BK.err ? esc(BK.err) : "Checking…"}</p></section>`;
+    const row = (k, t, sub) => `<li class="${k}"><i>${k === "ok" ? "✓" : k === "no" ? "✕" : "…"}</i><span><b>${t}</b>${sub ? `<small>${sub}</small>` : ""}</span></li>`;
+    const about = `<p class="muted small">Every night at 02:00 GID makes a locked copy of the database on Google Drive (30 days, and one copy a month). On Sundays the copy also goes to the Telegram of the person who made the recovery key.</p>`;
+    if (!s.on) return head + `<ul class="tg-check">${row("no", "The backup is not on yet", "Make the recovery key first. It is the only key that opens the copies.")}</ul>${about}${s.can_key ? btn("Make the recovery key", bkMakeKey, "primary") : '<p class="muted small">Only the MD or the System Admin can do this.</p>'}</section>`;
+    const fresh = s.last_ok && Date.now() - new Date(s.last_ok).getTime() < 26 * 36e5, now = s.list[0] && !s.list[0].finished_at && Date.now() - new Date(s.list[0].started_at).getTime() < 9e5;
+    if (now) AFTER.push(() => { clearTimeout(BK.t); BK.t = setTimeout(() => { if (state.route === "admin") backupLoad(); }, 6000); });
+    return head + `<ul class="tg-check">${row(fresh ? "ok" : now ? "wait" : "no", s.last_ok ? `Last good copy: ${fmtDate(s.last_ok)} ${timeOf(s.last_ok)}` : now ? "The first copy is being made…" : "No good copy yet", s.last_ok && now ? "A new copy is being made…" : "")}
+      ${row("ok", `Recovery key ${esc(s.key_id)}`, `${esc(staffName(s.key_by))} · ${fmtDate(s.key_at)}`)}</ul>${about}
+      <div class="quick">${btn("Back up now", async () => { let r; try { r = await authRpc("gid_backup_now", {}); } catch (e) { return toast(e.message, true); }
+        if (!r.ok) return toast(r.error === "wait" ? "A copy was made a few minutes ago. Try again in 10 minutes." : SERVER_MSG, true); toast("The backup has started"); backupLoad(); }, "primary")}${btn("Test a copy", bkTest)}${s.can_key ? btn("Make a new recovery key", bkMakeKey, "small") : ""}</div>
+      <div class="tscroll bk-list">${table([
+        { label: "Date", get: (x) => `${fmtDate(x.started_at)} ${timeOf(x.started_at)}` },
+        { label: "Result", get: (x) => x.ok ? "Done" : x.finished_at || Date.now() - new Date(x.started_at).getTime() > 9e5 ? `<b class="st-bad">Failed</b>${x.note ? ` <small class="muted">${esc(x.note)}</small>` : ""}` : "Working…" },
+        { label: "Size", get: (x) => bkSize(x.bytes) }, { label: "Telegram", get: (x) => x.telegram ? "✓" : "—" }], s.list)}</div></section>`;
+  }
+  // The key is made in this browser. Only its public half goes to the server, and only after the person has shown that the file was really saved.
+  async function bkMakeKey() {
+    let P, k; try { P = await packLib(); k = await P.makeKey(); } catch (e) { return toast(e.message || "This browser cannot make the key. Use Chrome on a computer.", true); }
+    const name = "GID-recovery-key-" + k.id + ".txt"; let good = false;
+    formModal("Make the recovery key", [], async (v) => {
+      if (!good) throw new Error("First save the key file, then choose it in step 2.");
+      const r = await authRpc("gid_backup_set_key", { p_token: AUTH().token, p_password: v.bkp, p_public: k.public, p_id: k.id });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "locked" ? codeLocked(r) : SERVER_MSG);
+      BK.at = 0; toast("The daily backup is on. Keep the key file safe.");
+    }, "Turn on the backup", { noDraft: true, onReady: (m) => {
+      m._dirty = true; // an outside tap must not close this window: the key would be lost
+      m.querySelector("#bk-save").onclick = () => saveBlobNow(new Blob([P.keyFile(k, fmtDate(today()))], { type: "text/plain" }), name);
+      m.querySelector("#bk-file").onchange = async (e) => { const f = e.target.files[0], out = m.querySelector("#bk-ok"); good = false; if (!f) return;
+        try { const x = P.readKeyFile(await f.text()), probe = await P.lock({ made: "t", t: k.id }, k.public, k.id); good = (await P.open(probe, x)).t === k.id; } catch (er) { good = false; }
+        out.textContent = good ? "✓ The key file is good." : "This is not the key file you just saved."; out.className = good ? "ok-t" : "bad-t"; trNow(out.parentElement); };
+    }, extraHtml: `<ol class="bk-steps"><li><b>Save the key file on this computer</b><br><button type="button" class="btn" id="bk-save">Save the key file</button></li>
+      <li><b>Choose the file you just saved</b><br><input type="file" id="bk-file" accept=".txt,text/plain" aria-label="Key file"><div id="bk-ok" role="status"></div></li>
+      <li><b>Copy it to two USB sticks</b> and keep them in two safe places. Do not send it by chat or email.</li></ol>
+      <label class="field"><span>Your GID password</span><input type="password" name="bkp" required autocomplete="current-password"></label>
+      <p class="muted small">Without this file nobody can open the copies, also not your developer. Older copies still need their old key.</p>` });
+  }
+  function bkTest() {
+    formModal("Test a copy", [], async () => {
+      const a = $("#bk-a").files[0], b = $("#bk-b").files[0]; if (!a || !b) throw new Error("Choose both files.");
+      const P = await packLib(), d = await P.open(await a.arrayBuffer(), P.readKeyFile(await b.text())), n = (t) => Number((d.tables[t] || {}).n) || 0;
+      if (d.files) return void setTimeout(() => detail("The copy opens", [["Made", esc(fmtDate(d.made) + " " + timeOf(d.made))], ["Photos", Number(d.files.length) || 0]]), 0);
+      setTimeout(() => detail("The copy opens", [["Made", esc(fmtDate(d.made) + " " + timeOf(d.made))], ["Projects", n("public.projects")], ["Staff", n("public.staff")], ["Reports", n("public.daily_reports")], ["Requests", n("public.requests")], ["All records", Object.keys(d.tables).reduce((t, k) => t + n(k), 0)]]), 0);
+    }, "Test", { noDraft: true, extraHtml: `<p class="muted small">Choose a copy from Google Drive (GID Management → Backup) or Telegram, and your key file. They are only read on this device. Nothing is changed.</p>
+      <label class="field"><span>Backup file (.gidbak)</span><input type="file" id="bk-a"></label><label class="field"><span>Key file</span><input type="file" id="bk-b" accept=".txt,text/plain"></label>` });
+  }
   // v124 (decided by Jack): hide prices from site and design staff, with a switch (MD and System Admin)
   function priceBlockCard(u) {
     if (!canManagePerms(u)) return "";
@@ -13235,11 +13295,11 @@
   SCREENS.admin = (u) => {
     const sys = isAdminPage(u);
     if (!sys) return `<h1>Settings</h1><p class="muted">${canAnnounce(u) ? "Send announcements to staff." : "Project settings."}</p>${canAnnounce(u) ? annCard(u) : ""}${projectSettingsCard(u)}`; // HR: announcements; QS: project settings
-    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], canCloseout(u) ? [["closeout", "Close-out"]] : []);
+    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], Store.mode === "supabase" ? [["backup", "Backup"]] : [], canCloseout(u) ? [["closeout", "Close-out"]] : []);
     const go = (k) => { state.tab.settings = k; render(); };
     const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
     const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + priceBlockCard(u) + permEditor(u)
-      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : fileStorageCard(u) + dataCard();
+      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : cur === "backup" ? backupCard(u) : fileStorageCard(u) + dataCard();
     AFTER.push(() => { const on = document.querySelector(".st-tabs .tab.on"), bar = on && on.parentElement; if (on && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2); });
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
       ${settingsTiles(go)}<div class="st-tabs">${T.html}</div>${body}`;

@@ -2,3 +2,8 @@ tests/.libs/
 *.png
 __pycache__/
 v[0-9]*-*.png
+
+# v138: never commit a backup, a recovery key or a restore file
+*.gidbak
+GID-recovery-key-*
+restore.sql

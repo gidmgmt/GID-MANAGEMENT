@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 138
+- **A locked copy of the database every night** (asked by Jack): Settings → **Backup**. At 02:00 the copy goes to Google Drive (GID Management → Backup; the last 30 days and one copy a month stay). On Sundays it also goes to the Telegram of the person who made the recovery key.
+- The MD or the System Admin switches it on once: **Make the recovery key**, save the file, choose it again, GID password. The copies open only with that file. Keep it on two USB sticks.
+- **Back up now** makes a copy at once. **Test a copy** opens a copy on your own computer and shows what is inside. If a night fails, the MD, the System Admin and the backup admin get a Telegram message.
+- Order: run `supabase/update-v138.sql`, deploy the Edge Function `supabase/functions/gid-backup` with JWT check off, version 138 online, then make the recovery key. Everything about restoring: `docs/BACKUP.md`. To go back: `supabase/undo-v138.sql`.
+
 ## Version 137
 - **Voice messages in Chat show that they play** (asked by Jack): the play sign becomes a pause sign, the bars move and fill up, and the time runs. Tap again to pause, once more to go on. At the end it goes back to the play sign.
 - A voice message no longer stops by itself when its message is refreshed (for example when somebody reads it or reacts to it). Leaving the chat room stops it.
