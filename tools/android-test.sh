@@ -32,6 +32,24 @@ adb shell am kill $PKG; adb shell input keyevent KEYCODE_HOME; sleep 2; adb shel
 launch; sleep 20; shot 3-after-closed; R=$(resumed); echo "after closed: $R"
 echo "$R" | grep -q "$PKG/.MainActivity" || fail "GID did not open after Android closed it"
 gidpage || fail "GID page not shown after reopening"
+# 4b. 3.3: an answer nobody asked for comes back from a browser: GID stays on its sign-in page
+adb shell "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'gidapp://signin?code=fake&state=app.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"
+sleep 8; shot 4-answer; R=$(resumed); echo "after a sign-in answer: $R"
+echo "$R" | grep -q "$PKG/.MainActivity" || fail "the sign-in answer did not open GID"
+gidpage || fail "GID page not shown after a sign-in answer"
+# 4c. Continue with Telegram opens the browser (only when the website shows the button to the app)
+XY=$(tr '>' '\n' < $OUT/ui.xml | grep -m1 "Continue with Telegram" | grep -oE 'bounds="[^"]*"' | grep -oE '[0-9]+' | tr '\n' ' ')
+if [ -z "$XY" ]; then echo "sign-in buttons: not shown by the website yet"; else
+  set -- $XY; adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 12; shot 5-telegram; R=$(resumed); echo "after Continue with Telegram: $R"
+  echo "$R" | grep -q "com.android.chrome" || fail "Continue with Telegram did not open the browser"
+  launch; sleep 5
+fi
+# 4d. the answer comes when Android has closed GID meanwhile
+adb shell am force-stop $PKG; sleep 1
+adb shell "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'gidapp://signin?code=fake&state=app.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"
+sleep 15; R=$(resumed); echo "sign-in answer, GID was closed: $R"
+echo "$R" | grep -q "$PKG/.MainActivity" || fail "the sign-in answer did not start GID"
+gidpage || fail "GID page not shown after starting with a sign-in answer"
 # 5. phone Back on the start page leaves GID without closing it badly
 adb shell input keyevent KEYCODE_BACK; sleep 2
 # 6. no crash at any time

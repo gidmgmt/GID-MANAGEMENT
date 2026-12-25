@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 import androidx.webkit.JavaScriptReplyProxy;
@@ -67,7 +69,7 @@ public class MainActivity extends Activity {
     s.setLoadWithOverviewMode(true);
     s.setUseWideViewPort(true);
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-    s.setUserAgentString(s.getUserAgentString() + " GIDApp/3.2");
+    s.setUserAgentString(s.getUserAgentString() + " GIDApp/3.3");
     CookieManager.getInstance().setAcceptCookie(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
     setupBridge();
@@ -87,7 +89,7 @@ public class MainActivity extends Activity {
   private JavaScriptReplyProxy reply;   // the GID page that said hello last
   /** the page side: a small script the app adds to GID pages only (same calls as before, answered from a copy kept here) */
   static final String SHIM = "(function(){if(window.GIDNative||window.top!==window)return;var M=window.GIDNativeMsg;if(!M)return;"
-    + "var c={info:{app:'gid',v:'3.0',push:false},notify:'default',token:''};"
+    + "var c={info:{app:'gid',v:'3.3',push:false},notify:'default',token:''};"
     + "function post(o){try{M.postMessage(JSON.stringify(o));}catch(e){}}"
     + "M.onmessage=function(e){var d;try{d=JSON.parse(e.data);}catch(x){return;}"
     + "if(d.state){for(var k in d.state)c[k]=d.state[k];}"
@@ -95,7 +97,7 @@ public class MainActivity extends Activity {
     + "window.GIDNative={info:function(){return JSON.stringify(c.info);},notifyState:function(){return c.notify;},"
     + "pushToken:function(){post({op:'token'});return c.token;},askNotify:function(){post({op:'askNotify'});},"
     + "setBadge:function(n){post({op:'badge',n:n|0});},saveFile:function(b,n,m){post({op:'save',b:b,n:n,m:m});return true;},"
-    + "openExternal:function(u){post({op:'open',u:String(u)});}};post({op:'hello'});})();";
+    + "openExternal:function(u){post({op:'open',u:String(u)});},signIn:function(u){post({op:'signin',u:String(u)});}};post({op:'hello'});})();";
 
   private void setupBridge() {
     bridge = new GidBridge(this);
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
       case "badge": bridge.setBadge(m.optInt("n")); break;
       case "save": if (!bridge.saveFile(m.optString("b"), m.optString("n"), m.optString("m"))) toPage("save-failed", m.optString("n")); break;
       case "open": bridge.openExternal(m.optString("u")); break;
+      case "signin": openSignIn(m.optString("u")); break;
     }
   }
   private void sendState() {
@@ -135,10 +138,45 @@ public class MainActivity extends Activity {
     String u = i != null ? i.getStringExtra("url") : null;
     return (u != null && u.matches("^#[^\\s<>\"']*$")) ? u : "";
   }
-  private String startUrl(Intent i) { return HOME + hashOf(i); }
+  private String startUrl(Intent i) { String q = signInAnswer(i); return q.isEmpty() ? HOME + hashOf(i) : HOME + "?" + q; }
+
+  // ---- 3.3: Continue with Google / Telegram. Google refuses its sign-in inside an app window, so it opens in the phone's browser
+  // (a tab on top of GID). The GID website there hands the answer back with gidapp://signin?code=…&state=…
+  // The answer alone opens nothing: the page takes it only when it asked for it itself (state) and still holds the secret half (PKCE).
+  private void openSignIn(String url) {
+    Uri u = Uri.parse(url);
+    if (!"https".equals(u.getScheme()) || u.getUserInfo() != null || !("accounts.google.com".equals(u.getHost()) || "oauth.telegram.org".equals(u.getHost()))) return;
+    Bundle tab = new Bundle(); tab.putBinder("android.support.customtabs.extra.SESSION", null);   // a browser tab on top of GID; a plain browser window where that is not possible
+    Intent i = new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE).putExtras(tab);
+    String b = browser(); if (b != null) i.setPackage(b);   // straight to the phone's browser: no other app may offer itself for this page
+    try { startActivity(i); }
+    catch (ActivityNotFoundException e) { Toast.makeText(this, "Install a browser (for example Chrome) first.", Toast.LENGTH_LONG).show(); }
+  }
+  /** the phone's own browser; Chrome when none is chosen; null = let Android ask */
+  private String browser() {
+    Intent any = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).addCategory(Intent.CATEGORY_BROWSABLE);
+    ResolveInfo r = getPackageManager().resolveActivity(any, PackageManager.MATCH_DEFAULT_ONLY);
+    if (r != null && r.activityInfo != null && !"android".equals(r.activityInfo.packageName) && !r.activityInfo.name.contains("Resolver")) return r.activityInfo.packageName;
+    return getPackageManager().resolveActivity(any.setPackage("com.android.chrome"), 0) != null ? "com.android.chrome" : null;
+  }
+  /** "code=…&state=…" (or "error=…&state=…") of a gidapp://signin link, else "" */
+  private static String signInAnswer(Intent i) {
+    Uri u = i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? null : i.getData();
+    if (u == null || !u.isHierarchical() || !"gidapp".equals(u.getScheme()) || !"signin".equals(u.getHost())) return "";
+    String state = u.getQueryParameter("state"), code = u.getQueryParameter("code"), err = u.getQueryParameter("error");
+    if (state == null || !state.matches("app\\.[\\w-]{20,100}") || (code == null && err == null) || (code != null && code.length() > 2000)) return "";
+    return (code != null ? "code=" + Uri.encode(code) : "error=" + Uri.encode(err.length() > 60 ? "failed" : err)) + "&state=" + Uri.encode(state);
+  }
 
   @Override protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    String q = signInAnswer(i);
+    if (!q.isEmpty() && web != null) {   // the open page checks it; a page that is not ready yet gets it with its address
+      web.evaluateJavascript("window.GID_OAUTH?(GID_OAUTH.arrived?GID_OAUTH.arrived(" + GidBridge.js(q) + "):false):null", v -> {
+        if ((v == null || "null".equals(v)) && web != null) web.loadUrl(HOME + "?" + q);
+      });
+      return;
+    }
     String h = hashOf(i);
     if (!h.isEmpty() && web != null) web.evaluateJavascript("location.hash=" + GidBridge.js(h) + ";", null);
   }

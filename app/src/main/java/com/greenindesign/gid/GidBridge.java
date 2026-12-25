@@ -39,7 +39,7 @@ public class GidBridge {
   public String info() {
     try {
       JSONObject o = new JSONObject();
-      o.put("app", "gid"); o.put("v", "3.0"); o.put("push", GidMessaging.available(a));
+      o.put("app", "gid"); o.put("v", "3.3"); o.put("push", GidMessaging.available(a));
       return o.toString();
     } catch (Exception e) { return "{}"; }
   }
