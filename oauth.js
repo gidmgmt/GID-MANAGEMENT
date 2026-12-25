@@ -1,8 +1,8 @@
 /* GID Management System - v131 (chosen by Jack): Continue with Google / Continue with Telegram.
    This file only goes to Google / Telegram and back. Who may come in is decided by the database (supabase/update-v131.sql):
      GID_OAUTH.config()          which buttons are switched on (Edge Function gid-login)
-     GID_OAUTH.buttons(mode)     the two buttons; mode: in | up | link | code (instead of the code from Telegram)
-     GID_OAUTH.start(p, o)       leave for Google / Telegram; o = { mode, rem }, for mode code also { ch, admin }
+     GID_OAUTH.buttons(mode)     the two buttons; mode: in | up | link
+     GID_OAUTH.start(p, o)       leave for Google / Telegram; o = { mode, rem }
      GID_OAUTH.back              what this page came back with, or null: { p, mode, rem, code, verifier, nonce } or { p, mode, error }
      GID_OAUTH.arrived(qs)       called by the GID Android app (3.3) with the answer from the phone's browser
      GID_OAUTH.ticket(back)      the proof for the database (works once, 15 minutes)
@@ -46,7 +46,6 @@
     return config().then(function (c) {
       if (!c || !c[p]) throw new Error("off");
       var rec = { p: p, mode: o.mode, rem: o.rem !== false, state: (inApp() ? "app." : "") + rnd(), verifier: rnd(), nonce: rnd(), at: Date.now() };
-      if (o.mode === "code") { rec.ch = o.ch; rec.admin = !!o.admin; }
       if (!write(KEY, rec)) throw new Error("storage");
       return crypto.subtle.digest("SHA-256", new TextEncoder().encode(rec.verifier)).then(function (h) {
         var q = { client_id: c[p].id, redirect_uri: c.redirect, response_type: "code", scope: c[p].scope, state: rec.state, nonce: rec.nonce, code_challenge: b64(new Uint8Array(h)), code_challenge_method: "S256" };
@@ -65,10 +64,9 @@
     if (/^app\.[\w-]{43}$/.test(st) && !gidApp() && String(code || err).length <= 2000) { handover(st, code, err); return null; }
     if (!rec || rec.state !== st) return null;
     write(KEY, null);
-    var b = { p: rec.p, mode: rec.mode, rem: rec.rem }; if (rec.mode === "code") { b.ch = rec.ch; b.admin = !!rec.admin; }
-    if (Date.now() - rec.at > 15 * 60000) return Object.assign(b, { error: "failed" });
-    if (err) return Object.assign(b, { error: err === "access_denied" ? "cancel" : "failed" });
-    return Object.assign(b, { code: code, verifier: rec.verifier, nonce: rec.nonce });
+    if (Date.now() - rec.at > 15 * 60000) return { p: rec.p, mode: rec.mode, rem: rec.rem, error: "failed" };
+    if (err) return { p: rec.p, mode: rec.mode, rem: rec.rem, error: err === "access_denied" ? "cancel" : "failed" };
+    return { p: rec.p, mode: rec.mode, rem: rec.rem, code: code, verifier: rec.verifier, nonce: rec.nonce };
   }
   // In the phone's browser, for a sign-in that began in the GID app: give the answer to the app and nothing else (this page never uses it;
   // without the secret half inside the app it opens nothing). Chrome may want a tap, so there is always a button.

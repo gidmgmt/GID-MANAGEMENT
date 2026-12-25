@@ -1,4 +1,4 @@
-"""v130: code screen, backup codes, My devices. Fake Supabase (tests/fake_supabase.js), never the real database.
+"""v130: code screen, emergency code, My devices. Fake Supabase (tests/fake_supabase.js), never the real database.
 Run from the repo root:  python3 tests/test_v130_ui.py      (SHOTS=<folder> also saves pictures)
 """
 import asyncio, json, os, sys
@@ -40,7 +40,7 @@ async def route(r):
         elif name == "gid_sign_in_code": res = dict(OK, trust="MARK" + "0" * 60) if ST["code"] == "ok" else {"ok": False, "error": ST["code"]}
         else:
             res = {"gid_session": {"ok": True, "staff_id": "s33", "name": "Admin", "account_id": "a1", "login": "012345678", "must_change_password": False, "code_on": True, "backup_left": 2},
-                   "gid_backup_codes": {"ok": True, "codes": ["ABCDE-23456", "BBCDE-23456", "CBCDE-23456", "DBCDE-23456", "EBCDE-23456"]}, "device_beat": "active", "gid_sign_out_others": {"ok": True, "ended": 1}, "gid_sign_out": {"ok": True}, "gid_link_telegram": {"ok": True}, "telegram_status": {"ready": True, "bot": "gid_bot"}, "telegram_last_result": {"state": "none"}}.get(name, [])
+                   "device_beat": "active", "gid_sign_out_others": {"ok": True, "ended": 1}, "gid_sign_out": {"ok": True}, "gid_link_telegram": {"ok": True}, "telegram_status": {"ready": True, "bot": "gid_bot"}, "telegram_last_result": {"state": "none"}}.get(name, [])
         return await r.fulfill(body=json.dumps(res), content_type="application/json")
     return await harness.route(r)
 
@@ -89,15 +89,11 @@ async def main():
             ok(tag + ": sign out everywhere else", any(x[0] == "gid_sign_out_others" for x in CALLS))
             await pg.evaluate("document.querySelectorAll('#modal .x').forEach(x=>x.click())"); await pg.wait_for_timeout(500)
             ok(tag + ": no errors", not pg.errs, pg.errs); await ctx.close()
-        # backup codes + the mark is kept after signing out
+        # emergency code + the mark is kept after signing out
         ctx, pg = await ctx_(b); await start(pg); await pg.wait_for_selector("#gcode"); await pg.fill("#cc", "ABCDE-23456"); CALLS.clear(); await pg.click("#gcode .gate-go"); await pg.wait_for_selector(".rail", timeout=15000)
-        ok("a backup code goes the same way", CALLS[0][1].get("p_code") == "ABCDE23456", CALLS[0]); await pg.wait_for_timeout(900)
-        await pg.locator("header button:has(.av), .top button:has(.av)").first.click(); await pg.wait_for_selector(".acct-menu"); await pg.locator(".acct-menu button", has_text="Backup codes").click()
-        await pg.wait_for_selector("#mform"); await shot(pg, "backup-ask"); await pg.fill("[name=bcp]", "good1234"); await pg.click("#mform button[type=submit]"); await pg.wait_for_selector(".bcodes", timeout=5000); await shot(pg, "backup-codes")
-        ok("five codes are shown", await pg.locator(".bcodes li").count() == 5)
-        ok("the password is not kept on the device", "good1234" not in await pg.evaluate("JSON.stringify(localStorage)+JSON.stringify(sessionStorage)"))
-        ok("nor the codes", "BBCDE" not in await pg.evaluate("JSON.stringify(localStorage)+JSON.stringify(sessionStorage)"))
-        await pg.locator("#modal .btn.primary").click(); await pg.wait_for_timeout(400)
+        ok("an emergency code goes the same way", CALLS[0][1].get("p_code") == "ABCDE23456", CALLS[0]); await pg.wait_for_timeout(900)
+        await pg.locator("header button:has(.av), .top button:has(.av)").first.click(); await pg.wait_for_selector(".acct-menu"); ok("v136: no Backup codes button any more", not await pg.locator(".acct-menu button", has_text="Backup codes").count())
+        ok("the password is not kept on the device", "good1234" not in await pg.evaluate("JSON.stringify(localStorage)+JSON.stringify(sessionStorage)")); await pg.evaluate("document.querySelectorAll('#modal .x').forEach(x=>x.click())"); await pg.wait_for_timeout(400)
         # moving the own Telegram asks for the password
         await pg.locator("header button[aria-label*='otification'], .top button[aria-label*='otification']").first.click(); await pg.wait_for_selector("#drawer"); await pg.locator("#drawer .tabs .tab").last.click()
         await pg.wait_for_selector("#tgid", timeout=8000); CALLS.clear(); await pg.fill("#tgid", "512345678"); await pg.locator("#tgbox .tg-row button").click(); await pg.wait_for_selector("[name=tgp]", timeout=5000); await shot(pg, "telegram-password")
@@ -113,7 +109,7 @@ async def main():
         ok("shared computer (Remember off): it stays unknown", await pg.evaluate("localStorage.getItem('gid-trust')") is None); await ctx.close()
         # administrator screen, no Telegram
         ST["sent"] = False; ctx, pg = await ctx_(b); await pg.goto("http://localhost/index.html?admin"); await pg.wait_for_selector("#gad"); await pg.fill("#al", "012345678"); await pg.fill("#ap", "good1234"); await pg.click("#gad .gate-go"); await pg.wait_for_selector("#gcode")
-        ok("no Telegram: asks for a backup code, no 'send a new code'", "backup codes" in await pg.inner_text("#chow") and await pg.locator("#cnew").count() == 0)
+        ok("no Telegram: asks for the emergency code, no 'send a new code'", "emergency code" in await pg.inner_text("#chow") and await pg.locator("#cnew").count() == 0)
         await pg.click("#cback"); ok("back goes to the administrator screen", await pg.locator("#gad").count() == 1)
         await pg.fill("#al", "012345678"); await pg.fill("#ap", "good1234"); await pg.click("#gad .gate-go"); await pg.wait_for_selector("#gcode"); await pg.fill("#cc", "ABCDE-23456"); await pg.click("#gcode .gate-go"); await pg.wait_for_selector(".rail")
         ok("administrator lands on Settings", (await pg.evaluate("location.hash")) == "#admin"); await ctx.close(); ST["sent"] = True

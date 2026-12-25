@@ -10890,6 +10890,7 @@
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
     telegram: '<path d="M21.5 4.5 2.8 11.7c-.9.4-.9 1.6.1 1.9l4.6 1.4 1.8 5.4c.3.8 1.3 1 1.9.4l2.6-2.5 4.7 3.5c.7.5 1.7.1 1.9-.7l3-14.6c.2-1-.8-1.8-1.9-1.4z"/><path d="m8 15 10-8"/>',
     reset: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "Cable and wire": '<path d="M7 3v5a5 5 0 0 0 10 0V3M5 3h4M15 3h4M12 13v8"/>',
@@ -13308,9 +13309,9 @@
       ${untilTxt() ? `<p class="acct-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}
       ${soundToggleHtml(u)}
       <div id="push-box">${pushRowHtml(u)}</div>
-      <div id="ways-box"></div>
-      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("My devices", openMyDevices)}${A.code_on ? btn("Backup codes", openBackupCodes) : ""}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
-      waysFill(m.querySelector("#ways-box")); wireSoundToggle(m, u); wirePushToggle(m, u);
+      <div id="ways-box"></div><div id="cem-box"></div>
+      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("My devices", openMyDevices)}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
+      waysFill(m.querySelector("#ways-box")); codeEmailFill(m.querySelector("#cem-box")); wireSoundToggle(m, u); wirePushToggle(m, u);
       if (pushAccount(u)) { const had = PUSH.key; pushKeyLoad().then(() => { if (!!had !== !!PUSH.key) pushRepaint(u); }); }
     });
   }
@@ -13323,7 +13324,7 @@
     if (!r || !r.ok || !ps.length || !box.isConnected) return;
     box.innerHTML = `<h3 class="ways-h">Ways to sign in</h3><ul class="mydev ways">${ps.map((p) => { const h = have.find((x) => x.provider === p), n = O.names[p];
       return `<li>${O.icon[p]}<span><b class="notr">${n}</b><small class="muted${h ? " notr" : ""}">${h ? esc(h.label) : "Not connected"}</small></span>${h ? (r.no_password ? "" : btn("Remove", () => wayRemove(p), "danger small")) : on.includes(p) && !r.no_password ? btn("Connect", () => wayConnect(p), "small") : ""}</li>`; }).join("")}
-      <li>${svgI("lock")}<span><b>Phone and password</b><small class="muted">${r.no_password ? "No password yet. Ask HR or the System Admin for one." : "Always works"}</small></span></li></ul>${AUTH().code_on && on.includes("google") ? `<p class="small ${have.some((x) => x.provider === "google") ? "muted" : "warnline"}" id="ways-rec">${have.some((x) => x.provider === "google") ? "Lost phone or no Telegram? On a new phone, type your password, then continue with Google." : "Connect Google now. It lets you in with your password if you lose your phone or Telegram does not work."}</p>` : ""}`;
+      <li>${svgI("lock")}<span><b>Phone and password</b><small class="muted">${r.no_password ? "No password yet. Ask HR or the System Admin for one." : "Always works"}</small></span></li></ul>`;
     trNow(box);
   }
   async function wayConnect(p) {
@@ -13386,17 +13387,31 @@
       tgLast = {}; toast(chat ? "Telegram linked. Now press Send test message." : "Telegram unlinked"); setTimeout(() => openDrawer("set"), 0);
     }, "Save", { noDraft: true, extraHtml: '<p class="muted small">Your sign-in codes come to this Telegram.</p>' });
   }
-  // v130: one-time codes on paper, for when Telegram does not work (MD, System Admin, backup admin, HR)
-  function openBackupCodes() {
-    const left = Number(AUTH().backup_left) || 0;
-    formModal("Backup codes", [{ name: "bcp", label: "Your password", type: "password", required: true }], async (v) => {
-      const r = await authRpc("gid_backup_codes", { p_token: AUTH().token, p_password: v.bcp });
+  // v136: the address for the sign-in codes (MD, System Admin, backup admin, HR). Two steps: password and address, then the code sent to it.
+  async function codeEmailFill(box) {
+    if (!box || !AUTH().code_on) return;
+    let r = null; try { r = await authRpc("gid_my_code_email", { p_token: AUTH().token }); } catch (e) { return; }   // database before v136
+    if (!r || !r.ok || !r.on || !box.isConnected) return;
+    box.innerHTML = `<h3 class="ways-h">Sign-in codes</h3><ul class="mydev ways"><li>${svgI("mail")}<span><b>Email</b><small class="muted${r.email ? " notr" : ""}">${r.email ? esc(r.email) : "Not saved yet: codes go to Telegram"}</small></span>${btn(r.email ? "Change" : "Add email", () => codeEmailAsk(r.email || ""), "small")}</li></ul>
+      <p class="muted small">On a new phone or computer GID sends a code to this address. Telegram is the spare.</p>`;
+    trNow(box);
+  }
+  const codeLocked = (r) => "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes.";
+  function codeEmailAsk(now) {
+    formModal("Email for sign-in codes", [{ name: "cem", label: "Email address", type: "email", required: true, value: now || AUTH().login && /@/.test(AUTH().login) ? now || AUTH().login : "" }, { name: "cep", label: "Your GID password", type: "password", required: true }], async (v) => {
+      const em = String(v.cem || "").trim(), r = await authRpc("gid_code_email_ask", { p_token: AUTH().token, p_password: v.cep, p_email: em });
       if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
-      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes." : SERVER_MSG);
-      AUTH().backup_left = r.codes.length;
-      setTimeout(() => openModal("Your backup codes", `<p>Write these on paper and keep the paper in a safe place. They are shown only now.</p><ol class="bcodes notr">${r.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ol>
-        <p class="muted small">Each code works once, instead of the code from Telegram. Your password is still needed.</p><div class="form-actions"><button type="button" class="btn primary" data-act="${act(closeAllModals)}">I wrote them down</button></div>`), 0);
-    }, "Make 5 new codes", { noDraft: true, extraHtml: `<p class="muted small">On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, use the Google account you connected. Backup codes on paper are an extra way in; you do not have to make them.</p><p class="muted small">${left === 1 ? "You have 1 backup code left." : "You have " + left + " backup codes left."} Making new codes stops the old ones.</p>` });
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "bad_email" ? "Check the email address." : r.error === "locked" ? codeLocked(r) : SERVER_MSG);
+      setTimeout(() => codeEmailSet(em), 0);
+    }, "Send me a code", { noDraft: true, extraHtml: '<p class="muted small">Use your own email, the one you can also open when your phone is lost. Whoever opens it can read your codes.</p>' });
+  }
+  function codeEmailSet(em) {
+    formModal("Type the code from the email", [{ name: "cec", label: "Code", required: true }], async (v) => {
+      const r = await authRpc("gid_code_email_set", { p_token: AUTH().token, p_code: v.cec });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "code_wrong" ? "Wrong code. Check it and try again." : r.error === "code_old" ? "This code does not work any more. Close this window and send a new one." : SERVER_MSG);
+      toast("Email saved. Your sign-in codes go there now."); setTimeout(openAccountMenu, 0);
+    }, "Save", { noDraft: true, extraHtml: `<p class="muted small">We sent a code to <b class="notr">${esc(em)}</b>. Not there after a minute? Look in Spam.</p>` });
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
@@ -13418,7 +13433,7 @@
         }
         if (!r.ok) { try { const w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); if (w && w.staff_id) { await WQ.load(); await WQ.clear(w.staff_id); } await forgetOffline(w && w.staff_id); } catch (x) { /* ignore */ } // v95: signed out / disabled: the phone copy goes
           if (window.GID_SHOW_GATE) { window.GID_SHOW_GATE(r.error === "no_session" ? SIGNED_OUT_MSG : r.error === "disabled" || r.error === "rejected" ? "This account cannot sign in. Ask HR." : SIGNED_OUT_MSG); continue; } dropSession(); location.reload(); return new Promise(() => {}); }
-        Object.assign(A, { staff_id: r.staff_id, name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true, code_on: !!r.code_on, backup_left: r.backup_left });
+        Object.assign(A, { staff_id: r.staff_id, name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true, code_on: !!r.code_on });
         if (r.expires_at) A.expires_at = r.expires_at;
       }
       if (A.must_change_password) await mustChangeScreen();
@@ -13498,7 +13513,7 @@
       if (dayCheck()) return;
       if (!accountMode() || offlineNow()) return; last = Date.now();
       let r; try { r = await authRpc("gid_session", { p_token: AUTH().token }); } catch (e) { return; /* no internet: try again later */ }
-      if (r.ok) { AUTH().code_on = !!r.code_on; AUTH().backup_left = r.backup_left; }
+      if (r.ok) { AUTH().code_on = !!r.code_on; }
       if (r.ok && r.expires_at) AUTH().expires_at = r.expires_at;
       // the server ended the day's session (its clock may be a little ahead of this phone)
       if (!r.ok && (r.error === "expired" || (r.error === "no_session" && signInEnds() && Date.now() >= signInEnds() - 15 * 60000))) endForToday();

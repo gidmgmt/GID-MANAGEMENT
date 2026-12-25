@@ -147,41 +147,40 @@
     // v131: login "" = came with Google (no "Send a new code": Google is asked again)
     function showCode(r, login, pw, rem, admin) {
       var app = document.getElementById("app"), ch = r.challenge;
-      // v136: a connected Google account can stand in for the code. gOn: the Google button can be used here
-      var cur = r, gOn = false;
-      var how = function (x) { return x.sent ? "We sent a 6-digit code to your Telegram. It works for 10 minutes." : x.google && gOn ? "Telegram is not linked or not working. Continue with the Google account you connected." : x.backup ? "Telegram is not linked or not working. Type one of your backup codes." : "GID cannot send you a code. Ask the System Admin for a backup code."; };
+      // v136: the code comes by email; Telegram is the spare (x.via, x.to, x.telegram; an older database sends only by Telegram)
+      var how = function (x) { return x.via === "email" ? "We sent a 6-digit code to " + (x.to || "") + ". It works for 10 minutes. Not there? Look in Spam." : x.sent ? "We sent a 6-digit code to your Telegram. It works for 10 minutes." : x.backup ? "Type the emergency code from the System Admin." : "GID cannot send you a code. Ask the System Admin for an emergency code."; };
       app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>New phone or computer</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub lg-need" id="chow">' + how(r) + '</p>' +
-        '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>', "No Telegram? You can type a backup code here.") +
-        (login ? '' : '<p class="gate-note">No Telegram? Go back and sign in with your phone number and password first. Then Google can replace the code.</p>') +
+        '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>') +
         '<div class="gate-err" id="cerr" role="alert"></div><button class="btn primary gate-go" type="submit">Sign in</button>' +
-        '<p class="gate-note">' + (r.sent && login ? '<button type="button" class="gate-link" id="cnew">Send a new code</button> · ' : '') + '<button type="button" class="gate-link" id="cback">Back to sign in</button></p><div id="cgoo" hidden></div></form></div>');
+        '<p class="gate-note" id="ctgp"' + (r.telegram ? '' : ' hidden') + '><button type="button" class="gate-link" id="ctg">Send it to Telegram instead</button></p>' +
+        '<p class="gate-note">' + (r.sent && login ? '<button type="button" class="gate-link" id="cnew">Send a new code</button> · ' : '') + '<button type="button" class="gate-link" id="cback">Back to sign in</button></p></form></div>');
       window.GID_LOGIN.mount(app.querySelector(".lg"));
       var f = document.getElementById("gcode"), cc = document.getElementById("cc"), cerr = document.getElementById("cerr"), b = f.querySelector(".gate-go"), nw = document.getElementById("cnew"), busy = false;
       var over = function () { if (admin) showAdminGate(); else showGate(); };
       document.getElementById("cback").onclick = over;
-      var goo = document.getElementById("cgoo"), lock = function (on) { busy = on; b.disabled = on; if (nw) nw.disabled = on; var g = goo.querySelector("button"); if (g) g.disabled = on; };
-      var drawGoo = function () { goo.hidden = !(cur.google && gOn); say2(document.getElementById("chow"), how(cur)); };
-      if (OA) OA.config().then(function (c) {
-        if (!goo.isConnected || OA.on(c).indexOf("google") < 0) return;
-        gOn = true; goo.innerHTML = '<p class="lg-or"><span>or</span></p>' + OA.buttons({ google: c.google }, "code"); if (typeof window.translateNow === "function") window.translateNow(goo); drawGoo();
-        goo.querySelector("button").onclick = function () {
-          if (busy) return; lock(true); say2(cerr, "");
-          OA.start("google", { mode: "code", rem: rem, ch: ch, admin: !!admin }).then(function (w) { if (w === "app") lock(false); }).catch(function () { lock(false); say2(cerr, OA.why({ p: "google" }, null)); });
-        };
-      });
+      var tg = document.getElementById("ctg"), tgp = document.getElementById("ctgp");
+      var lock = function (on) { busy = on; b.disabled = on; tg.disabled = on; if (nw) nw.disabled = on; };
+      tg.onclick = function () {
+        if (busy) return; lock(true); say2(cerr, "");
+        callRpc("gid_code_telegram", { p_challenge: ch, p_info: devName() }).then(function (x) {
+          lock(false);
+          if (x && x.ok) { tgp.hidden = true; say2(document.getElementById("chow"), "We sent a code to your Telegram too. Type the one that arrives first."); cc.focus(); return; }
+          say2(cerr, x && x.error === "code_old" ? "This code does not work any more. Ask for a new one or sign in again." : x && x.error === "no_telegram" ? "Telegram is not linked or not working. Ask the System Admin for an emergency code." : SERVER_MSG);
+        }, function (x) { lock(false); say2(cerr, x && x.code === "server" ? SERVER_MSG : NET_MSG); });
+      };
       if (nw) nw.onclick = function () {
         if (busy) return; lock(true); say2(cerr, "");
         signCall(admin ? "gid_admin_sign_in" : "gid_sign_in", login, pw).then(function (x) {
           lock(false);
           if (x && x.ok && x.token) return signedIn(x, rem, admin);
-          if (x && x.error === "code") { ch = x.challenge; cur = x; cc.value = ""; cc.focus(); drawGoo(); return; }
+          if (x && x.error === "code") { ch = x.challenge; tgp.hidden = !x.telegram; cc.value = ""; cc.focus(); say2(document.getElementById("chow"), how(x)); return; }
           say2(cerr, x && x.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(x.minutes) || 15)) + " minutes." : SERVER_MSG);
         }, function (e) { lock(false); say2(cerr, e && e.code === "server" ? SERVER_MSG : NET_MSG); });
       };
       f.onsubmit = function (e) {
         e.preventDefault(); if (busy) return;
         var v = cc.value.replace(/[^0-9a-z]/gi, "");
-        if (v.length !== 6 && v.length !== 10) { say2(cerr, "Type the 6-digit code from Telegram, or a backup code."); cc.focus(); return; }
+        if (v.length !== 6 && v.length !== 10) { say2(cerr, "Type the 6-digit code."); cc.focus(); return; }
         lock(true); say2(cerr, "");
         callRpc("gid_sign_in_code", { p_challenge: ch, p_code: v, p_device: store("gid-device-id") || "", p_info: devName() }).then(function (x) {
           lock(false);
@@ -201,23 +200,16 @@
     // Back from Google / Telegram: ask the server who this is
     function showOauth(b) {
       oaShell("Signing in", '<p class="gate-sub lg-need" role="status">Checking with ' + OA.names[b.p] + '…</p>');
-      var out = b.admin ? showAdminGate : showGate;
       OA.ticket(b).then(function (t) {
-        // v136: the password was right before leaving; Google takes the place of the code
-        if (b.mode === "code") return callRpc("gid_sign_in_google", { p_challenge: b.ch || "", p_ticket: t, p_device: store("gid-device-id") || "", p_info: devName() }).then(function (r) {
-          if (r && r.ok && r.token) return signedIn(r, b.rem, b.admin);
-          var c = (r && r.error) || "";
-          out(c === "google_wrong" ? "This is not the Google account you connected to GID. Sign in again and choose the right one." : c === "code_old" || c === "ticket_old" ? "This took too long. Sign in again." : SERVER_MSG);
-        });
         return callRpc("gid_oauth_sign_in", { p_ticket: t, p_device: store("gid-device-id") || "", p_trust: store(TRUST) || "", p_info: devName() }).then(function (r) {
           if (r && r.ok && r.token) return signedIn(r, b.rem, false);
           var c = (r && r.error) || "";
           if (c === "code") return showCode(r, "", "", b.rem, false);
           if (c === "link") { var k = { ticket: t, provider: r.provider, label: r.label, name: r.name, phone: r.phone, email: r.email, rem: b.rem }; return b.mode === "up" ? showOauthNew(k) : showLink(k); }
           showGate(c === "pending" ? "Your account is waiting for approval by HR or the System Admin." : c === "rejected" || c === "disabled" ? "This account cannot sign in. Ask HR."
-            : c === "use_password" ? "On a new phone or computer, please sign in with your password or Google. Your sign-in code comes to Telegram." : SERVER_MSG);
+            : c === "password_first" || c === "use_password" ? "On a new phone or computer, please sign in with your phone number and password. Then GID sends you a code." : SERVER_MSG);
         });
-      }).catch(function (e) { out(e && e.code ? (e.code === "server" ? SERVER_MSG : NET_MSG) : OA.why(b, e)); });
+      }).catch(function (e) { showGate(e && e.code ? (e.code === "server" ? SERVER_MSG : NET_MSG) : OA.why(b, e)); });
     }
     // First time: the GID password once, then connected
     function showLink(k) {
@@ -284,7 +276,7 @@
       try { sessionStorage.setItem("gid-fresh-signin", "1"); } catch (e) { /* ignore */ }
       keep(SESSION_KEY, r.token, rem); drop(PASS_KEY); drop(PASS_DAY); keep("gid-gate-tab", "in", true);
       keep(SESSION_DAY, workDay(), rem); drop(SESSION_EXP);
-      window.GID_AUTH = { mode: "account", token: r.token, staff_id: r.staff_id, name: r.name, must_change_password: !!r.must_change_password, expires_at: r.expires_at, verified: true, remember: rem, admin: !!admin, code_on: !!r.code_on, backup_left: r.backup_left };
+      window.GID_AUTH = { mode: "account", token: r.token, staff_id: r.staff_id, name: r.name, must_change_password: !!r.must_change_password, expires_at: r.expires_at, verified: true, remember: rem, admin: !!admin, code_on: !!r.code_on };
       if (admin) { try { history.replaceState(null, "", location.pathname + "#admin"); } catch (e) { location.hash = "#admin"; } }
       document.getElementById("app").innerHTML = '<div class="setup card"><p>Loading…</p></div>'; window.GID_LOGIN.leave(); openGate();
     }

@@ -3490,9 +3490,6 @@ html[data-theme="dark"] .nc4 { color: #f0cd84; } html[data-theme="dark"] .nc5 { 
 .mydev .btn, .mydev .chip { flex: none; }
 /* v131: Ways to sign in */
 .ways-h { font-size: 15px; margin: 14px 0 0; } .ways li > span { flex: 1; min-width: 0; } .ways li > svg { flex: none; width: 22px; height: 22px; } .ways small { overflow-wrap: anywhere; }
-.bcodes { margin: 12px 0; padding-left: 26px; }
-.bcodes li { padding: 5px 0; }
-.bcodes code { font-size: 20px; font-weight: 700; letter-spacing: .1em; user-select: all; }
 
 /* v132 Bidding org charts */
 .modal.bid-modal { max-width: 1240px; }

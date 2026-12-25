@@ -1906,25 +1906,23 @@ window.GID_KM_PATTERNS.unshift(
 // v130: stronger sign-in, step 2 (code from Telegram, backup codes, My devices)
 Object.assign(window.GID_KM, {
   "New phone or computer": "ទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី", "We sent a 6-digit code to your Telegram. It works for 10 minutes.": "យើងបានផ្ញើលេខកូដ ៦ ខ្ទង់ទៅ Telegram របស់អ្នក។ ប្រើបានរយៈពេល ១០ នាទី។",
-  "GID cannot send you a code. Ask the System Admin for a backup code.": "GID មិនអាចផ្ញើលេខកូដទៅអ្នកបានទេ។ សូមសុំលេខកូដបម្រុងពីអ្នកគ្រប់គ្រងប្រព័ន្ធ។",
   "Link this Telegram": "ភ្ជាប់ Telegram នេះ",
   "Unlink Telegram": "ផ្តាច់ Telegram",
   "Use your own Telegram ID, not the ID of a group.": "សូមប្រើលេខ Telegram ID ផ្ទាល់ខ្លួន មិនមែនលេខរបស់ក្រុមទេ។",
   "Your sign-in codes come to this Telegram.": "លេខកូដចូលរបស់អ្នកនឹងមកដល់ Telegram នេះ។",
-  "Telegram is not linked or not working. Type one of your backup codes.": "Telegram មិនបានភ្ជាប់ ឬមិនដំណើរការ។ សូមវាយលេខកូដបម្រុងមួយរបស់អ្នក។", "Code": "លេខកូដ",
-  "No Telegram? You can type a backup code here.": "គ្មាន Telegram? អ្នកអាចវាយលេខកូដបម្រុងនៅទីនេះ។", "Send a new code": "ផ្ញើលេខកូដថ្មី",
-  "Type the 6-digit code from Telegram, or a backup code.": "សូមវាយលេខកូដ ៦ ខ្ទង់ពី Telegram ឬលេខកូដបម្រុង។", "Wrong code. Check it and try again.": "លេខកូដខុស។ សូមពិនិត្យ ហើយព្យាយាមម្តងទៀត។",
+  "Code": "លេខកូដ",
+  "Send a new code": "ផ្ញើលេខកូដថ្មី",
+  "Wrong code. Check it and try again.": "លេខកូដខុស។ សូមពិនិត្យ ហើយព្យាយាមម្តងទៀត។",
   "This code does not work any more. Ask for a new one or sign in again.": "លេខកូដនេះប្រើលែងបានហើយ។ សូមស្នើលេខកូដថ្មី ឬចូលម្តងទៀត។",
   "My devices": "ឧបករណ៍របស់ខ្ញុំ", "Phones and computers signed in with your account. One you do not know? Sign it out and change your password.": "ទូរស័ព្ទ និងកុំព្យូទ័រដែលបានចូលដោយគណនីរបស់អ្នក។ មានមួយដែលអ្នកមិនស្គាល់? សូមចាកចេញពីវា ហើយប្តូរពាក្យសម្ងាត់។",
   "Nothing here yet. Try again in a minute.": "មិនទាន់មានអ្វីទេ។ សូមព្យាយាមម្តងទៀតក្នុងមួយនាទី។", "Sign out everywhere else": "ចាកចេញពីកន្លែងផ្សេងទាំងអស់", "Signed out everywhere else.": "បានចាកចេញពីកន្លែងផ្សេងទាំងអស់។",
   "Every other phone and computer with your account must sign in again. This one stays signed in.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតដែលប្រើគណនីរបស់អ្នក ត្រូវចូលម្តងទៀត។ ឧបករណ៍នេះនៅតែចូលប្រើ។",
-  "Backup codes": "លេខកូដបម្រុង", "Your password": "ពាក្យសម្ងាត់របស់អ្នក", "Make 5 new codes": "បង្កើតលេខកូដថ្មី ៥", "Your backup codes": "លេខកូដបម្រុងរបស់អ្នក", "I wrote them down": "ខ្ញុំបានកត់ត្រាហើយ",
+  "Your password": "ពាក្យសម្ងាត់របស់អ្នក", "I wrote them down": "ខ្ញុំបានកត់ត្រាហើយ",
   "Write these on paper and keep the paper in a safe place. They are shown only now.": "សូមសរសេរលេខទាំងនេះលើក្រដាស ហើយទុកនៅកន្លែងមានសុវត្ថិភាព។ វាបង្ហាញតែពេលនេះទេ។",
   "Each code works once, instead of the code from Telegram. Your password is still needed.": "លេខកូដនីមួយៗប្រើបានម្តង ជំនួសលេខកូដពី Telegram។ នៅតែត្រូវការពាក្យសម្ងាត់របស់អ្នក។",
   "Change your own Telegram in My account. It asks for your password.": "សូមប្តូរ Telegram របស់អ្នកនៅក្នុង «គណនីរបស់ខ្ញុំ»។ វានឹងសួរពាក្យសម្ងាត់របស់អ្នក។", "Only this person can change this Telegram link.": "មានតែម្ចាស់គណនីប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Only this person, the MD or the System Admin can change this Telegram link.": "មានតែម្ចាស់គណនី MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Backup code used": "បានប្រើលេខកូដបម្រុង", "Backup codes made": "បានបង្កើតលេខកូដបម្រុង"
 });
 window.GID_KM_PATTERNS.unshift(
-  [/^You have (\d+) backup codes? left\. Making new codes stops the old ones\.$/, (m) => "អ្នកនៅសល់លេខកូដបម្រុង " + m[1] + "។ ការបង្កើតលេខកូដថ្មី ធ្វើឱ្យលេខកូដចាស់ប្រើលែងបាន។"]
 );
 
 // v131: sign in with Google or Telegram
@@ -1934,7 +1932,6 @@ Object.assign(window.GID_KM, {
   "Connect it once": "ភ្ជាប់តែម្តង", "Connect and sign in": "ភ្ជាប់ ហើយចូល", "I have no GID account": "ខ្ញុំមិនទាន់មានគណនី GID", "Phone number": "លេខទូរស័ព្ទ",
   "HR or the System Admin still approves every new account before it opens.": "HR ឬអ្នកគ្រប់គ្រងប្រព័ន្ធនៅតែត្រូវអនុម័តគណនីថ្មីនីមួយៗ មុនពេលប្រើបាន។",
   "This took too long. Go back and try again.": "ចំណាយពេលយូរពេក។ សូមត្រឡប់ក្រោយ ហើយព្យាយាមម្តងទៀត។",
-  "On a new phone or computer, please sign in with your password or Google. Your sign-in code comes to Telegram.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី សូមចូលដោយពាក្យសម្ងាត់ ឬ Google។ លេខកូដចូលរបស់អ្នកនឹងមកដល់ Telegram។",
   "Your other phones and computers will be signed out. If you connected Google or Telegram, connect it again after this.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតរបស់អ្នកនឹងត្រូវចាកចេញ។ បើអ្នកបានភ្ជាប់ Google ឬ Telegram សូមភ្ជាប់វាម្តងទៀតបន្ទាប់ពីនេះ។",
   "Every other phone and computer with your account must sign in again. This one stays signed in. If you connected Google or Telegram, connect it again after this.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតដែលប្រើគណនីរបស់អ្នក ត្រូវចូលម្តងទៀត។ ឧបករណ៍នេះនៅតែចូលប្រើ។ បើអ្នកបានភ្ជាប់ Google ឬ Telegram សូមភ្ជាប់វាម្តងទៀតបន្ទាប់ពីនេះ។",
   "Ways to sign in": "វិធីចូលប្រើ", "Not connected": "មិនទាន់ភ្ជាប់", "Connect": "ភ្ជាប់", "Phone and password": "លេខទូរស័ព្ទ និងពាក្យសម្ងាត់", "Always works": "ប្រើបានជានិច្ច",
@@ -1976,14 +1973,22 @@ window.GID_KM_PATTERNS.unshift(
   [/^Arrange layout · (BOC-\S+)$/, (m) => "រៀបចំប្លង់ · " + m[1]], [/^Edit · (BOC-\S+)$/, (m) => "កែប្រែ · " + m[1]], [/^Remove (BOC-\S+)\?$/, (m) => "លុប " + m[1] + "?"], [/^(BOC-\S+) removed$/, (m) => "បានលុប " + m[1]]
 );
 
-// v136: Google instead of the code from Telegram
+// v136: the sign-in code by email, Telegram as the spare
 Object.assign(window.GID_KM, {
-  "On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, use the Google account you connected. Backup codes on paper are an extra way in; you do not have to make them.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID សួររកលេខកូដពី Telegram របស់អ្នក។ បើ Telegram មិនដំណើរការ សូមប្រើគណនី Google ដែលអ្នកបានភ្ជាប់។ លេខកូដបម្រុងលើក្រដាសគ្រាន់តែជាវិធីបន្ថែម មិនចាំបាច់បង្កើតទេ។",
-  "Telegram is not linked or not working. Continue with the Google account you connected.": "Telegram មិនបានភ្ជាប់ ឬមិនដំណើរការ។ សូមបន្តជាមួយគណនី Google ដែលអ្នកបានភ្ជាប់។",
-  "No Telegram? Go back and sign in with your phone number and password first. Then Google can replace the code.": "គ្មាន Telegram? សូមត្រឡប់ក្រោយ ហើយចូលដោយលេខទូរស័ព្ទ និងពាក្យសម្ងាត់ជាមុនសិន។ បន្ទាប់មក Google អាចជំនួសលេខកូដបាន។",
-  "This is not the Google account you connected to GID. Sign in again and choose the right one.": "នេះមិនមែនជាគណនី Google ដែលអ្នកបានភ្ជាប់ជាមួយ GID ទេ។ សូមចូលម្តងទៀត ហើយជ្រើសគណនីត្រឹមត្រូវ។",
-  "This took too long. Sign in again.": "ចំណាយពេលយូរពេក។ សូមចូលម្តងទៀត។",
-  "Lost phone or no Telegram? On a new phone, type your password, then continue with Google.": "បាត់ទូរស័ព្ទ ឬគ្មាន Telegram? នៅលើទូរស័ព្ទថ្មី សូមវាយពាក្យសម្ងាត់ រួចបន្តជាមួយ Google។",
-  "Connect Google now. It lets you in with your password if you lose your phone or Telegram does not work.": "សូមភ្ជាប់ Google ឥឡូវនេះ។ វាជួយឱ្យអ្នកចូលបានជាមួយពាក្យសម្ងាត់ បើអ្នកបាត់ទូរស័ព្ទ ឬ Telegram មិនដំណើរការ។",
-  "Google used instead of the code": "បានប្រើ Google ជំនួសលេខកូដ"
+  "Type the emergency code from the System Admin.": "សូមវាយលេខកូដបន្ទាន់ដែលបានពីអ្នកគ្រប់គ្រងប្រព័ន្ធ។",
+  "GID cannot send you a code. Ask the System Admin for an emergency code.": "GID មិនអាចផ្ញើលេខកូដទៅអ្នកបានទេ។ សូមសុំលេខកូដបន្ទាន់ពីអ្នកគ្រប់គ្រងប្រព័ន្ធ។",
+  "Telegram is not linked or not working. Ask the System Admin for an emergency code.": "Telegram មិនបានភ្ជាប់ ឬមិនដំណើរការ។ សូមសុំលេខកូដបន្ទាន់ពីអ្នកគ្រប់គ្រងប្រព័ន្ធ។",
+  "Send it to Telegram instead": "ផ្ញើទៅ Telegram ជំនួសវិញ", "Type the 6-digit code.": "សូមវាយលេខកូដ ៦ ខ្ទង់។",
+  "We sent a code to your Telegram too. Type the one that arrives first.": "យើងបានផ្ញើលេខកូដទៅ Telegram របស់អ្នកផងដែរ។ សូមវាយលេខកូដណាដែលមកដល់មុន។",
+  "On a new phone or computer, please sign in with your phone number and password. Then GID sends you a code.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី សូមចូលដោយលេខទូរស័ព្ទ និងពាក្យសម្ងាត់។ បន្ទាប់មក GID ផ្ញើលេខកូដទៅអ្នក។",
+  "Sign-in codes": "លេខកូដសម្រាប់ចូល", "Email": "អ៊ីមែល", "Not saved yet: codes go to Telegram": "មិនទាន់រក្សាទុក៖ លេខកូដទៅ Telegram", "Add email": "បន្ថែមអ៊ីមែល", "Change": "ប្តូរ",
+  "On a new phone or computer GID sends a code to this address. Telegram is the spare.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID ផ្ញើលេខកូដទៅអាសយដ្ឋាននេះ។ Telegram ជាជម្រើសបម្រុង។",
+  "Email for sign-in codes": "អ៊ីមែលសម្រាប់លេខកូដចូល", "Email address": "អាសយដ្ឋានអ៊ីមែល", "Check the email address.": "សូមពិនិត្យអាសយដ្ឋានអ៊ីមែល។", "Send me a code": "ផ្ញើលេខកូដមកខ្ញុំ",
+  "Use your own email, the one you can also open when your phone is lost. Whoever opens it can read your codes.": "សូមប្រើអ៊ីមែលផ្ទាល់ខ្លួន ដែលអ្នកអាចបើកបានទោះបាត់ទូរស័ព្ទ។ អ្នកណាបើកអ៊ីមែលនេះបាន អាចអានលេខកូដរបស់អ្នក។",
+  "Type the code from the email": "សូមវាយលេខកូដពីអ៊ីមែល", "This code does not work any more. Close this window and send a new one.": "លេខកូដនេះលែងប្រើបានហើយ។ សូមបិទផ្ទាំងនេះ ហើយផ្ញើលេខកូដថ្មី។",
+  "Email saved. Your sign-in codes go there now.": "បានរក្សាទុកអ៊ីមែល។ លេខកូដចូលរបស់អ្នកនឹងទៅទីនោះ។", "We sent a code to": "យើងបានផ្ញើលេខកូដទៅ", ". Not there after a minute? Look in Spam.": "។ មិនឃើញក្រោយមួយនាទី? សូមមើលក្នុង Spam។",
+  "Emergency code used": "បានប្រើលេខកូដបន្ទាន់", "Email for sign-in codes saved": "បានរក្សាទុកអ៊ីមែលសម្រាប់លេខកូដចូល"
 });
+window.GID_KM_PATTERNS.unshift(
+  [/^We sent a 6-digit code to (\S+@\S+)\. It works for 10 minutes\. Not there\? Look in Spam\.$/, (m) => "យើងបានផ្ញើលេខកូដ ៦ ខ្ទង់ទៅ " + m[1] + "។ ប្រើបាន ១០ នាទី។ មិនឃើញ? សូមមើលក្នុង Spam។"]
+);

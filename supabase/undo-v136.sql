@@ -1,6 +1,10 @@
--- GID Management System - takes away update-v136.sql: the code from Telegram or a backup code only, as in version 131. Nobody is signed out.
--- The v136 app works with and without the update.
-drop function if exists public.gid_sign_in_google(text, text, text, text);
+-- GID Management System - takes away update-v136.sql: the code by Telegram or a backup code, as in version 131. Nobody is signed out.
+-- The v136 app works with and without the update (it has no screen to make backup codes). Saved addresses are forgotten.
+drop function if exists public.gid_code_telegram(text, text);
+drop function if exists public.gid_my_code_email(text);
+drop function if exists public.gid_code_email_ask(text, text, text);
+drop function if exists public.gid_code_email_set(text, text);
+drop function if exists public.gid_mail_hook(text);
 drop function if exists private.ask_code(uuid, boolean, boolean, text, text, boolean);
 create or replace function private.ask_code(p_account uuid, p_used_temp boolean, p_admin boolean, p_device text, p_info text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$
@@ -81,6 +85,69 @@ begin
   end if;
   return private.finish_sign_in(a.id, used_temp, p_admin, p_device, p_info, known, null);
 end $$;
+create or replace function public.gid_sign_in_code(p_challenge text, p_code text, p_device text, p_info text) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$
+declare c private.sign_in_codes%rowtype; a private.accounts%rowtype; t text := upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Za-z]', '', 'g')); good boolean := false; left_ int;
+begin
+  begin select * into c from private.sign_in_codes where id = p_challenge::uuid; exception when others then c.id := null; end;
+  if c.id is null then return jsonb_build_object('ok', false, 'error', 'code_old'); end if;
+  select * into a from private.accounts where id = c.account_id for update;   -- one try at a time for one account
+  select * into c from private.sign_in_codes where id = c.id;
+  if c.done_at is not null or c.tries >= 5 or c.created_at < now() - interval '10 minutes' or a.status <> 'active'
+     or c.pass_mark is distinct from md5(case when c.used_temp then a.temp_hash else a.pass_hash end) or (c.used_temp and coalesce(a.temp_expires, now()) <= now())
+     or not exists (select 1 from public.staff s where s.id = a.staff_id and s.left_on is null) or (c.admin and not private.is_admin_staff(a.staff_id)) then
+    return jsonb_build_object('ok', false, 'error', 'code_old');
+  end if;
+  update private.sign_in_codes set tries = tries + 1 where id = c.id;
+  if t ~ '^[0-9]{6}$' then
+    good := crypt(t, c.code_hash) = c.code_hash;
+  elsif length(t) = 10 then
+    update private.backup_codes set used_at = now() where account_id = a.id and used_at is null and (expires_at is null or expires_at > now()) and code_hash = private.token_hash(a.id::text || t);
+    good := found;
+    if good then
+      left_ := private.backup_left(a.id);
+      insert into public.audit_log (at, actor_id, action, tbl, record_id, summary) values (now(), a.staff_id, 'Backup code used', 'accounts', a.id::text, a.full_name || ' · ' || left_ || ' left');
+      perform private.tg_send((select telegram_chat_id from public.staff where id = a.staff_id), '🔐 <b>A backup code was used to sign in to your GID account.</b>' || E'\n' || left_ || ' left. Not you? Change your password now.');
+    end if;
+  end if;
+  if not good then
+    perform private.sign_in_note(a.id, 'wrong');
+    return jsonb_build_object('ok', false, 'error', case when c.tries + 1 >= 5 then 'code_old' else 'code_wrong' end);
+  end if;
+  update private.sign_in_codes set done_at = now() where account_id = a.id and done_at is null;
+  return private.finish_sign_in(a.id, c.used_temp, c.admin, p_device, p_info, null, true);
+end $$;
+create or replace function public.gid_backup_codes(p_token text, p_password text) returns jsonb
+language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$
+declare acc uuid := private.session_ready(p_token); a private.accounts%rowtype; codes text[] := '{}'; i int;
+begin
+  if acc is null then return jsonb_build_object('ok', false, 'error', 'no_session'); end if;
+  select * into a from private.accounts where id = acc for update;
+  if not private.needs_code(a.staff_id) then return jsonb_build_object('ok', false, 'error', 'not_allowed'); end if;
+  if (select count(*) from private.sign_in_log l where l.account_id = acc and l.result = 'wrong_current' and l.at > now() - interval '15 minutes') >= 5 then
+    return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', 15);
+  end if;
+  if crypt(coalesce(p_password, ''), a.pass_hash) <> a.pass_hash then
+    perform private.sign_in_note(acc, 'wrong_current');
+    return jsonb_build_object('ok', false, 'error', 'wrong');
+  end if;
+  delete from private.backup_codes where account_id = acc;
+  for i in 1..5 loop codes := codes || private.new_backup(acc, null); end loop;
+  update private.accounts set code_since = coalesce(code_since, now()) where id = acc;
+  insert into public.audit_log (at, actor_id, action, tbl, record_id, summary) values (now(), a.staff_id, 'Backup codes made', 'accounts', acc::text, a.full_name);
+  perform private.tg_send((select telegram_chat_id from public.staff where id = a.staff_id), '🔐 <b>New backup codes were made for your GID account.</b>' || E'\nNot you? Change your password now.');
+  return jsonb_build_object('ok', true, 'codes', to_jsonb(codes));
+end $$;
+drop function if exists private.mail_code(text, text, text, text);
+drop function if exists private.tg_code(text, text, text);
+drop function if exists private.six_digits();
+drop function if exists private.mail_mask(text);
+drop function if exists private.mail_on();
+drop table if exists private.code_emails;
+drop table if exists private.email_checks;
+alter table private.sign_in_codes drop column if exists via, drop column if exists code_hash2;
+delete from private.settings where key in ('mail_on', 'mail_hook_secret');
 revoke all on function private.ask_code(uuid, boolean, boolean, text, text) from public;
-alter table private.sign_in_codes drop column if exists pass_ok;
+revoke all on function public.gid_backup_codes(text, text) from public;
+grant execute on function public.gid_backup_codes(text, text) to anon, authenticated;
 notify pgrst, 'reload schema';
