@@ -73,6 +73,7 @@ try:
     db.must("update public.staff set telegram_chat_id = '' where id = 's30'"); clear(); r = pw("s30"); check(r["error"] == "code" and not r["sent"] and not r["backup"] and r["google"], "no Telegram and no backup codes: Google is offered", r)
     check(goog(r["challenge"], ticket("google", "G30"))["ok"], "and it lets them in")
     db.must("update private.accounts set code_since = null where staff_id = 's30'"); check(pw("s30")["error"] == "code", "Google connected but never typed a code: the password alone is not enough")
+    link(ba["token"], "google", "G30"); r = one("google", "G30"); check(r["error"] == "code" and "token" not in r and goog(r["challenge"], ticket("google", "G30"))["error"] == "code_old", "and Google alone is not enough either", r)
     clear(); [pw("s35") for _ in range(6)]; r = pw("s35"); check(r["error"] == "code" and not r["sent"] and r["google"], "six codes in an hour: no more codes, Google still works", r); check(goog(r["challenge"], ticket("google", "G35"))["ok"], "so nobody can shut a person out")
     [pw("s13") for _ in range(2)]; db.must("delete from private.identities where account_id = '%s'" % acc["s35"]); check(pw("s35")["error"] == "locked", "without Google: wait, as before"); clear()
 
@@ -83,6 +84,10 @@ try:
     r = pw("s01", "Temp1234"); x = goog(r["challenge"], ticket("google", "G01")); check(x["ok"] and x["must_change_password"], "temporary password and Google: in, a new password is asked", x)
     check(count("private.identities where account_id = '%s'" % acc["s01"]) == 0, "after a new password Google is connected again")
     link(ba["token"], "google", "G30"); r = pw("s30"); db.must("update private.accounts set pass_hash = extensions.crypt('Other999', extensions.gen_salt('bf', 4)) where staff_id = 's30'"); check(goog(r["challenge"], ticket("google", "G30"))["error"] == "code_old", "the password changed in between: the request is dead")
+
+    # ---- an earlier file run again by mistake: sign-in keeps working ----
+    clear(); ok, _, e = db.run(read("update-v130.sql")); check(ok and pw("s35")["error"] == "code", "update-v130.sql again: the code still works", e)
+    ok, _, e = db.run(read("update-v131.sql") + read("update-v136.sql")); check(ok and pw("s35")["error"] == "code", "then the later files again", e)
 
     # ---- back to version 131 and again ----
     ok, _, e = db.run(read("undo-v136.sql")); check(ok, "undo-v136.sql runs", e); clear()

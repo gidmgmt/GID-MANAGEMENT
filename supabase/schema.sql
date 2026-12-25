@@ -6175,6 +6175,7 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select coalesce(nullif(btrim(left(regexp_replace(coalesce(p_info, ''), '[^[:alnum:] ·()]', '', 'g'), 60)), ''), 'unknown device')
 $$;
 
+drop function if exists private.ask_code(uuid, boolean, boolean, text, text, boolean);   -- the form of update-v136.sql: run that file again after this one
 -- Send a code. Returns the answer for the app, or null when this person never used a code and has no way to receive one yet.
 create or replace function private.ask_code(p_account uuid, p_used_temp boolean, p_admin boolean, p_device text, p_info text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$
@@ -6936,7 +6937,7 @@ begin
       || E'\n<b>Not you?</b> Somebody knows your password: change it in GID now.'
       || E'\n\nលេខកូដចូល GID៖ <code>' || code || '</code> ប្រើបាន ១០ នាទី។ កុំប្រាប់អ្នកណាឱ្យសោះ។ បើមិនមែនជាអ្នក សូមប្តូរពាក្យសម្ងាត់ភ្លាម។');
   end if;
-  if not sent and not has_backup and not has_google and a.code_since is null then return null; end if;
+  if not sent and not has_backup and not has_google and a.code_since is null and (p_pass or a.no_password) then return null; end if;   -- came with Google only: the password is asked first
   if not sent then code := encode(gen_random_bytes(16), 'hex'); end if;   -- only a backup code or Google can answer
   insert into private.sign_in_codes (account_id, code_hash, used_temp, admin, pass_mark, sent, pass_ok)
   values (a.id, crypt(code, gen_salt('bf', 6)), p_used_temp, p_admin, mark, sent, p_pass) returning id into ch;

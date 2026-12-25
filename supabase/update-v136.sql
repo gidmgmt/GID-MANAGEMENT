@@ -32,7 +32,7 @@ begin
       || E'\n<b>Not you?</b> Somebody knows your password: change it in GID now.'
       || E'\n\nលេខកូដចូល GID៖ <code>' || code || '</code> ប្រើបាន ១០ នាទី។ កុំប្រាប់អ្នកណាឱ្យសោះ។ បើមិនមែនជាអ្នក សូមប្តូរពាក្យសម្ងាត់ភ្លាម។');
   end if;
-  if not sent and not has_backup and not has_google and a.code_since is null then return null; end if;
+  if not sent and not has_backup and not has_google and a.code_since is null and (p_pass or a.no_password) then return null; end if;   -- came with Google only: the password is asked first
   if not sent then code := encode(gen_random_bytes(16), 'hex'); end if;   -- only a backup code or Google can answer
   insert into private.sign_in_codes (account_id, code_hash, used_temp, admin, pass_mark, sent, pass_ok)
   values (a.id, crypt(code, gen_salt('bf', 6)), p_used_temp, p_admin, mark, sent, p_pass) returning id into ch;
