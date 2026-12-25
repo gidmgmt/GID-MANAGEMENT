@@ -116,6 +116,7 @@ language sql immutable set search_path = pg_catalog, pg_temp as $$
   select coalesce(nullif(btrim(left(regexp_replace(coalesce(p_info, ''), '[^[:alnum:] ·()]', '', 'g'), 60)), ''), 'unknown device')
 $$;
 
+drop function if exists private.ask_code(uuid, boolean, boolean, text, text, boolean);   -- the form of update-v136.sql: run that file again after this one
 -- Send a code. Returns the answer for the app, or null when this person never used a code and has no way to receive one yet.
 create or replace function private.ask_code(p_account uuid, p_used_temp boolean, p_admin boolean, p_device text, p_info text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$

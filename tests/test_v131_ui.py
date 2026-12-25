@@ -100,7 +100,7 @@ async def main():
         await pg.fill("#wj", "Site"); await pg.click("#gnw .gate-go"); await pg.wait_for_selector("#gin"); ok("waits for approval", "Request sent" in await pg.inner_text("#gmsg") and said("gid_oauth_sign_up")[0]["p_note"] == "Site"); await ctx.close()
 
         # ---- messages ----
-        for ans, text in (({"ok": False, "error": "pending"}, "waiting for approval"), ({"ok": False, "error": "use_password"}, "sign in with your password or Google"), ({"ok": False, "error": "disabled"}, "cannot sign in")):
+        for ans, text in (({"ok": False, "error": "pending"}, "waiting for approval"), ({"ok": False, "error": "use_password"}, "sign in with your phone number and password"), ({"ok": False, "error": "disabled"}, "cannot sign in")):
             ANS["gid_oauth_sign_in"] = ans; ctx, pg = await page(); await pg.wait_for_selector(T); q = await away(pg, T); await back(pg, q); await pg.wait_for_selector("#gin"); ok("message: " + ans["error"], text in await pg.inner_text("#gmsg")); await ctx.close()
         ANS.pop("gid_oauth_sign_in"); ctx, pg = await page(); await pg.wait_for_selector(G); q = await away(pg, G); await pg.goto(APP + "?error=access_denied&state=" + q["state"]); await pg.wait_for_selector("#gin"); ok("cancelled at Google", "did not finish" in await pg.inner_text("#gmsg"))
         CALLS.clear(); q = await away(pg, G); await pg.goto(APP + "?code=EVIL&state=other"); await pg.wait_for_selector("#gin"); await pg.wait_for_timeout(500); ok("an answer this phone did not ask for is ignored", not said("exchange") and "EVIL" not in pg.url)
