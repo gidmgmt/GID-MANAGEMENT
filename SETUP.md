@@ -168,6 +168,10 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 139 (database only)
+- **The app can no longer delete records** (asked by Jack). GID always kept history by marking records as removed; now the database refuses a real delete too, for everybody. Taking somebody off a project team, removing a holiday, Close-out and "Delete forever" of a site assessment work as before. Staff notice nothing.
+- Database: run `supabase/update-v139.sql`. To go back: `supabase/undo-v139.sql`.
+
 ## Version 138
 - **A locked copy of the database every night** (asked by Jack): Settings → **Backup**. At 02:00 the copy goes to Google Drive (GID Management → Backup; the last 30 days and one copy a month stay). On Sundays it also goes to the Telegram of the person who made the recovery key.
 - The MD or the System Admin switches it on once: **Make the recovery key**, save the file, choose it again, GID password. The copies open only with that file. Keep it on two USB sticks.
