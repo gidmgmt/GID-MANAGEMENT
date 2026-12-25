@@ -2588,7 +2588,7 @@
   // Every save is logged. The people concerned by it get one notification per action (several saves from one tap are merged).
   const NOTE_MODULE = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily",
     documents: "docs", tasks: "projects", projects: "projects", project_members: "projects", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance",
-    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "admin" };
+    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin" };
   const NOTE_ICON = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily", documents: "docs",
     tasks: "projects", projects: "projects", project_members: "people", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance", defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "megaphone" };
   const PREF_LABEL = { mine: "Only things for me", projects: "Everything on my projects", all: "Everything in the company" };
@@ -3450,6 +3450,7 @@
     if (tbl === "welcome") { const st = byId("staff", id); if (st) return openPerson(st); }
     if (tbl === "medal_awards") { const st = byId("staff", r ? r.staff_id : String(id).replace(/^md-(s\d+|[^-]+)-.*$/, "$1")); if (st) return openPerson(st); }
     if (tbl === "accounts") { state.tab.people = "accounts"; ACC.loaded = false; if (state.route === "people" && (location.hash || "").replace(/^#\/?/, "") === "people") render(); else go("people"); return; }
+    if (tbl === "device_sessions") return openMyDevices(); // v130
     if (tbl === "stock_moves" && r) return openItem(byId("stock_items", r.item_id));
     if (tbl === "project_members" && r) return openProject(byId("projects", r.project_id));
     if (tbl === "invoices" && r) return openInvoice(r);
@@ -3530,6 +3531,7 @@
         <button class="btn primary" data-act="${act(async () => {
           const v = $("#tgid").value.replace(/\s+/g, "");
           if (v && !/^-?[0-9]{5,15}$/.test(v)) return toast("The Telegram ID is only numbers, like 512345678. Do not use your @username or phone number.", true);
+          if (Store.mode === "supabase" && AUTH().code_on && v !== chat) return linkMyTelegram(v); // v130: sign-in codes go there, so the password is asked
           await Store.update("staff", u.id, { telegram_chat_id: v }); // no alert to others for this
           tgLast = {}; toast(v ? "Telegram linked. Now press Send test message." : "Telegram unlinked"); openDrawer("set");
         })}">Save</button></div>
@@ -12924,7 +12926,7 @@
     let d = res.data; if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { /* keep */ } }
     return d && typeof d === "object" ? d : { ok: false, error: "server" };
   }
-  window.GID_AUTH_API = { rpc: authRpc };
+  window.GID_AUTH_API = { rpc: authRpc, device: () => deviceInfo().name };
   try { window.dispatchEvent(new CustomEvent("gid:auth-ready")); } catch (e) { /* ignore */ }
 
   function dropSession() { if (window.GID_DROP_SESSION) window.GID_DROP_SESSION(); else { try { localStorage.removeItem("gid-session"); sessionStorage.removeItem("gid-session"); } catch (e) { /* ignore */ } } }
@@ -13018,10 +13020,56 @@
       ${untilTxt() ? `<p class="acct-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}
       ${soundToggleHtml(u)}
       <div id="push-box">${pushRowHtml(u)}</div>
-      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
+      <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("My devices", openMyDevices)}${A.code_on ? btn("Backup codes", openBackupCodes) : ""}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
       wireSoundToggle(m, u); wirePushToggle(m, u);
       if (pushAccount(u)) { const had = PUSH.key; pushKeyLoad().then(() => { if (!!had !== !!PUSH.key) pushRepaint(u); }); }
     });
+  }
+  // v130: my own phones and computers; each can be signed out from here (the database ends its sign-in)
+  async function openMyDevices() {
+    const box = () => {
+      const u = me(), now = deviceId(), list = DEV.list.filter((d) => d.staff_id === u.id && d.status === "active").sort((a, b) => (b.id === now) - (a.id === now) || String(b.last_seen || "").localeCompare(String(a.last_seen || "")));
+      return `<p class="muted small">Phones and computers signed in with your account. One you do not know? Sign it out and change your password.</p>
+        <ul class="mydev">${list.map((d) => `<li><span><b>${devIcon(d)} ${esc(d.label || d.device_name)}</b><small class="muted">${d.id === now ? "This device" : esc(agoTxt(d.last_seen))}${d.first_seen ? " · " + fmtDate(d.first_seen) : ""}</small></span>${d.id === now ? '<span class="chip g">This device</span>' : btn("Sign out", async () => {
+          try { await devUpdate(d.id, { status: "signed out", ended_at: nowIso(), ended_by: u.id }); toast("Device signed out."); } catch (e) { toast(e.message, true); await devLoad(true); }
+          paint();
+        }, "danger small")}</li>`).join("") || '<li class="muted">Nothing here yet. Try again in a minute.</li>'}</ul>
+        <div class="form-actions">${btn("Change password", openChangePassword)}${accountMode() ? btn("Sign out everywhere else", endMine, "danger") : ""}</div>`;
+    };
+    let host = null;
+    const paint = () => { if (host && host.isConnected) { host.innerHTML = box(); if (typeof translateNow === "function") translateNow(host); } };
+    const endMine = () => formModal("Sign out everywhere else", [], async () => {
+      const r = await authRpc("gid_sign_out_others", {});
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(SERVER_MSG);
+      await devLoad(true); toast("Signed out everywhere else."); setTimeout(paint, 0);
+    }, "Sign out", { noDraft: true, extraHtml: '<p class="muted small">Every other phone and computer with your account must sign in again. This one stays signed in.</p>' });
+    openModal("My devices", '<div id="mydev"><p class="muted">Loading…</p></div>', (m) => { host = m.querySelector("#mydev"); });
+    try { await devLoad(true); } catch (e) { /* shows what is known */ }
+    paint();
+  }
+  // v130: people who sign in with a code give their password to move their Telegram (the database asks for it too)
+  function linkMyTelegram(chat) {
+    closeDrawer();   // it would cover the window
+    formModal(chat ? "Link this Telegram" : "Unlink Telegram", [{ name: "tgp", label: "Your password", type: "password", required: true }], async (v) => {
+      const r = await authRpc("gid_link_telegram", { p_token: AUTH().token, p_password: v.tgp, p_chat: chat });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "bad_chat" ? "Use your own Telegram ID, not the ID of a group." : r.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes." : SERVER_MSG);
+      const s = byId("staff", me().id); if (s) s.telegram_chat_id = chat;
+      tgLast = {}; toast(chat ? "Telegram linked. Now press Send test message." : "Telegram unlinked"); setTimeout(() => openDrawer("set"), 0);
+    }, "Save", { noDraft: true, extraHtml: '<p class="muted small">Your sign-in codes come to this Telegram.</p>' });
+  }
+  // v130: one-time codes on paper, for when Telegram does not work (MD, System Admin, backup admin, HR)
+  function openBackupCodes() {
+    const left = Number(AUTH().backup_left) || 0;
+    formModal("Backup codes", [{ name: "bcp", label: "Your password", type: "password", required: true }], async (v) => {
+      const r = await authRpc("gid_backup_codes", { p_token: AUTH().token, p_password: v.bcp });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes." : SERVER_MSG);
+      AUTH().backup_left = r.codes.length;
+      setTimeout(() => openModal("Your backup codes", `<p>Write these on paper and keep the paper in a safe place. They are shown only now.</p><ol class="bcodes notr">${r.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ol>
+        <p class="muted small">Each code works once, instead of the code from Telegram. Your password is still needed.</p><div class="form-actions"><button type="button" class="btn primary" data-act="${act(closeAllModals)}">I wrote them down</button></div>`), 0);
+    }, "Make 5 new codes", { noDraft: true, extraHtml: `<p class="muted small">On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, a backup code does.</p><p class="muted small">${left === 1 ? "You have 1 backup code left." : "You have " + left + " backup codes left."} Making new codes stops the old ones.</p>` });
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
@@ -13043,7 +13091,7 @@
         }
         if (!r.ok) { try { const w = JSON.parse(localStorage.getItem(WHO_KEY) || "null"); if (w && w.staff_id) { await WQ.load(); await WQ.clear(w.staff_id); } await forgetOffline(w && w.staff_id); } catch (x) { /* ignore */ } // v95: signed out / disabled: the phone copy goes
           if (window.GID_SHOW_GATE) { window.GID_SHOW_GATE(r.error === "no_session" ? SIGNED_OUT_MSG : r.error === "disabled" || r.error === "rejected" ? "This account cannot sign in. Ask HR." : SIGNED_OUT_MSG); continue; } dropSession(); location.reload(); return new Promise(() => {}); }
-        Object.assign(A, { staff_id: r.staff_id, name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true });
+        Object.assign(A, { staff_id: r.staff_id, name: r.name, account_id: r.account_id, login: r.login, must_change_password: !!r.must_change_password, verified: true, code_on: !!r.code_on, backup_left: r.backup_left });
         if (r.expires_at) A.expires_at = r.expires_at;
       }
       if (A.must_change_password) await mustChangeScreen();
@@ -13123,6 +13171,7 @@
       if (dayCheck()) return;
       if (!accountMode() || offlineNow()) return; last = Date.now();
       let r; try { r = await authRpc("gid_session", { p_token: AUTH().token }); } catch (e) { return; /* no internet: try again later */ }
+      if (r.ok) { AUTH().code_on = !!r.code_on; AUTH().backup_left = r.backup_left; }
       if (r.ok && r.expires_at) AUTH().expires_at = r.expires_at;
       // the server ended the day's session (its clock may be a little ahead of this phone)
       if (!r.ok && (r.error === "expired" || (r.error === "no_session" && signInEnds() && Date.now() >= signInEnds() - 15 * 60000))) endForToday();

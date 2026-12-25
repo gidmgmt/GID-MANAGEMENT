@@ -14,7 +14,7 @@ def check(ok, name, info=""):
 
 
 STAFF = {"s01": ("EXEC", "MD,SYSADMIN"), "s33": ("QS", "SYSADMIN,GOLD"), "s35": ("ADMIN", "HR,GOLD"), "s30": ("ENG", "DOC,BACKUPADMIN"), "s13": ("SITE", ""), "s14": ("SITE", ""), "s15": ("SITE", "")}
-db = PG()
+db = PG(upto=129)
 try:
     phone = {s: "0120000" + s[1:] for s in STAFF}
     db.must("".join("insert into public.staff (id, name, groups, tags, telegram_chat_id) values ('%s', 'N%s', '%s', '%s', '%s');"
