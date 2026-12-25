@@ -175,6 +175,16 @@ Each note describes the app on the day of that version, so a newer note can repl
 - PDF in English or Khmer: one A3 page, landscape, with "Green In Design Management System" at the foot and no date.
 - Order: run `supabase/update-v132.sql` once (expect 1 rule, 2 triggers), then put version 132 online. To go back: the older app first, then `supabase/undo-v132.sql` (the charts are kept).
 
+## Version 131
+- **Continue with Google** and **Continue with Telegram** on the sign-in screen (chosen by Jack). The first time, a person types their GID phone number and password once to connect it. After that, one tap signs them in. Phone number and password always keep working.
+- My account → **Ways to sign in**: connect or remove Google and Telegram. The person gets an alert when something is connected.
+- New staff can ask for an account with Google or Telegram. HR or the System Admin still approves it.
+- The MD, System Admins, backup admin and HR still type their code on a new phone or computer. For them the Telegram button works only on a phone or computer they already used.
+- After a new password, a phone signed out from another device, or a disabled account, the person connects Google or Telegram again. So a lost phone that is signed out stays out.
+- GID's own Android app does not show the buttons yet: Google does not allow its sign-in inside that window. It needs a new app version.
+- One-time setup by Jack: `docs/GOOGLE-TELEGRAM-SIGNIN.md`. Until then the sign-in screen stays as it was.
+- Order: `supabase/update-v131.sql`, then the Edge Function `gid-login` (JWT check off), then the website. To go back: `supabase/undo-v131.sql`.
+
 ## Version 130
 - The MD, System Admins, backup admin and HR type a 6-digit code when they sign in on a new phone or computer. The code comes from the GID bot to their own Telegram and works for 10 minutes. A known phone needs only the password, also after signing out.
 - Each of them should open My account → **Backup codes** once, make 5 codes and keep them on paper, for a day when Telegram does not work.
