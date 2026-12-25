@@ -12628,6 +12628,34 @@
         { label: "Status", get: (d) => { const s = devState(d); return chip(s[0], s[1]); } },
         { label: "", get: (d) => can_ && d.id !== me_ && d.status === "active" ? `<button class="btn danger small" data-act="${act(() => endDevice(d))}">Sign out</button>` : "" }], rows, openDevice)}</section>`;
   }
+  // ----- v142 (asked by Jack): the last security warnings and the emergency button, above the devices -----
+  const SEC = { st: null, busy: false, at: 0 };
+  async function secLoad() {
+    if (SEC.busy) return; SEC.busy = true;
+    try { const r = await authRpc("gid_security_status", {}); SEC.st = r.ok ? r : null; } catch (e) { SEC.st = null; /* older database or no internet: the card stays away */ }
+    SEC.busy = false; SEC.at = Date.now(); if (state.route === "admin") swapCard(".seccard", () => securityCard(me()));
+  }
+  function securityCard(u) {
+    if (Store.mode !== "supabase" || !canEndDevices(u)) return "";
+    if (!SEC.at || Date.now() - SEC.at > 60000) AFTER.push(secLoad);
+    const s = SEC.st; if (!s) return `<section class="seccard" hidden></section>`;
+    const l = s.list || [], fresh = l.filter((x) => minsAgo(x.at) <= 7 * 1440).length;
+    return `<section class="card health seccard"><div class="card-head"><h2>Security</h2>${s.can_all ? btn("Sign everybody out", () => signEveryoneOut(s), "danger") : ""}</div>
+      <ul class="tg-check"><li class="${fresh ? "no" : "ok"}"><i>${fresh ? "!" : "✓"}</i><span><b>${fresh ? "Warnings in the last 7 days: " + fresh : "No warnings in the last 7 days"}</b><small>Wrong passwords in the last 24 hours: ${Number(s.wrong) || 0}</small></span></li></ul>
+      ${l.length ? table([{ label: "Date", get: (x) => `${fmtDate(x.at)} ${timeOf(x.at)}` }, { label: "Warning", get: (x) => `<span class="notr">${esc(x.note)}</span>` }], l) : ""}
+      <p class="muted small">The MD, the System Admin and the backup admin get a Telegram message when there are many wrong passwords, when one person changes very many records, or when somebody becomes an admin.</p></section>`;
+  }
+  function signEveryoneOut(s) {
+    formModal("Sign everybody out", [{ name: "why", label: "Reason (optional, for the activity log)" }], async (v) => {
+      let r; try { r = await authRpc("gid_sign_out_everyone", { p_token: AUTH().token, p_password: v.sep, p_why: v.why || "" }); } catch (e) { throw new Error(e.message); }
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "locked" ? codeLocked(r) : r.error === "not_allowed" ? "Only the MD or the System Admin can do this." : SERVER_MSG);
+      SEC.at = 0; toast("Everybody is signed out: " + r.people + " people. Only this device stays signed in."); devLoad(true).then(() => { if (state.route === "admin") swapCard(".devices", () => devicesCard(me())); }, () => { /* next minute */ });
+    }, "Sign everybody out now", { noDraft: true, extraHtml: `<p><b>For an emergency: somebody else is inside GID.</b></p>
+      <p class="muted small">Every phone and computer is signed out, except this one (${Number(s.people) || 0} people are signed in now). Everybody signs in again with their own password. Connected Google and Telegram sign-ins must be connected again. Nothing is deleted.</p>
+      <p class="muted small">If you know whose account was used, give that person a new password too. If it may be your own account, change your own password first.</p>
+      <label class="field"><span>Your GID password</span><input type="password" name="sep" required autocomplete="current-password"></label>` });
+  }
   // report in now, every minute, and whenever the app comes back to the screen
   function devStart() {
     devCheck(); setInterval(devCheck, 60000);
@@ -13310,7 +13338,7 @@
     const go = (k) => { state.tab.settings = k; render(); };
     const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
     const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + priceBlockCard(u) + permEditor(u)
-      : cur === "devices" ? devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : cur === "backup" ? backupCard(u) : fileStorageCard(u) + dataCard();
+      : cur === "devices" ? securityCard(u) + devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : cur === "backup" ? backupCard(u) : fileStorageCard(u) + dataCard();
     AFTER.push(() => { const on = document.querySelector(".st-tabs .tab.on"), bar = on && on.parentElement; if (on && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2); });
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
       ${settingsTiles(go)}<div class="st-tabs">${T.html}</div>${body}`;

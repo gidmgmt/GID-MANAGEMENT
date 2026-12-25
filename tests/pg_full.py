@@ -54,7 +54,7 @@ class PG:
 
     def must(self, sql):
         ok, out, e = self.run(sql)
-        if not ok: raise RuntimeError(e[:2000])
+        if not ok: raise RuntimeError("\n".join(l for l in e.split("\n") if "NOTICE" not in l)[:2000])
         return out
 
     def app(self, token, sql, ip="1.1.1.1"):

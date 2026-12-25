@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 142
+- **Early warning** (asked by Jack): the MD, the System Admin and the backup admin get a Telegram message at once when there are many wrong passwords, when one person changes unusually many records in ten minutes, or when somebody becomes MD, System Admin or backup admin. Nobody is blocked by a warning.
+- **Settings → Devices → Security** shows the last warnings, and for the MD and the System Admin the emergency button **Sign everybody out**. It asks for their own password. Every phone and computer except that one is signed out; everybody signs in again with their own password. Nothing is deleted. Connected Google and Telegram sign-ins must be connected again, and temporary passwords that nobody used yet stop working. If you know whose account was used, give that person a new password too; if it may be your own, change your own password first.
+- Two numbers in `private.settings`: `warn_changes` (records in ten minutes, standard 200) and `end_unused_days` (sign-ins not used for so many days end by themselves; not set = off).
+- Database: run `supabase/update-v142.sql` before version 142 goes online. To go back: `supabase/undo-v142.sql`.
+
 ## Version 140
 - **Check stock and order: the MD step is added when the order reaches USD 500.** If the stores have less than the request expected and the order becomes USD 500 or more, GID adds the MD's approval first, the same as when unit rates change. Nothing is ordered or taken from stock before that.
 
