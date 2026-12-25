@@ -253,7 +253,7 @@
       const inPlace = !!this.warm || !!this.offlineAt;
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "bid_charts", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = inPlace ? this.sameRows(db[names[i]], data || []) : data || [];
       });
@@ -4168,14 +4168,14 @@
   const NAV = [
     ["dashboard", "Dashboard", "dashboard", ""],
     ["home", "My work", null, "My work"], ["chat", "Chat", "chat", "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
-    ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
+    ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["bid", "Bidding org charts", "bid", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
     ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
     ["cost", "Cost & Claims", "cost", "Money & materials"], ["subs", "Subcontractors", "subs", "Money & materials"], ["procurement", "Procurement", "procurement", "Money & materials"],
     ["stock", "Stock", "stock", "Money & materials"], ["finance", "Finance", "finance", "Money & materials"],
     ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
     ["help", "Help videos", null, "Help"]
   ];
-  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : can(u, mod, "view") || level(u, mod) === "own");
+  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : mod === "bid" ? canBid(u) : can(u, mod, "view") || level(u, mod) === "own");
 
   // ================= v103 GID Chat (decided by Jack, mock-up approved) =================
   // One team room per project, 1-to-1 chats and group chats. Only rooms where the person is an active member are shown
@@ -8409,6 +8409,7 @@
     if (svpCan(u)) acts.push(btn("▶ Presentation (internal)", () => svpOpenInternal(v)) + btn("▶ Presentation for client", () => svpOpenClient(v), "primary"));
     acts.push(btn("PDF English", () => svrPdfAsk(v, "en")) + btn("PDF ខ្មែរ", () => svrPdfAsk(v, "km")));
     if (can(u, "svr", "edit")) acts.push(btn("Site assessment", () => saEditor(u, null, { f: { project_name: v.client || "", site_visit_id: v.id }, lat: v.lat, lng: v.lng })));
+    if (canBid(u) && ["Lead", "Quoted"].includes(v.status)) acts.push(btn("Make org chart", () => bidEditor(u, null, bidFromVisit(v))));
     const p = v.project_id ? byId("projects", v.project_id) : null;
     const cons = (v.constraints || []).map((k) => (SVR_CONSTRAINTS.find((c) => c[0] === k) || [k, k])[1]);
     const condT = (v.conditions || []).length ? `<table class="scopet"><thead><tr><th>Scope</th><th>Condition</th><th>Notes</th></tr></thead><tbody>${v.conditions.map((c) => `<tr><td><b>${esc(c.scope)}</b></td><td>${c.cond ? badge(c.cond) : ""}</td><td>${esc(c.note || "")}</td></tr>`).join("")}</tbody></table>` : '<p class="muted small">Not recorded.</p>';
@@ -10505,11 +10506,11 @@
     // Only the teams this project really has; always laid out side by side (landscape)
     return { levels: [md ? [md] : [], pm ? Object.assign([pm], { label: "Project Manager" }) : []], branches: branches.filter((b) => b.rows.length), grid: "land" };
   }
-  async function orgChartPdf(p, lang) {
-    const km = lang === "km", data = projectOrgData(p), host = document.createElement("div");
+  async function orgChartPdf(p, lang, chart) {
+    const km = lang === "km", data = chart || projectOrgData(p), host = document.createElement("div");
     // notr: the screen translator must never touch the hidden print copy (the English chart stays English in a Khmer app)
-    host.className = "oc-print notr" + (km ? " km" : "");
-    host.innerHTML = `<div class="ocp-head">${pdfLogo()}<div class="ocp-title"><h1>${km ? kmTitle("តារាងរចនាសម្ព័ន្ធគម្រោង", lang) : "Project Organization Chart"}</h1><p><b>${esc(p.code)} · ${esc(p.name)}</b> · ${esc(p.client || "")} · ${esc(p.location || "")}</p></div></div>`
+    host.className = "oc-print notr" + (km ? " km" : "") + (p.bid ? " bid" : "");
+    host.innerHTML = `<div class="ocp-head">${pdfLogo()}<div class="ocp-title"><h1>${km ? kmTitle("តារាងរចនាសម្ព័ន្ធគម្រោង", lang) : "Project Organization Chart"}</h1><p>${p.bid ? [`<b>${esc(p.name)}</b>`, esc(p.client || ""), esc(p.location || "")].filter(Boolean).join(" · ") : `<b>${esc(p.code)} · ${esc(p.name)}</b> · ${esc(p.client || "")} · ${esc(p.location || "")}`}</p></div></div>`
       + orgChartHtml(data).replace(/data-act="[^"]*"/g, "").replace(/ loading="lazy"/g, ' loading="eager"') + `<div class="ocp-foot"><span>${km ? "បង្កើតដោយប្រព័ន្ធគ្រប់គ្រង GID · " : "GID Management System · generated "}${esc(pdfGenerated(lang))}</span><span>${esc(p.code)}</span></div>`;
     if (km) host.querySelectorAll(".oc-l, .oc-none, .ocn i").forEach((el) => { el.textContent = kmText(el.textContent); });
     host.querySelectorAll(".oc-l.top").forEach((el) => el.remove());
@@ -10523,6 +10524,7 @@
       // photos in the hidden copy must load now (lazy photos off screen never load), and never wait more than 8 seconds
       await Promise.race([Promise.all([...host.querySelectorAll("img")].map((im) => im.complete && im.naturalWidth ? 0 : new Promise((r) => { im.onload = im.onerror = r; }))), new Promise((r) => setTimeout(r, 8000))]);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (p.bid) fitOrgPrint(host, data);
       const canvas = await pdfCanvas(host, { scale: isIOS() ? 1.6 : 2, useCORS: true, backgroundColor: "#ffffff", logging: false });
       const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "landscape", compress: true });
       const w = 297, h = Math.min(210, (canvas.height / canvas.width) * w), iw = h < 210 ? w : (canvas.width / canvas.height) * 210;
@@ -10535,6 +10537,120 @@
     openModal("Org chart · " + p.code, `<p class="muted small">${esc(p.name)} · made from the team assigned in Manage team. Tap a person to see details.</p>${orgChartHtml(projectOrgData(p))}
       <div class="form-actions">${canManageProject(me(), p.id) ? btn("Manage team", () => manageTeam(p)) : ""}${btn("PDF English", () => orgChartPdf(p, "en"), "primary")}${btn("PDF ខ្មែរ", () => orgChartPdf(p, "km"), "primary")}</div>`, (m) => m.querySelector(".modal").classList.add("wide"));
   }
+
+  // ================= BIDDING ORG CHARTS (v132, asked by Jack) =================
+  // The project org chart, made for a tender: MD, then PM, then the other teams, with an A4 PDF for the bidding documents.
+  // Rules (Jack): only QS, the Document Controller and the MD see it and make charts; the people on a chart get NO alert.
+  // So it has its own table (never project_members, which drives alerts, chat rooms, reminders and project access), and bid_charts
+  // must never be added to NOTE_MODULE, directRecipients, describe or CHAT_REC. The database checks who may read and save (update-v132.sql).
+  const BID_TEAMS = [["SITE", "Site team", "Site team"], ["QS", "QS team", "Quantity Surveyor"], ["DESIGN", "Design team", "Architect"], ["ENG", "Technical & Engineering team", "Engineering & Technical"], ["ADMIN", "Administration", "Administration"], ["FIN", "Finance", "Finance"]];
+  const canBid = (u) => !!u && !u.left_on && (hasTag(u, "MD") || hasTag(u, "DOC") || groupsOf(u).includes("QS"));
+  const liveBid = () => (db.bid_charts || []).filter((c) => !c.removed_at);
+  const bidStaff = (id) => { const s = byId("staff", id); return s && !s.left_on ? s : null; };
+  const bidTeam = (c) => [...new Set(c.team || [])].filter((id) => id !== c.pm_id && id !== c.md_id).map(bidStaff).filter(Boolean);
+  const bidGone = (c) => [...new Set([c.md_id, c.pm_id].concat(c.team || []))].filter((id) => id && !bidStaff(id)).map((id) => staffName(id) || "?");
+  function nextBidNo() {
+    const re = new RegExp("^BOC-" + today().slice(0, 4) + "-(\\d+)$");
+    return "BOC-" + today().slice(0, 4) + "-" + String(Math.max(0, ...(db.bid_charts || []).map((c) => Number((String(c.chart_no || "").match(re) || [])[1]) || 0)) + 1).padStart(4, "0");
+  }
+  // the same chart as projectOrgData; each person once, under their first department
+  function bidOrgData(c) {
+    const md = bidStaff(c.md_id), pm = bidStaff(c.pm_id), team = bidTeam(c);
+    const branches = BID_TEAMS.map(([g, , label]) => {
+      const l = team.filter((s) => groupsOf(s)[0] === g).sort(orgSort);
+      return { label, rows: g === "SITE" ? [l.filter((s) => orgTier(s) <= 1), l.filter((s) => orgTier(s) === 2), l.filter((s) => orgTier(s) >= 3)].filter((r) => r.length) : orgRows(l, g) };
+    }).filter((b) => b.rows.length);
+    return { levels: [md ? [md] : [], pm ? Object.assign([pm], { label: "Project Manager" }) : []], branches, grid: "land" };
+  }
+  const bidPdf = (c, lang) => orgChartPdf({ code: c.chart_no, name: c.name, client: c.client, location: c.location, bid: true }, lang, bidOrgData(c));
+  // A4 filled well: the team with the most people gets wider for as long as that makes the whole chart bigger on the page
+  function fitOrgPrint(host, data) {
+    const br = host.querySelector(".oc-br"), n = data.branches.length;
+    const most = data.branches.map((b) => Math.max(...b.rows.map((r) => r.length))), per = data.branches.map(() => 1);
+    const lay = (p) => { const min = p.map((k) => Math.max(210, k * 156 + 30)), w = Math.max(1400, min.reduce((a, b) => a + b, 0) + 26 * (n - 1) + 90);
+      host.style.width = w + "px"; host.style.minHeight = ""; br.style.setProperty("grid-template-columns", min.map((x) => `minmax(${x}px, ${x}fr)`).join(" "), "important"); br.style.setProperty("max-width", "none", "important");
+      return { size: Math.min(1400 / w, 990 / host.offsetHeight), tall: [...br.children].map((d) => [...d.querySelectorAll(".oc-r")].reduce((a, r) => a + r.offsetHeight, 0)) }; };
+    if (br && n) {
+      let best = per.slice(), p = per.slice(), cur = lay(p), top = cur.size;
+      for (let i = 0; i < 30; i++) { const k = p.map((x, j) => j).filter((j) => p[j] < most[j]).sort((a, b) => cur.tall[b] - cur.tall[a])[0]; if (k == null) break; p[k]++; cur = lay(p); if (cur.size > top + .001) { top = cur.size; best = p.slice(); } }
+      lay(best);
+    }
+    host.style.minHeight = Math.floor(host.offsetWidth * 210 / 297) + "px"; // the foot line sits at the bottom of the page
+  }
+  SCREENS.bid = (u) => {
+    if (!canBid(u)) return `<h1>Bidding org charts</h1>${empty("You do not have access to this page.")}`;
+    if ((Store.missing || []).includes("bid_charts")) return `<h1>Bidding org charts</h1>${empty("This page is not ready yet. Please ask the System Admin.")}`;
+    const rows = liveBid().map((c) => Object.assign({}, c, { pm_name: staffName(c.pm_id) })).filter((c) => matchSearch(c, ["chart_no", "name", "client", "location", "pm_name"])).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    return `<h1>Bidding org charts</h1><p class="muted">Org charts for tenders. The people you add get no alert.</p>${toolbar(u, { project: false, buttons: btn("New org chart", () => bidEditor(u), "primary") })}
+      ${table([{ label: "No.", get: (c) => `<small>${esc(c.chart_no)}</small>` }, { label: "Bid", get: (c) => { const v = c.site_visit_id && byId("site_visits", c.site_visit_id); return `<b class="notr">${esc(c.name)}</b>${v ? `<br><small>${esc(v.svr_no)}</small>` : ""}`; } }, { label: "Client", get: (c) => `<span class="notr">${esc(c.client)}</span>` },
+        { label: "Project Manager", get: (c) => esc(staffName(c.pm_id)) }, { label: "Number of people", get: (c) => String([bidStaff(c.md_id), bidStaff(c.pm_id)].filter(Boolean).length + bidTeam(c).length) },
+        { label: "Made by", get: (c) => `${esc(staffName(c.author_id))}<br><small>${esc(fmtDate(dateInPP(c.created_at)))}</small>` }], rows, (c) => openBid(c.id))}`;
+  };
+  function openBid(id) {
+    const c = byId("bid_charts", id); if (!c || c.removed_at || !canBid(me())) return;
+    const now = () => byId("bid_charts", id) || c, gone = bidGone(c);
+    openModal("Org chart · " + c.chart_no, `<p class="muted small notr"><b>${esc(c.name)}</b>${[c.client, c.location].filter(Boolean).map((x) => " · " + esc(x)).join("")}</p>${gone.length ? `<p class="late small">${esc("Left GID, not shown: " + gone.join(", "))}</p>` : ""}${orgChartHtml(bidOrgData(c))}
+      <div class="form-actions">${btn("Remove", () => bidRemove(now()), "danger")}${btn("Edit", () => bidEditor(me(), now()))}${btn("Copy for another bid", () => bidEditor(me(), null, { md_id: now().md_id, pm_id: now().pm_id, team: now().team }))}${btn("PDF English", () => bidPdf(now(), "en"), "primary")}${btn("PDF ខ្មែរ", () => bidPdf(now(), "km"), "primary")}</div>`, (m) => m.querySelector(".modal").classList.add("bid-modal"));
+  }
+  function bidRemove(c) {
+    confirmAction("Remove " + c.chart_no + "?", [{ name: "reason", label: "Reason", type: "textarea", required: true }], async (v) => {
+      if (!canBid(me())) throw new Error(RULE_MSG.notYours);
+      await patch("bid_charts", c.id, { removed_at: nowIso(), removed_by: me().id, removed_reason: String(v.reason || "").trim() }, c.chart_no + " removed: " + String(v.reason || "").trim());
+      closeAllModals(); render(); toast(c.chart_no + " removed");
+    });
+  }
+  // start = values to begin with (copied chart, or a site visit)
+  function bidEditor(u, chart, start) {
+    if (!canBid(u)) return toast(RULE_MSG.notYours, true);
+    const isNew = !chart, dn = "bid-" + (chart ? chart.id : "new"), mds = withTag("MD"), pms = inGroup("PM");
+    const base = Object.assign({ name: "", client: "", location: "", site_visit_id: "", md_id: (mds[0] || {}).id || "", pm_id: "", team: [] }, chart || {}, start || {});
+    const dr = start ? null : DRAFT.get(u, dn), d = {};
+    ["name", "client", "location", "site_visit_id", "md_id", "pm_id", "team"].forEach((k) => { const v = dr && dr.v[k] != null ? dr.v[k] : base[k]; d[k] = k === "team" ? [...new Set(v || [])].filter(bidStaff) : v || ""; });
+    if (!mds.some((s) => s.id === d.md_id)) d.md_id = (mds[0] || {}).id || ""; if (!pms.some((s) => s.id === d.pm_id)) d.pm_id = "";
+    const visits = svrAccess(u) ? db.site_visits.filter((v) => ["Lead", "Quoted"].includes(v.status) || v.id === d.site_visit_id).sort((a, b) => String(b.svr_no).localeCompare(String(a.svr_no))) : [];
+    const opts = (l, cur) => l.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)} · ${esc(s.title)}</option>`).join("");
+    const inp = (k, label, req) => `<label class="field"><span>${label}</span><input name="${k}" maxlength="160" ${req ? "required" : ""} value="${esc(d[k])}"></label>`;
+    const groups = BID_TEAMS.map(([g, label]) => [g, label, staffNow().filter((s) => groupsOf(s)[0] === g && !hasTag(s, "MD")).sort(orgSort)]).filter((x) => x[2].length);
+    openModal(isNew ? "New bidding org chart" : "Edit · " + chart.chart_no, `<form id="bidf">${dr ? DRAFT.note(dr) : ""}<div class="bid-form"><div>
+      <h4>The bid</h4>
+      ${visits.length ? `<label class="field"><span>Site visit (optional)</span><select name="site_visit_id"><option value="">None, I type it myself</option>${visits.map((v) => `<option value="${esc(v.id)}" ${v.id === d.site_visit_id ? "selected" : ""}>${esc(v.svr_no)} · ${esc(v.client)}</option>`).join("")}</select><small>Picking one fills in the boxes below.</small></label>` : ""}
+      ${inp("name", "Bid or project name *", true)}${inp("client", "Client")}${inp("location", "Location")}
+      <h4>1. Managing Director</h4><label class="field"><span>Managing Director *</span><select name="md_id" required>${opts(mds, d.md_id)}</select></label>
+      <h4>2. Project Manager</h4><label class="field"><span>Project Manager *</span><select name="pm_id" required><option value="">Choose…</option>${opts(pms, d.pm_id)}</select></label>
+      <h4>3. Other teams</h4>
+      ${groups.map(([g, label, l], i) => `<details class="pickset" ${!i || l.some((s) => d.team.includes(s.id)) ? "open" : ""}><summary><span>${esc(label)}</span><i class="bid-n"></i></summary><div class="pickgrid">${l.map((s) => `<label class="pick"><input type="checkbox" name="mem" value="${s.id}" ${d.team.includes(s.id) ? "checked" : ""}>${avatar(s, "av sm")}<span><b>${esc(s.name)}</b><small>${esc(s.title)}</small></span></label>`).join("")}</div></details>`).join("")}
+      </div><div class="bid-prev"><h4>Preview</h4><div id="bid-pv"></div></div></div>
+      <div class="form-actions"><p class="bid-quiet" id="bid-q"></p><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save org chart</button></div></form>`, (m) => {
+      m.querySelector(".modal").classList.add("bid-modal");
+      const f = m.querySelector("#bidf"), el = (n) => f.elements[n];
+      const read = () => { ["name", "client", "location", "site_visit_id", "md_id", "pm_id"].forEach((k) => { if (el(k)) d[k] = el(k).value; }); d.team = [...f.querySelectorAll('[name="mem"]:checked')].map((x) => x.value); };
+      const paint = () => {
+        const data = bidOrgData(d), n = data.levels.reduce((a, l) => a + l.length, 0) + bidTeam(d).length;
+        m.querySelector("#bid-pv").innerHTML = orgChartHtml(data).replace(/<button type="button"/g, "<div").replace(/<\/button>/g, "</div>").replace(/ data-act="[^"]*"/g, "");
+        m.querySelector("#bid-q").textContent = n + (n === 1 ? " person" : " people") + ". Nobody gets an alert.";
+        f.querySelectorAll("details.pickset").forEach((x) => { const k = x.querySelectorAll("input:checked").length; x.querySelector(".bid-n").textContent = k || ""; });
+      };
+      const fresh = m.querySelector(".draft-fresh"); if (fresh) fresh.addEventListener("click", () => { DRAFT.drop(u, dn); modalBack(); setTimeout(() => bidEditor(u, chart), 0); });
+      f.addEventListener("input", (e) => {
+        if (e.target.name === "site_visit_id" && e.target.value) { const v = byId("site_visits", e.target.value); if (v) { const x = bidFromVisit(v); el("name").value = x.name; el("client").value = x.client; el("location").value = x.location; } }
+        read(); if (e.target.tagName !== "INPUT" || e.target.type === "checkbox") paint(); DRAFT.put(u, dn, d);
+      });
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault(); if (f.dataset.busy) return;
+        read(); if (!d.name.trim()) { toast("Type the bid or project name.", true); el("name").focus(); return; }
+        if (!canBid(me())) return toast(RULE_MSG.notYours, true);
+        const cur = chart && byId("bid_charts", chart.id); if (chart && (!cur || cur.removed_at)) return toast("This org chart was removed.", true);
+        const b = f.querySelector("button[type=submit]"); f.dataset.busy = "1"; b.disabled = true;
+        const row = { name: d.name.trim(), client: d.client.trim(), location: d.location.trim(), site_visit_id: d.site_visit_id, md_id: d.md_id, pm_id: d.pm_id, team: d.team, updated_by: u.id, updated_at: nowIso() };
+        try {
+          const r = isNew ? await save("bid_charts", Object.assign(row, { chart_no: nextBidNo(), author_id: u.id }), (x) => x.chart_no + " bidding org chart made") : await patch("bid_charts", chart.id, row, chart.chart_no + " bidding org chart changed");
+          DRAFT.drop(u, dn); closeAllModals(); render(); toast("Saved. Nobody was alerted."); const id = (r && r.id) || (chart && chart.id); if (id) setTimeout(() => openBid(id), 0);
+        } catch (err) { delete f.dataset.busy; b.disabled = false; toast((err && err.message) || String(err), true); }
+      });
+      paint();
+    });
+  }
+  const bidFromVisit = (v) => { const who = String(v.client || "").replace(/\s*\(.*\)$/, ""); return { site_visit_id: v.id, name: [who, v.work_type].filter(Boolean).join(" · "), client: v.client || "", location: v.city || v.address || "" }; };
 
   SCREENS.people = (u) => {
     const rows = staffNow().filter((s) => matchSearch(s, ["name", "title", "phone", "staff_no"]));
@@ -10573,6 +10689,7 @@
     vo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
     subs: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5c1.8.9 3 2.9 3 5.5"/>',
     handover: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="m9 14 2 2 4-4"/>',
+    bid: '<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/>',
     svr: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/>',
     dashboard: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
     help: '<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l6-3.5z"/>',
