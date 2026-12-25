@@ -1718,7 +1718,7 @@ Object.assign(window.GID_KM, {
   "📷 Photo": "📷 រូបថត", "🎤 Voice message": "🎤 សារជាសំឡេង", "Yesterday": "ម្សិលមិញ", "You:": "អ្នក៖", "Choose a chat": "ជ្រើសរើសការជជែក",
   "Your project teams and people are on the left.": "ក្រុមគម្រោង និងបុគ្គលិករបស់អ្នកនៅខាងឆ្វេង។", "Back to chats": "ត្រឡប់ទៅការជជែក", "Chat info and members": "ព័ត៌មានការជជែក និងសមាជិក",
   "‹ Slide left to cancel": "‹ អូសទៅឆ្វេងដើម្បីបោះបង់", "Cancel recording": "បោះបង់ការថត", "Photo": "រូបថត", "Attach a photo or file": "ភ្ជាប់រូបថត ឬឯកសារ",
-  "Hold to record a voice message": "សង្កត់ឱ្យជាប់ដើម្បីថតសារជាសំឡេង", "Play voice message": "ចាក់សារជាសំឡេង", "Open →": "បើក →", "edited": "បានកែ",
+  "Hold to record a voice message": "សង្កត់ឱ្យជាប់ដើម្បីថតសារជាសំឡេង", "Play voice message": "ចាក់សារជាសំឡេង", "Pause voice message": "ផ្អាកសារជាសំឡេង", "Could not open this voice message. Check the internet and try again.": "មិនអាចបើកសារជាសំឡេងនេះបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។", "Open →": "បើក →", "edited": "បានកែ",
   "Waiting to send": "កំពុងរង់ចាំផ្ញើ", "Seen": "បានឃើញ", "Sent": "បានផ្ញើ", "Message options": "ជម្រើសសារ", "Load older messages": "បង្ហាញសារចាស់ៗ",
   "No messages yet. Say hello 👋": "មិនទាន់មានសារ។ និយាយសួស្តី 👋", "Online": "កំពុងអនឡាញ", "Muted": "បិទសំឡេង",
   "Chat is not set up yet. Ask the System Admin to run the newest database update.": "ការជជែកមិនទាន់រៀបចំនៅឡើយ។ សូមស្នើអ្នកគ្រប់គ្រងប្រព័ន្ធដំណើរការការធ្វើបច្ចុប្បន្នភាពមូលដ្ឋានទិន្នន័យថ្មីបំផុត។",

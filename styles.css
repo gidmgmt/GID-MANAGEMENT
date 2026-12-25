@@ -3401,6 +3401,17 @@ html[data-theme="dark"] .nc4 { color: #f0cd84; } html[data-theme="dark"] .nc5 { 
 .cm-ph { margin: 2px -6px 4px; border-radius: 16px; } .cb.pic .cm-ph { margin: 0 0 2px; } .cb.pic { padding: 6px 6px 5px; } .cb.pic .cm-n { padding: 3px 8px 0; } .cb.pic .cm-t { padding: 0 6px; }
 .cm-play { width: 44px; height: 44px; background: var(--own); }
 .cm.me .cm-play { background: #fff; color: var(--own); } .cm.me .cm-wave i { background: #fff; opacity: .75; } .cm.me .cm-voice.playing .cm-wave i { opacity: 1; }
+/* v137: a voice message that plays: bars already heard are full, the others light; the bars move under html.anim */
+.cm-voice small { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.cm-voice.started .cm-wave i, .cm.me .cm-voice.started .cm-wave i { opacity: .35; }
+.cm-voice.started .cm-wave i.on, .cm.me .cm-voice.started .cm-wave i.on { opacity: 1; }
+.cm-voice:is(.playing, .loading) .cm-play svg { width: 24px; height: 24px; margin-left: 0; }
+html.anim .cm-voice.playing .cm-wave i { animation: cmVoice .5s ease-in-out infinite alternate; }
+html.anim .cm-voice.playing .cm-wave i:nth-child(3n) { animation-duration: .38s; animation-delay: -.2s; }
+html.anim .cm-voice.playing .cm-wave i:nth-child(3n + 1) { animation-duration: .62s; animation-delay: -.35s; }
+html.anim .cm-voice.loading .cm-play { animation: cmVoiceWait .6s ease-in-out infinite alternate; }
+@keyframes cmVoice { from { transform: scaleY(.45); } to { transform: scaleY(1.35); } }
+@keyframes cmVoiceWait { from { opacity: 1; } to { opacity: .5; } }
 .cb .cm-file { background: var(--card-solid); color: var(--ink); border-radius: 14px; } .cb .cm-file small { color: var(--chat-mu); }
 .cm-rec { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; background: var(--card-solid); color: var(--ink); border-left: 0; border-radius: 16px; padding: 11px 12px; margin: 3px -4px 5px; min-width: min(232px, 58vw); }
 .cm-ri { display: grid; color: var(--accent-ink); } .cm-ri svg { width: 24px; height: 24px; }
