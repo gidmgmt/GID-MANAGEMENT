@@ -24,7 +24,8 @@
     [18, "Update progress", "site", "Update-progress-site"],
     [19, "Progress for PM and QS", "pm", "Progress-PM-QS"],
     [20, "Schedule", "all", "Schedule"],
-    [21, "Designers: tasks then daily report", "design", "Designer-tasks-daily"]
+    [21, "Designers: tasks then daily report", "design", "Designer-tasks-daily"],
+    [22, "Bidding org charts", "bid", "Bidding-org-charts"]
   ];
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
   var V = function () { return window.GID_VERSION || "1"; };
@@ -32,7 +33,7 @@
     var f = "help/GID-Help-" + pad(c[0]) + "-" + c[3];
     return { no: c[0], title: c[1], team: c[2], src: f + ".mp4?v=" + V(), poster: f + ".jpg?v=" + V() };
   });
-  var TEAMS = { all: "Everyone", site: "Site engineers", design: "Designers", pm: "Project managers" };
+  var TEAMS = { all: "Everyone", site: "Site engineers", design: "Designers", pm: "Project managers", bid: "QS, Document Controller and MD" };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; }); };
 
   // Full-screen player with the chapter list beside it (below on phones).

@@ -1,5 +1,5 @@
 """v41: help videos. The sign-in screen has a Help video link that plays only chapters 2 and 3; inside the app,
-everyone has Help videos (chapters 1-21) with their own team shown first; every video and poster file exists."""
+everyone has Help videos (chapters 1-21; chapter 22 only for QS, DC and MD) with their own team shown first; every video and poster file exists."""
 import asyncio, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from playwright.async_api import async_playwright
@@ -35,17 +35,18 @@ async def main():
             await ctx.close()
         # 2. inside the app: every role has Help videos; own team first
         ctx = await new_context(b); pg = await ctx.new_page(); pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
-        for who, team, _ in (("s11", "site", 6), ("s20", "design", 11), ("s03", "pm", 14), ("s34", "all", 1), ("s01", None, None)):
+        for who, team, _ in (("s11", "site", 6), ("s20", "design", 11), ("s03", "pm", 14), ("s34", "all", 1), ("s31", "all", 1), ("s30", None, None), ("s01", None, None)):
             await login(pg, who, "help"); await pg.wait_for_timeout(300)
             check(await pg.locator(".rail a[href='#help']").count() == 1, f"{who}: Help videos in the menu")
             nos = await pg.evaluate("() => [...document.querySelectorAll('.hv-card small')].map(s => +s.textContent.match(/\\d+/)[0])")
             R = {"site": [*range(6, 11), 18], "design": [*range(11, 14), 21], "pm": [*range(14, 18), 19], "all": []}
-            if team: check(set(nos) == set(range(1, 6)) | {20} | set(R[team]), f"{who}: Everyone + own team chapters ({nos})")
+            check((22 in nos) == (who in ("s31", "s30", "s01")), f"{who}: chapter 22 only for QS, DC and MD")
+            if team: check(set(nos) == set(range(1, 6)) | {20} | set(R[team]) | ({22} if who == "s31" else set()), f"{who}: Everyone + own team chapters ({nos})")
         await pg.click(".hv-filter button:has-text('All chapters')"); await pg.wait_for_timeout(300)
         n = await pg.locator(".hv-card").count()
-        check(n == 21, f"All chapters shows 21 videos ({n})")
+        check(n == 22, f"All chapters shows 22 videos ({n})")
         await pg.locator(".hv-card").nth(16).click(); await pg.wait_for_selector("#hv-box")
-        check(await pg.locator("#hv-box .hv-item").count() == 21, "in-app player lists all 21")
+        check(await pg.locator("#hv-box .hv-item").count() == 22, "in-app player lists all 22")
         await pg.click("#hv-box .hv-x")
         # Khmer
         await pg.evaluate("() => { window.I18N && I18N.set ? I18N.set('km') : 0 }")
