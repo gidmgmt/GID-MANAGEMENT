@@ -32,7 +32,7 @@ def read(f): return open(os.path.join(ROOT, "supabase", f), encoding="utf-8").re
 
 
 class PG:
-    def __init__(self):
+    def __init__(self, upto=None):  # upto=129: without the update files after version 129
         bins = sorted(glob.glob("/usr/lib/postgresql/*/bin")) or ([os.path.dirname(shutil.which("initdb"))] if shutil.which("initdb") else [])
         if not bins: print("SKIPPED: PostgreSQL is not installed here"); sys.exit(0)
         self.bin = bins[-1]
@@ -41,7 +41,12 @@ class PG:
         subprocess.run(self.as_ + [self.bin + "/initdb", "-D", self.dir + "/d", "-U", "postgres", "-A", "trust"], check=True, capture_output=True)
         subprocess.run(self.as_ + [self.bin + "/pg_ctl", "-D", self.dir + "/d", "-w", "-o", "-k %s -c listen_addresses=''" % self.dir, "-l", self.dir + "/log", "start"], check=True, capture_output=True)
         self.must(STUB)
-        self.must(re.sub(r"(?im)^\s*create extension[^;]*;", "", read("schema.sql")))
+        schema = read("schema.sql")
+        for f in os.listdir(os.path.join(ROOT, "supabase")):
+            v = re.fullmatch(r"update-v(\d+)\.sql", f)
+            if upto and v and int(v.group(1)) > upto:
+                assert read(f) in schema, f + ": run node tools/gen-sql.js"; schema = schema.replace(read(f), "")
+        self.must(re.sub(r"(?im)^\s*create extension[^;]*;", "", schema))
 
     def run(self, sql):
         r = subprocess.run(self.as_ + [self.bin + "/psql", "-h", self.dir, "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-qAt"], input=sql, capture_output=True, text=True)

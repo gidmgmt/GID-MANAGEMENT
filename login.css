@@ -30,6 +30,7 @@ html[lang="km"] .lg-say p.lg-sl { font-size: clamp(38px, 4.6vw, 84px); line-heig
 .lg .lg-card h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 800; letter-spacing: -.025em; color: var(--i); }
 html[lang="km"] .lg .lg-card h1 { font-size: 24px; line-height: 1.5; letter-spacing: 0; }
 .lg .gate-sub { color: var(--m); font-size: 15px; margin: 3px 0 0; text-align: left; }
+.lg .gate-sub.lg-need { margin: 6px 0 14px; }
 .lg .gseg { display: flex; gap: 2px; margin: 20px 0 22px; padding: 4px; border: 0; border-radius: 15px; background: var(--sg); }
 .lg .gseg-b { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border-radius: 12px; font-weight: 700; font-size: 14.5px; color: var(--m); white-space: nowrap; background: none; }
 .lg .gseg-b.on { background: var(--so); color: var(--i); box-shadow: none; }
@@ -117,6 +118,7 @@ html[lang="km"] .lg .gate-field > span:first-child { font-size: 17.5px; letter-s
   .lg .gate-card.lg-card { padding: 20px 18px 14px; border-radius: 28px; }
   .lg .lg-card h1 { font-size: 23px; } html[lang="km"] .lg .lg-card h1 { font-size: 20px; }
   .lg .lg-top + .gate-sub { display: none; }
+  .lg .lg-top + .gate-sub.lg-need { display: block; }   /* v130: the code screen needs its line on phones too */
   .lg .gseg { margin: 14px 0 16px; }
   .lg .gate-pane form, .lg .gate-done, .lg .gate-off { min-height: 286px; }
   .lg p.gate-help { margin-top: 10px; } .lg p.gate-help .gate-link { min-height: 50px; }
@@ -127,3 +129,6 @@ html[lang="km"] .lg .gate-field > span:first-child { font-size: 17.5px; letter-s
 @media (max-width: 374px) { .lg-br { font-size: 17.5px; gap: 9px; } .lg-br small { font-size: 13px; } .lg-br img { width: 46px; } .lg .lg-card h1 { font-size: 20px; } .lg .gate-chk, .lg-row .gate-link { font-size: 13px; } .lg .gseg-b { font-size: 13.5px; padding: 0 5px; } .lg-lang { width: 100px; } .lg-lang i { width: 46px; } .lg-lang[aria-checked="true"] i { transform: translateX(46px); } }
 @media (min-width: 861px) and (max-height: 720px) { .lg .gseg { margin: 12px 0 14px; } .lg .gate-card.lg-card { padding: 20px 24px 14px; } .lg .gate-pane form { min-height: 262px; } .lg p.gate-help .gate-link { min-height: 46px; } .lg-say p.lg-sl { font-size: clamp(33px, 5vw, 64px); } }
 @media (prefers-reduced-motion: reduce) { .lg *, .lg { animation: none !important; transition: none !important; } }
+
+/* v130: the code box */
+.lg #cc { background-image: none; padding-left: 20px; font-size: 22px; font-weight: 700; letter-spacing: .18em; }

@@ -1901,3 +1901,28 @@ Object.assign(window.GID_KM, {
 window.GID_KM_PATTERNS.unshift(
   [/^Every device except this one is signed out and must sign in again \((\d+) devices\)\.$/, (m) => "ឧបករណ៍ទាំងអស់ លើកលែងតែឧបករណ៍នេះ ត្រូវបានចាកចេញ ហើយត្រូវចូលម្តងទៀត (" + m[1] + " ឧបករណ៍)។"]
 );
+
+// v130: stronger sign-in, step 2 (code from Telegram, backup codes, My devices)
+Object.assign(window.GID_KM, {
+  "New phone or computer": "ទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី", "We sent a 6-digit code to your Telegram. It works for 10 minutes.": "យើងបានផ្ញើលេខកូដ ៦ ខ្ទង់ទៅ Telegram របស់អ្នក។ ប្រើបានរយៈពេល ១០ នាទី។",
+  "GID cannot send you a code. Ask the System Admin for a backup code.": "GID មិនអាចផ្ញើលេខកូដទៅអ្នកបានទេ។ សូមសុំលេខកូដបម្រុងពីអ្នកគ្រប់គ្រងប្រព័ន្ធ។",
+  "Link this Telegram": "ភ្ជាប់ Telegram នេះ",
+  "Unlink Telegram": "ផ្តាច់ Telegram",
+  "Use your own Telegram ID, not the ID of a group.": "សូមប្រើលេខ Telegram ID ផ្ទាល់ខ្លួន មិនមែនលេខរបស់ក្រុមទេ។",
+  "Your sign-in codes come to this Telegram.": "លេខកូដចូលរបស់អ្នកនឹងមកដល់ Telegram នេះ។",
+  "Telegram is not linked or not working. Type one of your backup codes.": "Telegram មិនបានភ្ជាប់ ឬមិនដំណើរការ។ សូមវាយលេខកូដបម្រុងមួយរបស់អ្នក។", "Code": "លេខកូដ",
+  "No Telegram? You can type a backup code here.": "គ្មាន Telegram? អ្នកអាចវាយលេខកូដបម្រុងនៅទីនេះ។", "Send a new code": "ផ្ញើលេខកូដថ្មី",
+  "Type the 6-digit code from Telegram, or a backup code.": "សូមវាយលេខកូដ ៦ ខ្ទង់ពី Telegram ឬលេខកូដបម្រុង។", "Wrong code. Check it and try again.": "លេខកូដខុស។ សូមពិនិត្យ ហើយព្យាយាមម្តងទៀត។",
+  "This code does not work any more. Ask for a new one or sign in again.": "លេខកូដនេះប្រើលែងបានហើយ។ សូមស្នើលេខកូដថ្មី ឬចូលម្តងទៀត។",
+  "My devices": "ឧបករណ៍របស់ខ្ញុំ", "Phones and computers signed in with your account. One you do not know? Sign it out and change your password.": "ទូរស័ព្ទ និងកុំព្យូទ័រដែលបានចូលដោយគណនីរបស់អ្នក។ មានមួយដែលអ្នកមិនស្គាល់? សូមចាកចេញពីវា ហើយប្តូរពាក្យសម្ងាត់។",
+  "Nothing here yet. Try again in a minute.": "មិនទាន់មានអ្វីទេ។ សូមព្យាយាមម្តងទៀតក្នុងមួយនាទី។", "Sign out everywhere else": "ចាកចេញពីកន្លែងផ្សេងទាំងអស់", "Signed out everywhere else.": "បានចាកចេញពីកន្លែងផ្សេងទាំងអស់។",
+  "Every other phone and computer with your account must sign in again. This one stays signed in.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតដែលប្រើគណនីរបស់អ្នក ត្រូវចូលម្តងទៀត។ ឧបករណ៍នេះនៅតែចូលប្រើ។",
+  "Backup codes": "លេខកូដបម្រុង", "Your password": "ពាក្យសម្ងាត់របស់អ្នក", "Make 5 new codes": "បង្កើតលេខកូដថ្មី ៥", "Your backup codes": "លេខកូដបម្រុងរបស់អ្នក", "I wrote them down": "ខ្ញុំបានកត់ត្រាហើយ",
+  "Write these on paper and keep the paper in a safe place. They are shown only now.": "សូមសរសេរលេខទាំងនេះលើក្រដាស ហើយទុកនៅកន្លែងមានសុវត្ថិភាព។ វាបង្ហាញតែពេលនេះទេ។",
+  "Each code works once, instead of the code from Telegram. Your password is still needed.": "លេខកូដនីមួយៗប្រើបានម្តង ជំនួសលេខកូដពី Telegram។ នៅតែត្រូវការពាក្យសម្ងាត់របស់អ្នក។",
+  "On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, a backup code does.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID សួររកលេខកូដពី Telegram របស់អ្នក។ បើ Telegram មិនដំណើរការ អ្នកអាចប្រើលេខកូដបម្រុង។",
+  "Change your own Telegram in My account. It asks for your password.": "សូមប្តូរ Telegram របស់អ្នកនៅក្នុង «គណនីរបស់ខ្ញុំ»។ វានឹងសួរពាក្យសម្ងាត់របស់អ្នក។", "Only this person can change this Telegram link.": "មានតែម្ចាស់គណនីប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Only this person, the MD or the System Admin can change this Telegram link.": "មានតែម្ចាស់គណនី MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Backup code used": "បានប្រើលេខកូដបម្រុង", "Backup codes made": "បានបង្កើតលេខកូដបម្រុង"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^You have (\d+) backup codes? left\. Making new codes stops the old ones\.$/, (m) => "អ្នកនៅសល់លេខកូដបម្រុង " + m[1] + "។ ការបង្កើតលេខកូដថ្មី ធ្វើឱ្យលេខកូដចាស់ប្រើលែងបាន។"]
+);
