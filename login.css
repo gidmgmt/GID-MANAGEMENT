@@ -83,6 +83,7 @@ html[lang="km"] .lg .gate-field > span:first-child { font-size: 17.5px; letter-s
 .lg-oa { display: grid; gap: 11px; } .lg-oa:empty { display: none; }
 .lg .lg-or { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 13.5px; line-height: 1.2; font-weight: 600; color: var(--m); }
 .lg-or::before, .lg-or::after { content: ""; flex: 1; height: 1px; background: var(--fl); }
+#cgoo:not([hidden]) { display: grid; gap: 12px; }
 .lg-oab { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 12px; border-radius: 16px; background: #fff; border: 1px solid #747775; color: #1f1f1f; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .lg-oab:hover { background: #f2f6f3; } .lg-oab:disabled { opacity: .6; } .lg-oab svg, .lg-chip svg { flex: none; }
 .lg-chip { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 14px; border-radius: 16px; background: #fff; border: 1px solid var(--fl); color: #1f1f1f; }

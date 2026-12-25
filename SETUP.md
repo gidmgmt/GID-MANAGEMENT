@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 136
+- **Google instead of the code from Telegram** (chosen by Jack). The MD, System Admins, backup admin and HR on a new phone or computer type their GID password, then the code from Telegram **or** tap **Continue with Google**. It must be the Google account they connected before.
+- Each of them connects Google once: My account → Ways to sign in → Google → Connect. After a new password, or after signing out a lost phone, connect it again.
+- Backup codes on paper still work, but nobody has to make them.
+- Google alone, or the password alone, still opens nothing on a new phone.
+- Order: put version 136 online first, then run `supabase/update-v136.sql` once. Nobody is signed out. To go back: `supabase/undo-v136.sql`.
+
 ## Version 135
 - **New app icon** (chosen by Jack): the same green G, about twice as big, on deep green. It shows on the phone, in the browser tab and on pop-ups. The company logo on screens and PDFs is not changed.
 - The small white sign for web pop-ups (`img/badge-96.png`) was missing from the site. It is there now.
@@ -203,7 +210,7 @@ Each note describes the app on the day of that version, so a newer note can repl
 
 ## Version 130
 - The MD, System Admins, backup admin and HR type a 6-digit code when they sign in on a new phone or computer. The code comes from the GID bot to their own Telegram and works for 10 minutes. A known phone needs only the password, also after signing out.
-- Each of them should open My account → **Backup codes** once, make 5 codes and keep them on paper, for a day when Telegram does not work.
+- Backup codes (My account → **Backup codes**) are for a day when Telegram does not work. Since version 136 a connected Google account does this, and the codes are optional.
 - Everyone gets an alert (GID and Telegram) when their account signs in on a new phone or computer. The first sign-in after this version counts as new.
 - My account → **My devices** shows a person's own phones and computers, with "Sign out" for each and "Sign out everywhere else".
 - People who are signed in stay signed in.

@@ -84,4 +84,4 @@ async def main():
         ok("no page errors", not errs, errs); await b.close()
     print("\n%d failed" % len(fails) if fails else "\nall passed"); sys.exit(1 if fails else 0)
 
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

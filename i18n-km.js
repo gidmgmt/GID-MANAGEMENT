@@ -1921,7 +1921,6 @@ Object.assign(window.GID_KM, {
   "Backup codes": "លេខកូដបម្រុង", "Your password": "ពាក្យសម្ងាត់របស់អ្នក", "Make 5 new codes": "បង្កើតលេខកូដថ្មី ៥", "Your backup codes": "លេខកូដបម្រុងរបស់អ្នក", "I wrote them down": "ខ្ញុំបានកត់ត្រាហើយ",
   "Write these on paper and keep the paper in a safe place. They are shown only now.": "សូមសរសេរលេខទាំងនេះលើក្រដាស ហើយទុកនៅកន្លែងមានសុវត្ថិភាព។ វាបង្ហាញតែពេលនេះទេ។",
   "Each code works once, instead of the code from Telegram. Your password is still needed.": "លេខកូដនីមួយៗប្រើបានម្តង ជំនួសលេខកូដពី Telegram។ នៅតែត្រូវការពាក្យសម្ងាត់របស់អ្នក។",
-  "On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, a backup code does.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID សួររកលេខកូដពី Telegram របស់អ្នក។ បើ Telegram មិនដំណើរការ អ្នកអាចប្រើលេខកូដបម្រុង។",
   "Change your own Telegram in My account. It asks for your password.": "សូមប្តូរ Telegram របស់អ្នកនៅក្នុង «គណនីរបស់ខ្ញុំ»។ វានឹងសួរពាក្យសម្ងាត់របស់អ្នក។", "Only this person can change this Telegram link.": "មានតែម្ចាស់គណនីប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Only this person, the MD or the System Admin can change this Telegram link.": "មានតែម្ចាស់គណនី MD ឬអ្នកគ្រប់គ្រងប្រព័ន្ធប៉ុណ្ណោះ ដែលអាចប្តូរការភ្ជាប់ Telegram នេះបាន។", "Backup code used": "បានប្រើលេខកូដបម្រុង", "Backup codes made": "បានបង្កើតលេខកូដបម្រុង"
 });
 window.GID_KM_PATTERNS.unshift(
@@ -1976,3 +1975,15 @@ window.GID_KM_PATTERNS.unshift(
   [/^Left GID, not shown: (.+)$/, (m) => "បានចាកចេញពី GID មិនបង្ហាញ៖ " + m[1]],
   [/^Arrange layout · (BOC-\S+)$/, (m) => "រៀបចំប្លង់ · " + m[1]], [/^Edit · (BOC-\S+)$/, (m) => "កែប្រែ · " + m[1]], [/^Remove (BOC-\S+)\?$/, (m) => "លុប " + m[1] + "?"], [/^(BOC-\S+) removed$/, (m) => "បានលុប " + m[1]]
 );
+
+// v136: Google instead of the code from Telegram
+Object.assign(window.GID_KM, {
+  "On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, use the Google account you connected. Backup codes on paper are an extra way in; you do not have to make them.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី GID សួររកលេខកូដពី Telegram របស់អ្នក។ បើ Telegram មិនដំណើរការ សូមប្រើគណនី Google ដែលអ្នកបានភ្ជាប់។ លេខកូដបម្រុងលើក្រដាសគ្រាន់តែជាវិធីបន្ថែម មិនចាំបាច់បង្កើតទេ។",
+  "Telegram is not linked or not working. Continue with the Google account you connected.": "Telegram មិនបានភ្ជាប់ ឬមិនដំណើរការ។ សូមបន្តជាមួយគណនី Google ដែលអ្នកបានភ្ជាប់។",
+  "No Telegram? Go back and sign in with your phone number and password first. Then Google can replace the code.": "គ្មាន Telegram? សូមត្រឡប់ក្រោយ ហើយចូលដោយលេខទូរស័ព្ទ និងពាក្យសម្ងាត់ជាមុនសិន។ បន្ទាប់មក Google អាចជំនួសលេខកូដបាន។",
+  "This is not the Google account you connected to GID. Sign in again and choose the right one.": "នេះមិនមែនជាគណនី Google ដែលអ្នកបានភ្ជាប់ជាមួយ GID ទេ។ សូមចូលម្តងទៀត ហើយជ្រើសគណនីត្រឹមត្រូវ។",
+  "This took too long. Sign in again.": "ចំណាយពេលយូរពេក។ សូមចូលម្តងទៀត។",
+  "Lost phone or no Telegram? On a new phone, type your password, then continue with Google.": "បាត់ទូរស័ព្ទ ឬគ្មាន Telegram? នៅលើទូរស័ព្ទថ្មី សូមវាយពាក្យសម្ងាត់ រួចបន្តជាមួយ Google។",
+  "Connect Google now. It lets you in with your password if you lose your phone or Telegram does not work.": "សូមភ្ជាប់ Google ឥឡូវនេះ។ វាជួយឱ្យអ្នកចូលបានជាមួយពាក្យសម្ងាត់ បើអ្នកបាត់ទូរស័ព្ទ ឬ Telegram មិនដំណើរការ។",
+  "Google used instead of the code": "បានប្រើ Google ជំនួសលេខកូដ"
+});

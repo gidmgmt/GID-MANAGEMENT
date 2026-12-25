@@ -13323,7 +13323,7 @@
     if (!r || !r.ok || !ps.length || !box.isConnected) return;
     box.innerHTML = `<h3 class="ways-h">Ways to sign in</h3><ul class="mydev ways">${ps.map((p) => { const h = have.find((x) => x.provider === p), n = O.names[p];
       return `<li>${O.icon[p]}<span><b class="notr">${n}</b><small class="muted${h ? " notr" : ""}">${h ? esc(h.label) : "Not connected"}</small></span>${h ? (r.no_password ? "" : btn("Remove", () => wayRemove(p), "danger small")) : on.includes(p) && !r.no_password ? btn("Connect", () => wayConnect(p), "small") : ""}</li>`; }).join("")}
-      <li>${svgI("lock")}<span><b>Phone and password</b><small class="muted">${r.no_password ? "No password yet. Ask HR or the System Admin for one." : "Always works"}</small></span></li></ul>`;
+      <li>${svgI("lock")}<span><b>Phone and password</b><small class="muted">${r.no_password ? "No password yet. Ask HR or the System Admin for one." : "Always works"}</small></span></li></ul>${AUTH().code_on && on.includes("google") ? `<p class="small ${have.some((x) => x.provider === "google") ? "muted" : "warnline"}" id="ways-rec">${have.some((x) => x.provider === "google") ? "Lost phone or no Telegram? On a new phone, type your password, then continue with Google." : "Connect Google now. It lets you in with your password if you lose your phone or Telegram does not work."}</p>` : ""}`;
     trNow(box);
   }
   async function wayConnect(p) {
@@ -13396,7 +13396,7 @@
       AUTH().backup_left = r.codes.length;
       setTimeout(() => openModal("Your backup codes", `<p>Write these on paper and keep the paper in a safe place. They are shown only now.</p><ol class="bcodes notr">${r.codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ol>
         <p class="muted small">Each code works once, instead of the code from Telegram. Your password is still needed.</p><div class="form-actions"><button type="button" class="btn primary" data-act="${act(closeAllModals)}">I wrote them down</button></div>`), 0);
-    }, "Make 5 new codes", { noDraft: true, extraHtml: `<p class="muted small">On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, a backup code does.</p><p class="muted small">${left === 1 ? "You have 1 backup code left." : "You have " + left + " backup codes left."} Making new codes stops the old ones.</p>` });
+    }, "Make 5 new codes", { noDraft: true, extraHtml: `<p class="muted small">On a new phone or computer GID asks for a code from your Telegram. If Telegram does not work, use the Google account you connected. Backup codes on paper are an extra way in; you do not have to make them.</p><p class="muted small">${left === 1 ? "You have 1 backup code left." : "You have " + left + " backup codes left."} Making new codes stops the old ones.</p>` });
   }
   // Before the app opens: check a saved sign-in, and ask for a new password when needed.
   async function authGate() {
