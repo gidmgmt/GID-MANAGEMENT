@@ -4821,7 +4821,7 @@
   // v137 (asked by Jack): a voice message shows that it plays: pause sign, moving bars that fill up, running time.
   // One player for the whole chat, outside the bubbles, so a bubble drawn again (ticks, reactions, new messages) never cuts the sound.
   // st: "" nothing · load = opening · play · pause. Leaving the room stops it.
-  const VP = { a: null, id: "", ref: "", dur: 0, st: "", n: 0, again: false, tick: 0 };
+  const VP = { a: null, id: "", ref: "", dur: 0, from: 0, st: "", n: 0, again: false, tick: 0 };
   function vpSet(st) {
     VP.st = st; clearInterval(VP.tick); VP.tick = 0;
     if (st === "play" || st === "load") VP.tick = setInterval(vpPaint, 100);
@@ -4858,7 +4858,10 @@
     a.addEventListener("ended", () => { if (VP.id) vpStop(); });
     a.addEventListener("error", () => {
       if (!VP.id || !a.getAttribute("src")) return;
-      if (isRef(VP.ref) && !VP.again) { VP.again = true; OD_CACHE.delete(VP.ref); vpOpen(a.currentTime || 0); return; } // an old short link: asked again once
+      if (isRef(VP.ref) && !VP.again) { // an old short link: asked again once (paused: at the next tap)
+        VP.again = true; OD_CACHE.delete(VP.ref); VP.from = a.currentTime || 0; a.removeAttribute("src");
+        if (VP.st !== "pause") vpOpen(VP.from); return;
+      }
       vpStop("This voice message cannot play on this device.");
     });
     return a;
@@ -4881,12 +4884,12 @@
     if (VP.id === id) {
       if (VP.st !== "pause") { VP.n++; vpSet("pause"); VP.a.pause(); }
       else if (VP.a.getAttribute("src")) { vpSet("load"); vpStart(); }
-      else vpOpen(0);
+      else vpOpen(VP.from);
       return;
     }
     const m = byId("chat_messages", id) || CHAT.opt.get(id), f = m && !m.removed_at && (m.attachments || [])[0]; if (!f || !chatRefOk(f.ref, "audio")) return;
     if (VP.id) vpStop();
-    VP.id = id; VP.ref = f.ref; VP.dur = Number(f.dur) || 0; VP.again = false; vpOpen(0);
+    VP.id = id; VP.ref = f.ref; VP.dur = Number(f.dur) || 0; VP.again = false; VP.from = 0; vpOpen(0);
   }
   const chatFolder = (rid) => { const r = byId("chat_rooms", rid); return r && r.project_id ? r.project_id : ""; };
   async function chatPhotos(rid, files, ta, grow) {
@@ -12503,7 +12506,7 @@
   }
   // This device was signed out: forget it, lock the app and tell the person why on the passkey screen
   async function devKick(status) {
-    if (devKick.done) return; devKick.done = true; signOut.busy = true; // v128: nothing is kept on the phone from here on
+    if (devKick.done) return; devKick.done = true; if (VP.id) vpStop(); signOut.busy = true; // v128: nothing is kept on the phone from here on
     const acc = accountMode();
     try {
       localStorage.removeItem(DEV_ID_KEY);
@@ -13298,6 +13301,7 @@
     // v95 security review: changes still waiting on this phone are deleted with the sign-in (asked first when the person signs out himself)
     const waiting = WQ.shown().length + outbox().filter((x) => x.by === state.user).length;
     if (!msg && waiting && !confirm(trTxt(waiting === 1 ? "1 change is not sent yet. Signing out deletes it." : waiting + " changes are not sent yet. Signing out deletes them."))) return;
+    if (VP.id) vpStop();
     signOut.busy = true;
     try { await WQ.clear(state.user); setOutbox(outbox().filter((x) => x.by && x.by !== state.user)); } catch (e) { /* ignore */ }
     try { if (msg) sessionStorage.setItem("gid-kicked", msg); } catch (e) { /* ignore */ }
