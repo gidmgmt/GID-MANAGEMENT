@@ -7003,7 +7003,7 @@ begin
   if n < 6 and mailto is not null and private.mail_code(mailto, code, p_info, 'code') then way := 'email';
   elsif n < 6 and private.tg_code(chat, code, p_info) then way := 'telegram'; end if;
   sent := way <> '';
-  if not sent and not has_backup and not p_pass and not a.no_password then return jsonb_build_object('ok', false, 'error', 'password_first'); end if;   -- Google alone is not enough
+  if not sent and not has_backup and not p_pass then return jsonb_build_object('ok', false, 'error', 'password_first'); end if;   -- Google alone is not enough
   if not sent and not has_backup and a.code_since is null then return null; end if;
   if not sent then code := encode(gen_random_bytes(16), 'hex'); end if;   -- only a backup code can answer
   insert into private.sign_in_codes (account_id, code_hash, used_temp, admin, pass_mark, sent, via)
@@ -7012,7 +7012,7 @@ begin
   delete from private.sign_in_codes where id in (select c.id from private.sign_in_codes c where c.account_id = a.id and not c.sent order by c.created_at desc offset 50);
   if sent then perform private.sign_in_note(a.id, 'code_sent'); end if;
   return jsonb_build_object('ok', false, 'error', 'code', 'challenge', ch, 'sent', sent, 'backup', has_backup, 'via', way,
-    'to', case when way = 'email' then private.mail_mask(mailto) end, 'telegram', way = 'email' and chat ~ '^[0-9]+$');
+    'to', case when way = 'email' then private.mail_mask(mailto) end, 'telegram', way = 'email' and chat ~ '^[0-9]+$' and not (p_used_temp and private.is_key_staff(a.staff_id)));
 end $$;
 
 -- Same as in version 130: it tells ask_code that the password was right
@@ -7060,7 +7060,7 @@ begin
   known := private.trust_of(a.id, p_trust);
   if private.needs_code(a.staff_id) and not exists (select 1 from private.trusted_devices d where d.token_hash = known and d.verified) then
     r := private.ask_code(a.id, used_temp, p_admin, p_device, p_info, true);
-    if r is not null then return r; end if;   -- null: this person this person has no email or Telegram for codes yet
+    if r is not null then return r; end if;   -- null: this person has no email or Telegram for codes yet
     return private.finish_sign_in(a.id, used_temp, p_admin, p_device, p_info, known, false);
   end if;
   return private.finish_sign_in(a.id, used_temp, p_admin, p_device, p_info, known, null);
@@ -7081,6 +7081,8 @@ begin
     return jsonb_build_object('ok', false, 'error', 'code_old');
   end if;
   if c.code_hash2 is not null then return jsonb_build_object('ok', true); end if;   -- once per request
+  -- the temporary password of these people came by Telegram: a code there too would make Telegram the only check
+  if c.used_temp and private.is_key_staff(a.staff_id) then return jsonb_build_object('ok', false, 'error', 'no_telegram'); end if;
   select btrim(telegram_chat_id) into chat from public.staff where id = a.staff_id;
   if not private.tg_code(chat, code, p_info) then return jsonb_build_object('ok', false, 'error', 'no_telegram'); end if;
   update private.sign_in_codes set code_hash2 = crypt(code, gen_salt('bf', 6)) where id = c.id;
@@ -7172,8 +7174,13 @@ begin
   insert into private.code_emails (account_id, email) values (acc, k.email) on conflict (account_id) do update set email = excluded.email, created_at = now();
   if old is distinct from k.email then
     insert into public.audit_log (at, actor_id, action, tbl, record_id, summary) values (now(), a.staff_id, 'Email for sign-in codes saved', 'accounts', acc::text, a.full_name);
-    perform private.tg_send((select telegram_chat_id from public.staff where id = a.staff_id), '🔐 <b>Your GID sign-in codes now go to ' || public.tg_esc(private.mail_mask(k.email)) || '</b>'
-      || E'\nNot you? Change your password now and tell the System Admin.\n\nលេខកូដចូល GID របស់អ្នកនឹងផ្ញើទៅអ៊ីមែលនេះ។ បើមិនមែនជាអ្នក សូមប្តូរពាក្យសម្ងាត់ភ្លាម។');
+    begin
+      insert into public.notifications (to_id, actor_id, title, body, tbl, record_id, read, at, kind, module, title_km, body_km)
+      values (a.staff_id, null, 'The email for your GID sign-in codes was saved', 'Codes now go to ' || private.mail_mask(k.email) || '. Not you? Change your password now and tell the System Admin.',
+        'device_sessions', 'mine', false, now(), 'info', 'admin', 'បានរក្សាទុកអ៊ីមែលសម្រាប់លេខកូដចូល GID របស់អ្នក',
+        'លេខកូដទៅ ' || private.mail_mask(k.email) || '។ មិនមែនអ្នក? សូមប្តូរពាក្យសម្ងាត់ភ្លាម ហើយប្រាប់អ្នកគ្រប់គ្រងប្រព័ន្ធ។');
+    exception when others then null;   -- an alert never blocks the work
+    end;
   end if;
   return jsonb_build_object('ok', true, 'email', k.email);
 end $$;

@@ -149,7 +149,7 @@
       var app = document.getElementById("app"), ch = r.challenge;
       // v136: the code comes by email; Telegram is the spare (x.via, x.to, x.telegram; an older database sends only by Telegram)
       var how = function (x) { return x.via === "email" ? "We sent a 6-digit code to " + (x.to || "") + ". It works for 10 minutes. Not there? Look in Spam." : x.sent ? "We sent a 6-digit code to your Telegram. It works for 10 minutes." : x.backup ? "Type the emergency code from the System Admin." : "GID cannot send you a code. Ask the System Admin for an emergency code."; };
-      app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>New phone or computer</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub lg-need" id="chow">' + how(r) + '</p>' +
+      app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>New phone or computer</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub lg-need" id="chow">' + esc(how(r)) + '</p>' +
         '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>') +
         '<div class="gate-err" id="cerr" role="alert"></div><button class="btn primary gate-go" type="submit">Sign in</button>' +
         '<p class="gate-note" id="ctgp"' + (r.telegram ? '' : ' hidden') + '><button type="button" class="gate-link" id="ctg">Send it to Telegram instead</button></p>' +

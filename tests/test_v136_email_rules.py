@@ -53,7 +53,7 @@ try:
     bad = "000000" if m["b"]["code"] != "000000" else "111111"
     check(put(md, bad)["error"] == "code_wrong" and put(md, "")["error"] == "code_wrong" and put(md, m["b"]["code"])["ok"] and mine(md)["email"] == "md@gmail.com", "the right code saves it")
     check(put(md, m["b"]["code"])["error"] == "code_old", "the check code works once")
-    check(count("public.audit_log where action = 'Email for sign-in codes saved' and summary not like '%@%'") == 1 and count("net.sent where body ->> 'chat_id' = '901' and body ->> 'text' like '%codes now go to m•••@gmail.com%'") == 1, "activity log without the address, and a Telegram warning")
+    check(count("public.audit_log where action = 'Email for sign-in codes saved' and summary not like '%@%'") == 1 and count("net.sent where body ->> 'chat_id' = '901' and body ->> 'text' like '%Codes now go to m•••@gmail.com%'") == 1 and count("public.notifications where to_id = 's01' and title like 'The email for your GID%'") == 1, "activity log without the address, and a Telegram warning")
     ask(md, "other@gmail.com"); c = mail()["b"]["code"]; bad = "000000" if c != "000000" else "111111"; [put(md, bad) for _ in range(5)]; check(put(md, c)["error"] == "code_old" and mine(md)["email"] == "md@gmail.com", "five wrong codes: over")
     ask(md, "other@gmail.com"); db.must("update private.email_checks set created_at = now() - interval '11 minutes' where done_at is null"); check(put(md, mail()["b"]["code"])["error"] == "code_old", "a check ends after 10 minutes")
     [ask(md, "x@gmail.com") for _ in range(3)]; n = mails(); check(ask(md, "x@gmail.com")["error"] == "locked" and mails() == n, "at most five checks an hour"); clear()
@@ -85,6 +85,14 @@ try:
     # ---- emergency code, no paper codes ----
     ec = db.must("select private.give_code('%s')" % phone["s30"]).split()[-1]; r = pw("s30"); check(code(r["challenge"], ec)["ok"], "the emergency code still works")
     check("does not exist" in str(db.rpc(md, "gid_backup_codes('%s', 'Pass1234')" % md)), "backup codes on paper are gone")
+
+    # ---- forgot password: the temporary password came by Telegram, so the code must not ----
+    tmp = lambda s: db.must("update private.accounts set temp_hash = extensions.crypt('Temp1234', extensions.gen_salt('bf', 4)), temp_expires = now() + interval '1 day' where staff_id = '%s'" % s)
+    clear(); tmp("s01"); r = pw("s01", "Temp1234"); check(r["via"] == "email" and not r["telegram"] and tele(r["challenge"])["error"] == "no_telegram", "MD and admins with a temporary password: the code by email only", r)
+    x = code(r["challenge"], mail()["b"]["code"]); check(x["ok"] and x["must_change_password"], "and it lets them in, a new password is asked", x)
+    db.must("update private.accounts set pass_hash = extensions.crypt('Pass1234', extensions.gen_salt('bf', 4)), must_change_password = false where staff_id = 's01'")
+    db.must("update private.accounts set no_password = true, code_since = null where staff_id = 's35'; update public.staff set telegram_chat_id = '' where id = 's35'; insert into private.identities (provider, subject, account_id) values ('google', 'G35', '%s')" % acc["s35"]); check(goog("G35")["error"] == "password_first", "HR with only Google and no password yet: not in on a new device")
+    db.must("update private.accounts set no_password = false where staff_id = 's35'; update public.staff set telegram_chat_id = '935' where id = 's35'")
 
     # ---- password changed ----
     r = pw("s01"); c1 = mail()["b"]["code"]; db.must("update private.accounts set pass_hash = extensions.crypt('Other999', extensions.gen_salt('bf', 4)) where staff_id = 's01'"); check(code(r["challenge"], c1)["error"] == "code_old" and tele(r["challenge"])["error"] == "code_old", "password changed in between: the request is dead")
