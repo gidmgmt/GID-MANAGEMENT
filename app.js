@@ -5719,6 +5719,17 @@
         for (const [i, x] of split.entries()) { const tr = m.querySelectorAll(".pw-t tbody tr")[i]; if (x.from_stock > Number(tr.dataset.av) || x.from_stock > Number(tr.dataset.q)) return toast("From stock cannot be more than what is in stock or asked.", true); }
         const cur = byId("requests", r.id) || r;
         if (cur.step_index !== stepAt || ((cur.steps || [])[cur.step_index] || {}).role !== "PROC" || !canDecideReq(me(), cur)) { toast("This request changed. Open it to check.", true); return; }
+        // v140: the stores have less than expected and the order reaches USD 500 → the MD step is added first (same rule as unit rates)
+        const items2 = (cur.items || []).map((x, i) => { const q = Number(x.qty) || 0, f = x.item_id ? Math.max(0, Math.min(q, (split[i] || {}).from_stock || 0)) : 0; return Object.assign({}, x, { from_stock: f, to_order: q - f }); });
+        const total = Math.round(sum(items2, (x) => x.to_order * (Number(x.unit_cost) || 0)) * 100) / 100;
+        if (total >= APPROVAL_LIMIT && !(cur.steps || []).some((st) => st.role === "MD")) {
+          const steps = cur.steps.slice(); steps.splice(cur.step_index, 0, { role: "MD", label: STEP_LABEL.MD });
+          pwBusy = true; if (el) el.disabled = true;
+          try { await patch("requests", cur.id, { items: items2, amount: total, steps, history: (cur.history || []).concat([{ at: nowIso(), by: me().id, action: "MD approval added", note: "Order total " + money(total) }]) }, cur.ref_no + " needs MD approval: order " + money(total));
+            closeAllModals(); render(); toast("The order is USD 500 or more. The MD approves it first."); } catch (e) { toast((e && e.message) || String(e), true); }
+          finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
+          return;
+        }
         pwBusy = true; if (el) el.disabled = true;
         try { await decide(cur, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
         finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
