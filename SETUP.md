@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 135
+- **New app icon** (chosen by Jack): the same green G, about twice as big, on deep green. It shows on the phone, in the browser tab and on pop-ups. The company logo on screens and PDFs is not changed.
+- The small white sign for web pop-ups (`img/badge-96.png`) was missing from the site. It is there now.
+- iPhone: the old icon stays until GID is removed from the Home Screen and added again. Android: the new icon comes with app version 3.4.
+- No database change.
+
 ## Version 134
 - **Help videos, chapter 22: Bidding org charts.** One guide of 76 seconds: make a chart, move the people, make the PDF. English voice, Khmer subtitles, demo data.
 - Only the people who can open **Bidding org charts** (QS, Document Controller, MD) see this chapter.
