@@ -3493,3 +3493,44 @@ html[data-theme="dark"] .nc4 { color: #f0cd84; } html[data-theme="dark"] .nc5 { 
 .bcodes { margin: 12px 0; padding-left: 26px; }
 .bcodes li { padding: 5px 0; }
 .bcodes code { font-size: 20px; font-weight: 700; letter-spacing: .1em; user-select: all; }
+
+/* v132 Bidding org charts */
+.modal.bid-modal { max-width: 1240px; }
+.bid-form { display: grid; grid-template-columns: minmax(0, 430px) minmax(0, 1fr); gap: 0 26px; }
+.bid-form h4 { margin: 16px 0 8px; } .bid-form > div > h4:first-child { margin-top: 4px; }
+.bid-prev { position: sticky; top: 0; align-self: start; min-width: 0; border: 1px solid var(--line); border-radius: 18px; padding: 12px 14px; }
+.bid-form details.pickset > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px; font-weight: 700; font-size: 14px; cursor: pointer; list-style: none; }
+.bid-form details.pickset > summary::-webkit-details-marker { display: none; }
+.bid-form details.pickset > summary::after { content: "▾"; margin-left: auto; transition: transform .15s; }
+.bid-form details.pickset[open] > summary::after { transform: rotate(180deg); }
+.bid-n { font-style: normal; font-size: 12.5px; background: #2e7d3a; color: #fff; border-radius: 999px; padding: 1px 9px; } .bid-n:empty { display: none; }
+.bid-form .pickgrid { max-height: none; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.bid-form .pick { grid-template-columns: 20px 34px 1fr; min-height: 48px; } .bid-form .pick input { width: 20px; height: 20px; accent-color: #2e7d3a; }
+.bid-quiet { margin: 0 auto 0 0; align-self: center; font-size: 13.5px; font-weight: 600; color: var(--accent-ink, #1f6b2e); }
+/* the A3 page: always white paper, drawn at 1400 x 990 and shrunk to the window */
+.bp-box { position: relative; overflow: hidden; border: 1px solid #cfdcd2; border-radius: 6px; background: #fff; box-sizing: content-box; }
+.bp { position: absolute; left: 0; top: 0; width: 1400px; height: 990px; transform-origin: 0 0; background: #fff; color: #1d2a21; color-scheme: light; font-family: "GID Jakarta", "Plus Jakarta Sans", "GID Khmer", Arial, sans-serif; letter-spacing: 0; }
+.bp::before { content: ""; position: absolute; left: 40px; right: 40px; top: 122px; height: 3px; background: #7cbf3f; }
+.bp-logo { position: absolute; left: 40px; top: 34px; height: 54px; width: auto; } .bp-co { position: absolute; left: 40px; top: 94px; font-size: 13px; line-height: 1.35; color: #5c6b60; }
+.bp-t { position: absolute; right: 40px; top: 34px; max-width: 900px; text-align: right; display: grid; color: #3c4a40; font-size: 14px; line-height: 1.35; white-space: nowrap; } .bp-t strong { font-size: 28px; line-height: 1.25; color: #1f4d2b; } .bp-t b { font-size: 16px; } .bp-t b, .bp-t span { overflow: hidden; text-overflow: ellipsis; }
+.bp-f { position: absolute; left: 40px; right: 40px; top: 946px; border-top: 1px solid #dfe9e1; padding-top: 8px; font-size: 12px; color: #6b7a6f; }
+.bp-in { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; } .bp-in u { position: absolute; background: #9fb8a5; }
+.bp-l { position: absolute; height: 30px; border: 0; border-radius: 0; padding: 0; background: #3f7d20; color: #fff; font: 700 14px/30px "GID Jakarta", "Plus Jakarta Sans", "GID Khmer", Arial, sans-serif; text-align: center; white-space: nowrap; }
+.bp-n { position: absolute; text-align: center; white-space: nowrap; }
+.bp-p { display: grid; place-items: center; width: var(--pic); height: var(--pic); box-sizing: border-box; margin: 0 auto 7px; border-radius: 50%; border: 2px solid #33443a; background: #e5efe7; color: #1f4d2b; font-weight: 700; font-size: 26px; object-fit: cover; object-position: top; }
+.bp-n b { display: block; font-size: 14px; font-weight: 800; line-height: 18px; color: #1d2a21; } .bp-n i { display: block; font-style: normal; font-size: 13px; line-height: 17px; color: #5c6b60; }
+/* Arrange layout */
+@media (min-width: 641px) { .modal-wrap:has(> .ba-modal) { padding: 32px 12px; } }
+.modal.ba-modal { width: calc(100vw - 32px); max-width: 1500px; height: calc(100vh - 64px); height: calc(100dvh - 64px); display: flex; flex-direction: column; overflow: hidden; }
+.ba-modal .modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; } .ba-modal .form-actions { flex: none; margin-top: 10px; position: static; }
+.ba-tool { flex: none; display: flex; gap: 10px; align-items: center; min-height: 48px; margin-bottom: 8px; } .ba-tool p { margin: 0; flex: 1; font-size: 14px; line-height: 1.4; } .ba-tool p .btn { margin: 2px 4px 2px 0; } .ba-z { display: flex; gap: 6px; } .ba-z .btn { min-width: 44px; font-size: 18px; }
+#ba-view { flex: 1; min-height: 0; overflow: auto; border-radius: 8px; background: rgba(31, 77, 43, .07); } #ba-view .bp-box { margin: 0 auto; }
+#ba-view, .ba-ghost { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } #ba-view .mv, #ba-view button.bp-l { cursor: grab; touch-action: none; }
+#ba-view .bp-n { transition: left .35s, top .35s; } #ba-view .bp-in { transition: transform .35s; }
+#ba-view .mv:hover .bp-p, #ba-view .mv:focus-visible .bp-p, #ba-view .bp-l.sel, #ba-view .bp-l:focus-visible { box-shadow: 0 0 0 5px #b9e58b; } #ba-view .mv:focus-visible { outline: none; }
+.ba-lift { opacity: .25; } .ba-ghost { position: fixed; margin: 0; transform-origin: 0 0; z-index: 9999; pointer-events: none; border-radius: 14px; box-shadow: 0 14px 34px rgba(0, 0, 0, .3); font-family: "GID Jakarta", "Plus Jakarta Sans", "GID Khmer", Arial, sans-serif; } .bp-n.ba-ghost { background: rgba(255, 255, 255, .94); }
+.ba-bar { position: absolute; background: #e8590c; border-radius: 4px; }
+@media (max-width: 640px) { .modal.ba-modal { width: 100%; height: calc(100dvh - 24px); max-height: none; } .ba-tool { align-items: flex-start; } }
+@media (prefers-reduced-motion: reduce) { #ba-view .bp-n, #ba-view .bp-in { transition: none; } }
+@media (max-width: 900px) { .bid-form { grid-template-columns: minmax(0, 1fr); } .bid-prev { position: static; margin-top: 14px; } }
+@media (max-width: 640px) { .bid-quiet { flex: 1 1 100%; } }

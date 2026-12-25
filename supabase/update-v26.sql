@@ -33,7 +33,7 @@ do $$
 declare t text;
 begin
   for t in select tablename from pg_tables where schemaname = 'public'
-             and tablename not in ('chat_rooms', 'chat_members', 'chat_messages', 'staff_presence', 'chat_reactions', 'push_subscriptions') loop
+             and tablename not in ('chat_rooms', 'chat_members', 'chat_messages', 'staff_presence', 'chat_reactions', 'push_subscriptions', 'bid_charts') loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "demo open access" on public.%I', t);
     execute format('drop policy if exists "signed-in staff" on public.%I', t);

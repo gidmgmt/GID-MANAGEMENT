@@ -90,6 +90,9 @@
     site_assessments: { sa_no: "text", status: "text", project_name: "text", project_type: "text", house_no: "text", house_type: "text", survey_date: "date", weather: "text", surveyed_by: "text",
       lat: "numeric", lng: "numeric", site_visit_id: "text", items: "jsonb", extra: "jsonb", signoff: "jsonb", levels: "jsonb", scopes: "jsonb", author_id: "text", checked_by: "text", checked_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
+    // v132 org charts for tenders: seen by QS, the Document Controller and the MD only; never linked to projects, teams, alerts or chat
+    bid_charts: { chart_no: "text", name: "text", client: "text", location: "text", site_visit_id: "text", md_id: "text", pm_id: "text", team: "jsonb", layout: "jsonb", author_id: "text",
+      updated_by: "text", updated_at: "timestamptz", removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text", slides: "jsonb" },
@@ -721,7 +724,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], bid_charts: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
       chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [], push_subscriptions: [] };
     // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
     {

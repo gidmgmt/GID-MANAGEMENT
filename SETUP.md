@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 132
+- New page **Bidding org charts** (menu, under Projects), only for Quantity Surveying, the Document Controller and the MD. It makes a project org chart for a tender: the MD, the Project Manager, then the other teams.
+- The people on a chart get no alert and are not put on any project. A chart can start from a site visit (**Make org chart**).
+- **Arrange layout**: drag a person beside someone (one row) or below (under), inside their team; drag a team name to move the team. Undo and Automatic layout go back.
+- PDF in English or Khmer: one A3 page, landscape, with "Green In Design Management System" at the foot and no date.
+- Order: run `supabase/update-v132.sql` once (expect 1 rule, 2 triggers), then put version 132 online. To go back: the older app first, then `supabase/undo-v132.sql` (the charts are kept).
+
 ## Version 131
 - **Continue with Google** and **Continue with Telegram** on the sign-in screen (chosen by Jack). The first time, a person types their GID phone number and password once to connect it. After that, one tap signs them in. Phone number and password always keep working.
 - My account → **Ways to sign in**: connect or remove Google and Telegram. The person gets an alert when something is connected.
