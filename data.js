@@ -91,7 +91,7 @@
       lat: "numeric", lng: "numeric", site_visit_id: "text", items: "jsonb", extra: "jsonb", signoff: "jsonb", levels: "jsonb", scopes: "jsonb", author_id: "text", checked_by: "text", checked_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     // v132 org charts for tenders: seen by QS, the Document Controller and the MD only; never linked to projects, teams, alerts or chat
-    bid_charts: { chart_no: "text", name: "text", client: "text", location: "text", site_visit_id: "text", md_id: "text", pm_id: "text", team: "jsonb", author_id: "text",
+    bid_charts: { chart_no: "text", name: "text", client: "text", location: "text", site_visit_id: "text", md_id: "text", pm_id: "text", team: "jsonb", layout: "jsonb", author_id: "text",
       updated_by: "text", updated_at: "timestamptz", removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",

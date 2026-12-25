@@ -708,6 +708,7 @@ create table public.bid_charts (
   md_id text,
   pm_id text,
   team jsonb,
+  layout jsonb,
   author_id text,
   updated_by text,
   updated_at timestamptz,
@@ -6612,6 +6613,7 @@ where s.left_on is null and private.needs_code(s.id) and exists (select 1 from p
 -- One new table, bid_charts: org charts made for tenders. Being on one of these charts gives a person nothing and tells them nothing:
 -- the table is not connected to projects, project teams, alerts, chat rooms or report reminders.
 -- Who: only Quantity Surveying, the Document Controller (tag DOC) and the MD can read, make, change or remove a chart. The database checks it.
+-- layout = who sits beside or under whom on the A3 page (empty = the app arranges the people itself).
 -- Nothing is ever deleted: Remove only marks the chart. The database keeps who made it and who changed it last.
 -- Needs update-v29.sql (numbers) and update-v123.sql (roles). Run it BEFORE version 132 of the app goes online. Safe to run twice.
 -- To go back: supabase/undo-v132.sql.
@@ -6625,7 +6627,7 @@ end $$;
 create table if not exists public.bid_charts (
   id text primary key default gen_random_uuid()::text,
   created_at timestamptz not null default now(),
-  chart_no text, name text, client text, location text, site_visit_id text, md_id text, pm_id text, team jsonb,
+  chart_no text, name text, client text, location text, site_visit_id text, md_id text, pm_id text, team jsonb, layout jsonb,
   author_id text, updated_by text, updated_at timestamptz, removed_at timestamptz, removed_by text, removed_reason text
 );
 create unique index if not exists bid_charts_no_uq on public.bid_charts (chart_no) where chart_no is not null;
@@ -6659,6 +6661,7 @@ begin
   end if;
   if coalesce(btrim(new.name), '') = '' then raise exception 'Type the bid or project name.' using errcode = '22023'; end if;
   if jsonb_typeof(coalesce(new.team, '[]'::jsonb)) <> 'array' then raise exception 'The team list is not valid.' using errcode = '22023'; end if;
+  if jsonb_typeof(coalesce(new.layout, '[]'::jsonb)) not in ('array', 'null') then raise exception 'The layout is not valid.' using errcode = '22023'; end if;
   new.updated_by := me; new.updated_at := now();
   return new;
 end $$;

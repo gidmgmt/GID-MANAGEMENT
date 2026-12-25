@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 132
+- New page **Bidding org charts** (menu, under Projects), only for Quantity Surveying, the Document Controller and the MD. It makes a project org chart for a tender: the MD, the Project Manager, then the other teams.
+- The people on a chart get no alert and are not put on any project. A chart can start from a site visit (**Make org chart**).
+- **Arrange layout**: drag a person beside someone (one row) or below (under), inside their team; drag a team name to move the team. Undo and Automatic layout go back.
+- PDF in English or Khmer: one A3 page, landscape, with "Green In Design Management System" at the foot and no date.
+- Order: run `supabase/update-v132.sql` once (expect 1 rule, 2 triggers), then put version 132 online. To go back: the older app first, then `supabase/undo-v132.sql` (the charts are kept).
+
 ## Version 130
 - The MD, System Admins, backup admin and HR type a 6-digit code when they sign in on a new phone or computer. The code comes from the GID bot to their own Telegram and works for 10 minutes. A known phone needs only the password, also after signing out.
 - Each of them should open My account → **Backup codes** once, make 5 codes and keep them on paper, for a day when Telegram does not work.
