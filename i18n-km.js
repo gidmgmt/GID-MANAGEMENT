@@ -2005,6 +2005,7 @@ window.GID_KM_PATTERNS.unshift(
 
 // v138: Settings → Backup
 Object.assign(window.GID_KM, {
+  "Security": "សុវត្ថិភាព", "Sign everybody out": "ឲ្យអ្នកទាំងអស់ចាកចេញ", "Sign everybody out now": "ឲ្យអ្នកទាំងអស់ចាកចេញឥឡូវនេះ", "No warnings in the last 7 days": "គ្មានការព្រមានក្នុង ៧ ថ្ងៃចុងក្រោយ", "Warning": "ការព្រមាន", "The MD, the System Admin and the backup admin get a Telegram message when there are many wrong passwords, when one person changes very many records, or when somebody becomes an admin.": "នាយក អ្នកគ្រប់គ្រងប្រព័ន្ធ និងអ្នកគ្រប់គ្រងបម្រុង ទទួលសារ Telegram ពេលមានពាក្យសម្ងាត់ខុសច្រើន ពេលមនុស្សម្នាក់កែកំណត់ត្រាច្រើនខុសធម្មតា ឬពេលមាននរណាម្នាក់ក្លាយជាអ្នកគ្រប់គ្រង។", "For an emergency: somebody else is inside GID.": "សម្រាប់គ្រាអាសន្ន៖ មានអ្នកផ្សេងចូលក្នុង GID។",
   "Backup": "ការចម្លងទុក", "Daily backup": "ការចម្លងទុកប្រចាំថ្ងៃ", "The backup is not on yet": "ការចម្លងទុកមិនទាន់បើកទេ",
   "Make the recovery key first. It is the only key that opens the copies.": "សូមបង្កើតសោសង្គ្រោះជាមុនសិន។ វាជាសោតែមួយគត់ដែលបើកឯកសារចម្លងបាន។",
   "Every night at 02:00 GID makes a locked copy of the database on Google Drive (30 days, and one copy a month). On Sundays the copy also goes to the Telegram of the person who made the recovery key.": "រៀងរាល់យប់ម៉ោង 02:00 GID ចម្លងទិន្នន័យដែលបានចាក់សោទុកនៅ Google Drive (30 ថ្ងៃ និងមួយច្បាប់ក្នុងមួយខែ)។ នៅថ្ងៃអាទិត្យ ឯកសារចម្លងក៏ផ្ញើទៅ Telegram របស់អ្នកដែលបានបង្កើតសោសង្គ្រោះដែរ។",
@@ -2027,6 +2028,10 @@ Object.assign(window.GID_KM, {
   "Daily backup switched on": "បានបើកការចម្លងទុកប្រចាំថ្ងៃ", "Backup recovery key changed": "បានប្តូរសោសង្គ្រោះ"
 });
 window.GID_KM_PATTERNS.unshift(
+  [/^If you know whose account was used, give that person a new password too\. If it may be your own account, change your own password first\.$/, () => "បើអ្នកដឹងថាគណនីរបស់អ្នកណាត្រូវបានប្រើ សូមផ្តល់ពាក្យសម្ងាត់ថ្មីដល់អ្នកនោះផង។ បើវាអាចជាគណនីរបស់អ្នកផ្ទាល់ សូមប្តូរពាក្យសម្ងាត់របស់អ្នកជាមុនសិន។"],
+  [/^Warnings in the last 7 days: (\d+)$/, (m) => "ការព្រមានក្នុង ៧ ថ្ងៃចុងក្រោយ៖ " + m[1]], [/^Wrong passwords in the last 24 hours: (\d+)$/, (m) => "ពាក្យសម្ងាត់ខុសក្នុង ២៤ ម៉ោងចុងក្រោយ៖ " + m[1]],
+  [/^Everybody is signed out: (\d+) people\. Only this device stays signed in\.$/, (m) => "អ្នកទាំងអស់បានចាកចេញ៖ " + m[1] + " នាក់។ មានតែឧបករណ៍នេះទេដែលនៅចូល។"],
+  [/^Every phone and computer is signed out, except this one \((\d+) people are signed in now\)\. Everybody signs in again with their own password\. Connected Google and Telegram sign-ins must be connected again\. Nothing is deleted\.$/, (m) => "ទូរសព្ទ និងកុំព្យូទ័រទាំងអស់ត្រូវចាកចេញ លើកលែងតែមួយនេះ (ឥឡូវមាន " + m[1] + " នាក់កំពុងចូល)។ គ្រប់គ្នាចូលម្តងទៀតដោយពាក្យសម្ងាត់ផ្ទាល់ខ្លួន។ ការចូលតាម Google និង Telegram ត្រូវភ្ជាប់ម្តងទៀត។ គ្មានអ្វីត្រូវបានលុបទេ។"],
   [/^Last good copy: (.+)$/, (m) => "ឯកសារចម្លងល្អចុងក្រោយ៖ " + m[1]], [/^Recovery key ([0-9A-F]{8})$/, (m) => "សោសង្គ្រោះ " + m[1]],
   [/^This copy was locked with recovery key ([0-9A-F]{8})\. You chose key ([0-9A-F]{8})\.$/, (m) => "ឯកសារចម្លងនេះបានចាក់សោដោយសោសង្គ្រោះ " + m[1] + "។ អ្នកបានជ្រើសរើសសោ " + m[2] + "។"]
 );
