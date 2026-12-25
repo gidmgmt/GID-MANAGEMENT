@@ -20,21 +20,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="styles.css?v=130">
-  <link rel="stylesheet" href="login.css?v=130">
+  <link rel="stylesheet" href="styles.css?v=131">
+  <link rel="stylesheet" href="login.css?v=131">
 </head>
 <body>
   <!-- Animated start-up intro (plays first, then the sign-in screen shows) -->
-  <script src="splash-particles.js?v=130"></script>
+  <script src="splash-particles.js?v=131"></script>
   <div id="app"><div class="setup card"><p>Loading…</p></div></div>
-  <script>window.GID_VERSION = "130";</script>
-  <script src="config.js?v=130"></script>
-  <script src="data.js?v=130"></script>
-  <script src="i18n-km.js?v=130"></script>
-  <script src="i18n.js?v=130"></script>
-  <script src="map.js?v=130"></script>
-  <script src="help.js?v=130"></script>
-  <script src="login.js?v=130"></script>
+  <script>window.GID_VERSION = "131";</script>
+  <script src="config.js?v=131"></script>
+  <script src="data.js?v=131"></script>
+  <script src="i18n-km.js?v=131"></script>
+  <script src="i18n.js?v=131"></script>
+  <script src="map.js?v=131"></script>
+  <script src="help.js?v=131"></script>
+  <script src="login.js?v=131"></script>
+  <script src="oauth.js?v=131"></script>
   <script>
     // ---- Sign-in screen: account sign in, create account, or the demo passkey ----
     // Only a fingerprint (SHA-256) of the passkey is stored here, never the passkey itself.
@@ -143,13 +144,14 @@
       return callRpc(name, all).catch(function (e) { if (e && e.code === "server" && /Could not find the function|schema cache/i.test(e.detail || "")) return callRpc(name, a); throw e; });   // database before v130
     }
     // v130: the code sent to the person's Telegram (MD, System Admin, backup admin, HR on a new phone or computer)
+    // v131: login "" = came with Google (no "Send a new code": Google is asked again)
     function showCode(r, login, pw, rem, admin) {
       var app = document.getElementById("app"), ch = r.challenge;
       var how = function (x) { return x.sent ? "We sent a 6-digit code to your Telegram. It works for 10 minutes." : x.backup ? "Telegram is not linked or not working. Type one of your backup codes." : "GID cannot send you a code. Ask the System Admin for a backup code."; };
       app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>New phone or computer</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub lg-need" id="chow">' + how(r) + '</p>' +
         '<div class="gate-pane"><form id="gcode" novalidate>' + field("Code", '<input id="cc" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" required>', "No Telegram? You can type a backup code here.") +
         '<div class="gate-err" id="cerr" role="alert"></div><button class="btn primary gate-go" type="submit">Sign in</button>' +
-        '<p class="gate-note">' + (r.sent ? '<button type="button" class="gate-link" id="cnew">Send a new code</button> · ' : '') + '<button type="button" class="gate-link" id="cback">Back to sign in</button></p></form></div>');
+        '<p class="gate-note">' + (r.sent && login ? '<button type="button" class="gate-link" id="cnew">Send a new code</button> · ' : '') + '<button type="button" class="gate-link" id="cback">Back to sign in</button></p></form></div>');
       window.GID_LOGIN.mount(app.querySelector(".lg"));
       var f = document.getElementById("gcode"), cc = document.getElementById("cc"), cerr = document.getElementById("cerr"), b = f.querySelector(".gate-go"), nw = document.getElementById("cnew"), busy = false;
       var over = function () { if (admin) showAdminGate(); else showGate(); };
@@ -179,8 +181,86 @@
       if (typeof window.translateNow === "function") window.translateNow(app);
       cc.focus();
     }
+    // v131: Google / Telegram. LINK = what to connect right after signing in with the password (cleared when the person goes back)
+    var LINK = null, OA = window.GID_OAUTH;
+    function oaChip(k) { return '<div class="lg-chip">' + OA.icon[k.provider] + '<span><b class="notr">' + esc(k.label) + '</b><small>' + OA.names[k.provider] + ' says this is really you</small></span></div>'; }
+    function oaShell(h, inner) { var app = document.getElementById("app"); app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>' + h + '</h1>' + window.GID_LOGIN.menu() + '</div>' + inner); window.GID_LOGIN.mount(app.querySelector(".lg")); if (typeof window.translateNow === "function") window.translateNow(app); return document.getElementById("gcard"); }
+    function wireEyes(card) { card.addEventListener("click", function (e) { var eye = e.target.closest("[data-eye]"); if (eye) { var inp = document.getElementById(eye.dataset.eye), show = inp.type === "password"; inp.type = show ? "text" : "password"; eye.textContent = show ? "Hide" : "Show"; } }); }
+    // Back from Google / Telegram: ask the server who this is
+    function showOauth(b) {
+      oaShell("Signing in", '<p class="gate-sub lg-need" role="status">Checking with ' + OA.names[b.p] + '…</p>');
+      OA.ticket(b).then(function (t) {
+        return callRpc("gid_oauth_sign_in", { p_ticket: t, p_device: store("gid-device-id") || "", p_trust: store(TRUST) || "", p_info: devName() }).then(function (r) {
+          if (r && r.ok && r.token) return signedIn(r, b.rem, false);
+          var c = (r && r.error) || "";
+          if (c === "code") return showCode(r, "", "", b.rem, false);
+          if (c === "link") { var k = { ticket: t, provider: r.provider, label: r.label, name: r.name, phone: r.phone, email: r.email, rem: b.rem }; return b.mode === "up" ? showOauthNew(k) : showLink(k); }
+          showGate(c === "pending" ? "Your account is waiting for approval by HR or the System Admin." : c === "rejected" || c === "disabled" ? "This account cannot sign in. Ask HR."
+            : c === "use_password" ? "On a new phone or computer, please sign in with your password or Google. Your sign-in code comes to Telegram." : SERVER_MSG);
+        });
+      }).catch(function (e) { showGate(e && e.code ? (e.code === "server" ? SERVER_MSG : NET_MSG) : OA.why(b, e)); });
+    }
+    // First time: the GID password once, then connected
+    function showLink(k) {
+      var n = OA.names[k.provider], card = oaShell("Connect it once", oaChip(k) + '<p class="gate-sub lg-need">This ' + n + ' account is not connected to GID yet. Enter your GID phone number and password one time. Next time, one tap signs you in.</p>' +
+        '<div class="gate-pane"><form id="glk" autocomplete="on" novalidate>' + field("Phone number or email", '<input id="kl" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>') + field("Password", pwIn("kp", "current-password", "password")) +
+        '<div class="gate-err" id="kerr" role="alert"></div><button class="btn primary gate-go" type="submit">Connect and sign in</button>' +
+        '<div class="lg-row"><button type="button" class="gate-link" id="kback">Back</button><button type="button" class="gate-link" id="knew">I have no GID account</button></div></form></div>');
+      wireEyes(card);
+      var f = document.getElementById("glk"), kl = document.getElementById("kl"), kp = document.getElementById("kp"), kerr = document.getElementById("kerr"), b = f.querySelector(".gate-go");
+      document.getElementById("kback").onclick = function () { showGate(); };
+      document.getElementById("knew").onclick = function () { showOauthNew(k); };
+      f.onsubmit = function (e) {
+        e.preventDefault(); var login = kl.value.trim(), pw = kp.value;
+        if (!login || !pw) { say2(kerr, "Enter your phone number or email and your password."); return; }
+        b.disabled = true; b.textContent = "Signing in…"; say2(kerr, "");
+        var free = function () { b.disabled = false; say2(b, "Connect and sign in"); };
+        signCall("gid_sign_in", login, pw).then(function (r) {
+          free(); LINK = { ticket: k.ticket, pw: pw, name: n };
+          if (r && r.ok && r.token) return signedIn(r, k.rem, false);
+          if (r && r.error === "code") return showCode(r, login, pw, k.rem, false);
+          LINK = null; var c = (r && r.error) || ""; if (c === "wrong") kp.value = "";
+          say2(kerr, signErr(c, r));
+        }, function (x) { free(); say2(kerr, x && x.code === "server" ? SERVER_MSG : NET_MSG); });
+      };
+    }
+    // New staff: an account without typing a password. HR or the System Admin approves it as always.
+    function showOauthNew(k) {
+      var ask = !k.email && !k.phone;
+      oaShell("Create account", oaChip(k) + '<div class="gate-pane"><form id="gnw" novalidate>' + field("Full name", '<input id="wn" type="text" autocomplete="name" required>') +
+        (ask ? field("Phone number", '<input id="wp" type="tel" autocomplete="tel" required>') : "") + field("Your job / team (so HR can find you)", '<input id="wj" type="text" autocomplete="organization-title">') +
+        '<p class="gate-note">HR or the System Admin still approves every new account before it opens.</p><div class="gate-err" id="werr" role="alert"></div><button class="btn primary gate-go" type="submit">Create account</button>' +
+        '<p class="gate-note"><button type="button" class="gate-link" id="wback">Back to sign in</button></p></form></div>');
+      var f = document.getElementById("gnw"), wn = document.getElementById("wn"), wp = document.getElementById("wp"), werr = document.getElementById("werr"), b = f.querySelector(".gate-go");
+      wn.value = k.name || ""; document.getElementById("wback").onclick = function () { showGate(); };
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        if (!wn.value.trim()) { say2(werr, "Enter your full name."); return; }
+        if (ask && !wp.value.trim()) { say2(werr, "Enter a phone number like 012 345 678 or an email address."); return; }
+        b.disabled = true; b.textContent = "Sending…"; say2(werr, "");
+        callRpc("gid_oauth_sign_up", { p_ticket: k.ticket, p_name: wn.value.trim(), p_phone: wp ? wp.value.trim() : "", p_note: document.getElementById("wj").value.trim() }).then(function (r) {
+          if (r && r.ok) { showGate("Request sent. You can sign in after HR or the System Admin approves you."); return; }
+          b.disabled = false; say2(b, "Create account"); var c = (r && r.error) || "";
+          say2(werr, c === "exists" ? "This phone number or email already has an account. Sign in, or ask HR to reset your password." : c === "invalid_login" ? "Enter a phone number like 012 345 678 or an email address." : c === "ticket_old" ? "This took too long. Go back and try again." : SERVER_MSG);
+        }, function (x) { b.disabled = false; say2(b, "Create account"); say2(werr, x && x.code === "server" ? SERVER_MSG : NET_MSG); });
+      };
+    }
+    function signErr(c, r) {
+      return c === "pending" ? "Your account is waiting for approval by HR or the System Admin."
+        : c === "rejected" || c === "disabled" ? "This account cannot sign in. Ask HR."
+        : c === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes."
+        : c === "invalid_login" ? "Enter a phone number like 012 345 678 or an email address."
+        : c === "wrong" ? "Wrong phone/email or password." : SERVER_MSG;
+    }
     // v27: after any account sign-in (staff or administrator)
     function signedIn(r, rem, admin) {
+      if (LINK) {   // v131: connect now, then go in; the person is signed in either way
+        var L = LINK, go = function (t) { try { sessionStorage.setItem("gid-oauth-note", t); } catch (e) { /* ignore */ } signedIn(r, rem, admin); }; LINK = null;
+        var no = L.name + " could not be connected. Try again in My account.";
+        if (r.must_change_password) return go(no);
+        callRpc("gid_oauth_link", { p_token: r.token, p_ticket: L.ticket, p_password: L.pw }).then(function (x) { go(x && x.ok ? L.name + " connected. Next time, one tap signs you in." : x && x.error === "taken" ? "This " + L.name + " account belongs to another GID account." : no); }, function () { go(no); });
+        return;
+      }
       if (r.trust && rem) addTrust(r.trust);
       try { sessionStorage.setItem("gid-fresh-signin", "1"); } catch (e) { /* ignore */ }
       keep(SESSION_KEY, r.token, rem); drop(PASS_KEY); drop(PASS_DAY); keep("gid-gate-tab", "in", true);
@@ -191,6 +271,7 @@
     }
     // v27: Forgot password: the System Admin receives a temporary password and gives it in person
     function showForgot(login) {
+      LINK = null;
       var app = document.getElementById("app");
       app.innerHTML = window.GID_LOGIN.shell('<div class="lg-top"><h1>Forgot password</h1>' + window.GID_LOGIN.menu() + '</div><p class="gate-sub">Enter the phone number or email you sign in with. The System Admin receives a temporary password, checks that it is really you, and gives it to you in person. The MD and the admins receive theirs on their own Telegram.</p>' +
         '<div class="gate-pane"><form id="gfg" novalidate>' + field("Phone number or email", '<input id="fl" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>') +
@@ -217,6 +298,7 @@
     function say2(el, text) { el.textContent = text; if (typeof window.translateNow === "function") window.translateNow(el); }
     // v27: separate, professional sign-in for the System Admin and backup admin
     function showAdminGate(msg) {
+      LINK = null;
       var app = document.getElementById("app");
       window.GID_LOGIN.leave();
       app.innerHTML = '<main class="gate admin-gate"><div class="gate-card admin-card" id="gcard">' +
@@ -258,6 +340,7 @@
     // v121 (chosen by Jack): slogan on one side, card on the other, one question at a time (login.js / login.css).
     // back = { tab, steps, vals }: the screen is drawn again after the language slider, with what was typed
     function showGate(msg, back) {
+      LINK = null;
       var LG = window.GID_LOGIN;
       var app = document.getElementById("app");
       var tab = SHARED ? "in" : "pk";
@@ -275,7 +358,7 @@
           st(1, field("And your password?", pwIn("lp", "current-password", "password"))) +
           '<div class="gate-err" id="lerr" role="alert"></div>' +
           st(1, '<div class="lg-row"><label class="chk gate-chk"><input type="checkbox" id="lrem" checked> Remember this device</label><button type="button" class="gate-link" id="lforgot">Forgot password?</button></div>') +
-          '<button class="btn primary gate-go" type="submit" data-done="Sign in">Sign in</button></form>' : OFF) + '</div>' +
+          '<button class="btn primary gate-go" type="submit" data-done="Sign in">Sign in</button>' + st(0, '<div class="lg-oa" data-oa="in"></div>') + '</form>' : OFF) + '</div>' +
         // Create account
         '<div class="gate-pane" id="p-up" role="tabpanel" aria-labelledby="t-up">' + (SHARED ? '<form id="gup" autocomplete="on" novalidate data-steps="5">' + LG.whoRow() +
           st(0, field("Full name", '<input id="un" type="text" autocomplete="name" required>')) +
@@ -284,7 +367,7 @@
           st(3, field("Confirm password", pwIn("up2", "new-password", "password"))) +
           st(4, field("Your job / team (so HR can find you)", '<input id="uj" type="text" autocomplete="organization-title">')) +
           '<div class="gate-err" id="uerr" role="alert"></div>' +
-          '<button class="btn primary gate-go" type="submit" data-done="Create account">Create account</button></form>' : OFF) + '</div>' +
+          '<button class="btn primary gate-go" type="submit" data-done="Create account">Create account</button>' + st(0, '<div class="lg-oa" data-oa="up"></div>') + '</form>' : OFF) + '</div>' +
         // Demo passkey (unchanged check: only the fingerprint is compared)
         '<div class="gate-pane" id="p-pk" role="tabpanel" aria-labelledby="t-pk"><form id="gate" autocomplete="off">' +
           '<label class="gate-field"><span>Passkey</span><span class="gate-in"><input id="pk" type="password" autocomplete="current-password" required aria-describedby="pkerr">' +
@@ -302,6 +385,17 @@
       // Put the cursor in a box only on computers (mouse): on phones it would pop up the keyboard over the screen
       var FINE = (function () { try { return window.matchMedia("(pointer: fine)").matches && !window.matchMedia("(pointer: coarse)").matches; } catch (e) { return true; } })();
       function autoFocus(el) { if (el && FINE) el.focus(); }
+      // v131: Google / Telegram buttons, when they are switched on
+      if (SHARED && OA) OA.config().then(function (c) {
+        if (!card.isConnected || !OA.on(c).length) return;
+        card.querySelectorAll("[data-oa]").forEach(function (x) { x.innerHTML = '<p class="lg-or"><span>or</span></p>' + OA.buttons(c, x.dataset.oa); if (typeof window.translateNow === "function") window.translateNow(x); });
+        card.addEventListener("click", function (e) {
+          var g = e.target.closest("[data-oauth]"); if (!g || g.disabled) return;
+          var all = card.querySelectorAll("[data-oauth]"), m = document.getElementById("gmsg"), rem = document.getElementById("lrem");
+          all.forEach(function (x) { x.disabled = true; });
+          OA.start(g.dataset.oauth, { mode: g.dataset.mode, rem: rem ? rem.checked : true }).catch(function () { all.forEach(function (x) { x.disabled = false; }); m.hidden = false; say2(m, OA.why({ p: g.dataset.oauth }, null)); });
+        });
+      });
       function pick(k, focus) {
         tab = k;
         ["in", "up", "pk"].forEach(function (x) { var b = document.getElementById("t-" + x), p = document.getElementById("p-" + x); b.classList.toggle("on", x === k); b.setAttribute("aria-selected", x === k ? "true" : "false"); b.tabIndex = x === k ? 0 : -1; p.hidden = x !== k; });
@@ -443,6 +537,7 @@
     else if (savedPass() === PASS_HASH && stillToday(PASS_DAY)) { window.GID_AUTH = { mode: "passkey" }; openGate(); }
     else if (savedPass() === PASS_HASH) { drop(PASS_KEY); drop(PASS_DAY); showGate(DAILY_MSG); }
     else if (SHARED && /[?&]admin\b/.test(location.search)) showAdminGate();
+    else if (SHARED && OA && OA.back && OA.back.mode !== "link") showOauth(OA.back);   // v131
     else showGate();
     // Start loading the app straight away, even while the sign-in screen is showing
     bootApp();
