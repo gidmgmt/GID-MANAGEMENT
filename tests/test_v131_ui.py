@@ -110,7 +110,7 @@ async def main():
         # ---- switched off, Android app, Khmer ----
         ANS["config"] = dict(CFG, telegram=None); ctx, pg = await page(); await pg.wait_for_selector(G); ok("only Google switched on", not await pg.locator("[data-oauth=telegram]").count()); await ctx.close()
         ANS["config"] = 0; ctx, pg = await page(); await pg.wait_for_timeout(800); ok("helper not there: the screen is as before", not await pg.locator("[data-oauth]").count() and not await pg.locator(".lg-or").count()); await ctx.close(); ANS.pop("config")
-        ctx, pg = await page(init="window.GIDNative={info:()=>'{\"app\":\"gid\"}'};"); await pg.wait_for_timeout(800); ok("GID's Android app: no buttons yet", not await pg.locator("[data-oauth]").count()); await ctx.close()
+        ctx, pg = await page(init="window.GIDNative={info:()=>'{\"app\":\"gid\"}'};"); await pg.wait_for_timeout(800); ok("GID's Android app before 3.3: no buttons", not await pg.locator("[data-oauth]").count()); await ctx.close()
         ctx, pg = await page(phone=True, lang="km"); await pg.wait_for_selector(G); ok("Khmer button", "បន្តជាមួយ Google" in await pg.inner_text(G)); await shot(pg, "km-1")
         ANS["gid_oauth_sign_in"] = LINK; q = await away(pg, G); await back(pg, q); await pg.wait_for_selector("#glk"); await shot(pg, "km-link")
         left = await pg.evaluate("(() => { const w = document.createTreeWalker(document.querySelector('.lg-card'), 4), o = []; let x; while (x = w.nextNode()) if (/[A-Za-z]{3,}/.test(x.nodeValue.replace(/Google|GID/g, '')) && !x.parentElement.closest('.notr')) o.push(x.nodeValue.trim()); return o; })()"); ok("connect screen all in Khmer", not left, left); await ctx.close()

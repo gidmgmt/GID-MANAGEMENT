@@ -168,6 +168,11 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 133
+- **Continue with Google** and **Continue with Telegram** also work in GID's own Android app, from app version 3.3. The button opens the phone's browser for a moment, then GID comes back by itself or with one tap on **Open the GID app**.
+- Older app versions stay without the buttons. Install the new `apk/GID.apk` over the old app (see **Android app** above).
+- No database change. Put the website online before the new app is used.
+
 ## Version 132
 - New page **Bidding org charts** (menu, under Projects), only for Quantity Surveying, the Document Controller and the MD. It makes a project org chart for a tender: the MD, the Project Manager, then the other teams.
 - The people on a chart get no alert and are not put on any project. A chart can start from a site visit (**Make org chart**).
