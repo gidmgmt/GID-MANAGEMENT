@@ -96,7 +96,7 @@ async def flow(b):
 
 async def phone(b):
     ctx = await new_context(b, phone=True, has_touch=True, is_mobile=True); pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.set_default_timeout(8000)
-    await login(pg, "s30", "bid"); await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({ theme: 'dark', lang: 'km' }))"); await pg.reload(); await pg.wait_for_selector("main .btn.primary")
+    await login(pg, "s30", "bid"); await pg.wait_for_timeout(900); await pg.evaluate("localStorage.setItem('gid-ui', JSON.stringify({ theme: 'dark', lang: 'km' }))"); await pg.reload(); await pg.wait_for_selector("main .btn.primary"); await pg.wait_for_timeout(900)  # the app has saved its own start data
     await pg.evaluate("([t]) => { const d = JSON.parse(localStorage.getItem('gid-demo-v6')); d.bid_charts = [{ id: 'b1', chart_no: 'BOC-2026-0001', name: 'School Tender', md_id: 's01', pm_id: 's03', team: t, author_id: 's30', created_at: new Date().toISOString() }]; localStorage.setItem('gid-demo-v6', JSON.stringify(d)); }", [TEAM]); await pg.reload()
     await pg.locator("main tbody tr, main .mcard").first.click(); await pg.wait_for_selector("#modal .bp-n"); await pg.wait_for_timeout(500); await shot(pg, "ph-open")
     await pg.locator("#modal .btn", has_text="រៀបចំប្លង់").click(); await pg.wait_for_selector("#ba-view"); await pg.wait_for_timeout(500)
