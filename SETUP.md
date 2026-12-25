@@ -168,6 +168,11 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 137
+- **Voice messages in Chat show that they play** (asked by Jack): the play sign becomes a pause sign, the bars move and fill up, and the time runs. Tap again to pause, once more to go on. At the end it goes back to the play sign.
+- A voice message no longer stops by itself when its message is refreshed (for example when somebody reads it or reacts to it). Leaving the chat room stops it.
+- No database change.
+
 ## Version 136
 - **The sign-in code comes by email** (chosen by Jack). The MD, System Admins, backup admin and HR on a new phone or computer type their GID password, then a 6-digit code from their own email. **Send it to Telegram instead** is the spare.
 - Each of them saves the address once: My account → Sign-in codes → **Add email** (GID password, then a code sent to that address). Until then the code comes by Telegram, as before.

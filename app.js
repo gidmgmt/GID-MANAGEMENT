@@ -4645,6 +4645,7 @@
     }
     old.forEach((el) => { el.remove(); n++; });
     fresh.forEach((el) => { translateNow(el); if (anim && el._new && el.classList.contains("cm")) el.classList.add("cm-in"); });
+    if (VP.id && fresh.length + n) vpPaint(); // v137: a bubble drawn again keeps showing that it plays
     return n + fresh.length;
   }
   function chatSub(r, u) {
@@ -4763,6 +4764,7 @@
     });
     const box = $("#chat-msgs"); if (!box) return;
     const rid = state.chatRoom; { const hs = new Map(chatItems(u, chatRoom(rid, u))); for (const el of box.children) el._h = hs.get(el.dataset.k); } box.scrollTop = box.scrollHeight;
+    if (VP.id) vpPaint();
     // v109: a photo that loads after the room opened keeps the newest message in view
     box.addEventListener("load", (e) => { if (e.target.tagName === "IMG" && box.scrollHeight - box.scrollTop - box.clientHeight < 400 && Date.now() - (CHAT.openAt || 0) < 4000) box.scrollTop = box.scrollHeight; }, true);
     chatMarkRead(rid);
@@ -4816,10 +4818,75 @@
     $("#chat-file").addEventListener("change", async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await chatFile(rid, f); });
     $("#chat-info").addEventListener("click", () => chatInfo(rid));
   }
+  // v137 (asked by Jack): a voice message shows that it plays: pause sign, moving bars that fill up, running time.
+  // One player for the whole chat, outside the bubbles, so a bubble drawn again (ticks, reactions, new messages) never cuts the sound.
+  // st: "" nothing · load = opening · play · pause. Leaving the room stops it.
+  const VP = { a: null, id: "", ref: "", dur: 0, st: "", n: 0, again: false, tick: 0 };
+  function vpSet(st) {
+    VP.st = st; clearInterval(VP.tick); VP.tick = 0;
+    if (st === "play" || st === "load") VP.tick = setInterval(vpPaint, 100);
+    vpPaint();
+  }
+  function vpStop(msg) {
+    const a = VP.a; VP.n++; VP.id = VP.ref = ""; VP.dur = 0; vpSet("");
+    if (a) { a.pause(); a.removeAttribute("src"); a.load(); }
+    if (msg) toast(msg, true);
+  }
+  function vpPaint() {
+    if (VP.id && ![...document.querySelectorAll("#chat-msgs .cm-voice")].some((v) => v.dataset.voice === VP.id)) { vpStop(); return; }
+    const at = VP.a && VP.id ? VP.a.currentTime || 0 : 0;
+    document.querySelectorAll(".cm-voice").forEach((v) => {
+      const st = VP.id && v.dataset.voice === VP.id ? VP.st : ""; if (!st && !v._vp) return;
+      const b = v.querySelector(".cm-play"), t = v.querySelector("small"), bars = v.querySelectorAll(".cm-wave i"), on = st === "play" || st === "load";
+      if (v._vp !== st) {
+        if (!v._vp) v._len = t.textContent; // the full length, shown again at the end
+        b.innerHTML = svgI(on ? "pause" : "play"); b.setAttribute("aria-label", on ? "Pause voice message" : "Play voice message"); translateNow(v);
+        v.classList.toggle("playing", st === "play"); v.classList.toggle("loading", st === "load"); v.classList.toggle("started", !!st);
+        v._vp = st;
+      }
+      const done = st && VP.dur ? Math.min(bars.length, Math.ceil((at / VP.dur) * bars.length)) : 0;
+      bars.forEach((x, i) => x.classList.toggle("on", i < done));
+      const txt = st ? chatDur(Math.floor(at)) : v._len; if (t.textContent !== txt) t.textContent = txt;
+    });
+  }
+  function vpAudio() {
+    if (VP.a) return VP.a;
+    const a = VP.a = new Audio(); a.preload = "auto";
+    a.addEventListener("playing", () => { if (VP.id) vpSet("play"); });
+    a.addEventListener("waiting", () => { if (VP.st === "play") vpSet("load"); });
+    a.addEventListener("pause", () => { if (VP.id && !a.ended && VP.st === "play") vpSet("pause"); }); // also when a phone call stops the sound
+    a.addEventListener("ended", () => { if (VP.id) vpStop(); });
+    a.addEventListener("error", () => {
+      if (!VP.id || !a.getAttribute("src")) return;
+      if (isRef(VP.ref) && !VP.again) { VP.again = true; OD_CACHE.delete(VP.ref); vpOpen(a.currentTime || 0); return; } // an old short link: asked again once
+      vpStop("This voice message cannot play on this device.");
+    });
+    return a;
+  }
+  async function vpOpen(from) {
+    const a = vpAudio(), n = ++VP.n, ref = VP.ref, c = OD_CACHE.get(ref); vpSet("load");
+    // a link that is ready is used at once: iPhone lets the sound start only directly after the tap
+    const u = !isRef(ref) ? ref : c && c.url && c.exp > Date.now() ? c.url : await resolveRef(ref).catch(() => "");
+    if (n !== VP.n) return; // stopped, or another voice was tapped meanwhile
+    if (!u || isRef(u)) { vpStop("Could not open this voice message. Check the internet and try again."); return; }
+    a.src = u; if (from) a.currentTime = from;
+    vpStart();
+  }
+  function vpStart() {
+    const n = VP.n, p = VP.a.play();
+    if (p) p.catch((e) => { if (n === VP.n && VP.id && e && e.name === "NotAllowedError") vpSet("pause"); }); // the phone wants one more tap; a file that cannot play comes as "error"
+  }
   function chatPlay(v) {
-    if (!v) return; const a = v.querySelector("audio"); if (!a) return;
-    document.querySelectorAll(".cm-voice audio").forEach((x) => { if (x !== a && !x.paused) x.pause(); });
-    if (a.paused) { a.play().catch(() => toast("This voice message cannot play on this device.", true)); v.classList.add("playing"); a.onended = a.onpause = () => v.classList.remove("playing"); } else a.pause();
+    if (!v) return; const id = v.dataset.voice;
+    if (VP.id === id) {
+      if (VP.st !== "pause") { VP.n++; vpSet("pause"); VP.a.pause(); }
+      else if (VP.a.getAttribute("src")) { vpSet("load"); vpStart(); }
+      else vpOpen(0);
+      return;
+    }
+    const m = byId("chat_messages", id) || CHAT.opt.get(id), f = m && !m.removed_at && (m.attachments || [])[0]; if (!f || !chatRefOk(f.ref, "audio")) return;
+    if (VP.id) vpStop();
+    VP.id = id; VP.ref = f.ref; VP.dur = Number(f.dur) || 0; VP.again = false; vpOpen(0);
   }
   const chatFolder = (rid) => { const r = byId("chat_rooms", rid); return r && r.project_id ? r.project_id : ""; };
   async function chatPhotos(rid, files, ta, grow) {
@@ -10848,6 +10915,7 @@
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
     send: '<path d="M4 12 20 4l-4 16-4-7z"/><path d="m12 13 8-9"/>',
     play: '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+    pause: '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',
     gallery: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m4 16 5-5 5 5 2-2 4 4"/><circle cx="15" cy="9" r="1.2"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
     reply: '<path d="M10 7 4 12l6 5v-3c5 0 8 1.5 10 5 0-6-4-9-10-9z"/>',
