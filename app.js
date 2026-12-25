@@ -5314,9 +5314,11 @@
     const H = window.GID_HELP;
     if (!H) return `<h1>Help videos</h1><div class="empty">The help videos could not load. Check your connection and open the page again.</div>`;
     const mine = helpTeamOf(u), pick = state.helpTeam || mine;
-    const order = ["all", "site", "design", "pm"];
+    const bid = canBid(u); // chapter 22 is only for the people who can open Bidding org charts
+    const chs = H.chapters.filter((c) => c.team !== "bid" || bid);
+    const order = ["all", "site", "design", "pm"].concat(bid ? ["bid"] : []);
     const chip = (k, l) => btn(l, () => { state.helpTeam = k; render(); }, "small" + (pick === k ? " primary" : ""));
-    const shown = pick === "every" ? H.chapters : H.chapters.filter((c) => c.team === pick || (pick !== "all" && c.team === "all"));
+    const shown = pick === "every" ? chs : chs.filter((c) => c.team === pick || (pick !== "all" && c.team === "all") || (pick === mine && c.team === "bid"));
     const card = (c, nos) => `<button class="hv-card" data-act="${act(() => H.open(nos, c.no))}"><span class="hv-thumb" style="background-image:url('${esc(c.poster)}')"><span class="hv-play">${svgI("help")}</span></span>
       <span class="hv-meta"><small>Chapter ${c.no} · ${esc(H.teams[c.team])}</small><b>${esc(c.title)}</b></span></button>`;
     const groups = order.filter((t) => shown.some((c) => c.team === t));

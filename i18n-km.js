@@ -1097,6 +1097,7 @@ Object.assign(window.GID_KM, {
   "Overtime, no signal, edit a report": "ម៉ោងបន្ថែម គ្មានសេវា កែរបាយការណ៍", "Material request and delivery": "សំណើសម្ភារៈ និងការដឹកជញ្ជូន",
   "Your tasks": "កិច្ចការរបស់អ្នក", "Design daily work": "ការងាររចនាប្រចាំថ្ងៃ", "Drawings: upload and review": "គំនូរ៖ បញ្ចូល និងពិនិត្យ",
   "Tasks for designers": "កិច្ចការសម្រាប់អ្នករចនា", "Approvals for PMs": "ការអនុម័តសម្រាប់ PM", "Review site and design reports": "ពិនិត្យរបាយការណ៍ការដ្ឋាន និងរចនា",
+  "QS, Document Controller and MD": "QS អ្នកគ្រប់គ្រងឯកសារ និងនាយកគ្រប់គ្រង",
   "Give tasks and follow progress": "ផ្តល់កិច្ចការ និងតាមដានវឌ្ឍនភាព", "Your project page": "ទំព័រគម្រោងរបស់អ្នក"
 });
 window.GID_KM_PATTERNS.unshift(

@@ -168,6 +168,11 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 134
+- **Help videos, chapter 22: Bidding org charts.** One guide of 76 seconds: make a chart, move the people, make the PDF. English voice, Khmer subtitles, demo data.
+- Only the people who can open **Bidding org charts** (QS, Document Controller, MD) see this chapter.
+- No database change.
+
 ## Version 133
 - **Continue with Google** and **Continue with Telegram** also work in GID's own Android app, from app version 3.3. The button opens the phone's browser for a moment, then GID comes back by itself or with one tap on **Open the GID app**.
 - Older app versions stay without the buttons. Install the new `apk/GID.apk` over the old app (see **Android app** above).
