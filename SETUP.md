@@ -168,6 +168,9 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 140
+- **Check stock and order: the MD step is added when the order reaches USD 500.** If the stores have less than the request expected and the order becomes USD 500 or more, GID adds the MD's approval first, the same as when unit rates change. Nothing is ordered or taken from stock before that.
+
 ## Version 139 (database only)
 - **The app can no longer delete records** (asked by Jack). GID always kept history by marking records as removed; now the database refuses a real delete too, for everybody. Taking somebody off a project team, removing a holiday, Close-out and "Delete forever" of a site assessment work as before. Staff notice nothing.
 - Database: run `supabase/update-v139.sql`. To go back: `supabase/undo-v139.sql`.
