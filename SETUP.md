@@ -168,6 +168,14 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 129
+- Signing a device out in Settings → Devices ends its sign-in on the server at once. For a lost phone, choose "All phones and computers of this person".
+- The accounts of the MD, the System Admins and the backup admin can be reset, disabled or approved only by the MD or a System Admin. HR still does this for everyone else. HR also cannot remove these people from the staff list.
+- "Forgot password" for the MD and the admins sends the temporary password to their own Telegram.
+- A temporary password opens only the "Choose a new password" screen until it is changed.
+- Lines in the activity log can only be added, never changed or deleted. Wrong passwords are recorded for 90 days, and 30 wrong tries from one internet connection pause sign-in from it for up to 15 minutes. People already signed in are not touched.
+- Database change: run `supabase/update-v129.sql` once (before or after the new version, both work). Nobody is signed out by it. No Reset demo needed. To go back: `supabase/undo-v129.sql`.
+
 ## Version 128
 - Photos a person has already seen are kept on that phone and open at once the next time, also with no internet. A photo the person sends is kept straight away.
 - They are deleted when the person signs out, when someone else signs in on that phone, and when the person's role, a permission or the price switch changes. Photos not opened for 30 days go, and at most 150 MB is used. PDFs and voice messages are not kept. Nothing is kept when "Remember this device" is off, or when GID opens with nobody signed in. A photo deleted in GID no longer shows; its stored copy goes by itself within 30 days.
