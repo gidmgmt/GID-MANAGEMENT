@@ -1926,3 +1926,31 @@ Object.assign(window.GID_KM, {
 window.GID_KM_PATTERNS.unshift(
   [/^You have (\d+) backup codes? left\. Making new codes stops the old ones\.$/, (m) => "អ្នកនៅសល់លេខកូដបម្រុង " + m[1] + "។ ការបង្កើតលេខកូដថ្មី ធ្វើឱ្យលេខកូដចាស់ប្រើលែងបាន។"]
 );
+
+// v131: sign in with Google or Telegram
+Object.assign(window.GID_KM, {
+  "or": "ឬ", "Continue with Google": "បន្តជាមួយ Google", "Continue with Telegram": "បន្តជាមួយ Telegram", "Signing in": "កំពុងចូល",
+  "Google says this is really you": "Google បញ្ជាក់ថានេះពិតជាអ្នក", "Telegram says this is really you": "Telegram បញ្ជាក់ថានេះពិតជាអ្នក",
+  "Connect it once": "ភ្ជាប់តែម្តង", "Connect and sign in": "ភ្ជាប់ ហើយចូល", "I have no GID account": "ខ្ញុំមិនទាន់មានគណនី GID", "Phone number": "លេខទូរស័ព្ទ",
+  "HR or the System Admin still approves every new account before it opens.": "HR ឬអ្នកគ្រប់គ្រងប្រព័ន្ធនៅតែត្រូវអនុម័តគណនីថ្មីនីមួយៗ មុនពេលប្រើបាន។",
+  "This took too long. Go back and try again.": "ចំណាយពេលយូរពេក។ សូមត្រឡប់ក្រោយ ហើយព្យាយាមម្តងទៀត។",
+  "On a new phone or computer, please sign in with your password or Google. Your sign-in code comes to Telegram.": "នៅលើទូរស័ព្ទ ឬកុំព្យូទ័រថ្មី សូមចូលដោយពាក្យសម្ងាត់ ឬ Google។ លេខកូដចូលរបស់អ្នកនឹងមកដល់ Telegram។",
+  "Your other phones and computers will be signed out. If you connected Google or Telegram, connect it again after this.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតរបស់អ្នកនឹងត្រូវចាកចេញ។ បើអ្នកបានភ្ជាប់ Google ឬ Telegram សូមភ្ជាប់វាម្តងទៀតបន្ទាប់ពីនេះ។",
+  "Every other phone and computer with your account must sign in again. This one stays signed in. If you connected Google or Telegram, connect it again after this.": "ទូរស័ព្ទ និងកុំព្យូទ័រផ្សេងទៀតដែលប្រើគណនីរបស់អ្នក ត្រូវចូលម្តងទៀត។ ឧបករណ៍នេះនៅតែចូលប្រើ។ បើអ្នកបានភ្ជាប់ Google ឬ Telegram សូមភ្ជាប់វាម្តងទៀតបន្ទាប់ពីនេះ។",
+  "Ways to sign in": "វិធីចូលប្រើ", "Not connected": "មិនទាន់ភ្ជាប់", "Connect": "ភ្ជាប់", "Phone and password": "លេខទូរស័ព្ទ និងពាក្យសម្ងាត់", "Always works": "ប្រើបានជានិច្ច",
+  "No password yet. Ask HR or the System Admin for one.": "មិនទាន់មានពាក្យសម្ងាត់ទេ។ សូមសុំពី HR ឬអ្នកគ្រប់គ្រងប្រព័ន្ធ។", "Your GID password": "ពាក្យសម្ងាត់ GID របស់អ្នក",
+  "Google sign-in connected": "បានភ្ជាប់ការចូលដោយ Google", "Telegram sign-in connected": "បានភ្ជាប់ការចូលដោយ Telegram", "Google sign-in removed": "បានដកការចូលដោយ Google", "Telegram sign-in removed": "បានដកការចូលដោយ Telegram"
+});
+window.GID_KM_PATTERNS.unshift(
+  [/^Checking with (Google|Telegram)…$/, (m) => "កំពុងពិនិត្យជាមួយ " + m[1] + "…"],
+  [/^This (Google|Telegram) account is not connected to GID yet\. Enter your GID phone number and password one time\. Next time, one tap signs you in\.$/, (m) => "គណនី " + m[1] + " នេះមិនទាន់ភ្ជាប់ទៅ GID ទេ។ សូមបញ្ចូលលេខទូរស័ព្ទ និងពាក្យសម្ងាត់ GID របស់អ្នកម្តង។ លើកក្រោយ ចុចតែម្តងក៏ចូលបាន។"],
+  [/^You did not finish signing in with (Google|Telegram)\.$/, (m) => "អ្នកមិនបានបញ្ចប់ការចូលជាមួយ " + m[1] + " ទេ។"],
+  [/^Signing in with (Google|Telegram) did not work\. Try again\.$/, (m) => "ការចូលជាមួយ " + m[1] + " មិនបានសម្រេច។ សូមព្យាយាមម្តងទៀត។"],
+  [/^(Google|Telegram) connected\. Next time, one tap signs you in\.$/, (m) => "បានភ្ជាប់ " + m[1] + "។ លើកក្រោយ ចុចតែម្តងក៏ចូលបាន។"],
+  [/^(Google|Telegram) could not be connected\. Try again in My account\.$/, (m) => "មិនអាចភ្ជាប់ " + m[1] + " បានទេ។ សូមព្យាយាមម្តងទៀតនៅ «គណនីរបស់ខ្ញុំ»។"],
+  [/^This (Google|Telegram) account belongs to another GID account\.$/, (m) => "គណនី " + m[1] + " នេះជារបស់គណនី GID ផ្សេង។"],
+  [/^(Remove|Connect) (Google|Telegram)$/, (m) => (m[1] === "Remove" ? "ដក " : "ភ្ជាប់ ") + m[2]],
+  [/^(Google|Telegram) removed\.$/, (m) => "បានដក " + m[1] + "។"],
+  [/^(Google|Telegram) no longer signs you in to GID\. Your phone number and password still work\.$/, (m) => m[1] + " លែងអាចចូល GID ជំនួសអ្នកទៀតហើយ។ លេខទូរស័ព្ទ និងពាក្យសម្ងាត់របស់អ្នកនៅតែប្រើបាន។"],
+  [/^Your password is asked once, so nobody else can connect their own (Google|Telegram) on your open phone\.$/, (m) => "យើងសួរពាក្យសម្ងាត់ម្តង ដើម្បីកុំឱ្យអ្នកដទៃអាចភ្ជាប់ " + m[1] + " របស់គេនៅលើទូរស័ព្ទរបស់អ្នក។"]
+);

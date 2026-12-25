@@ -6,7 +6,7 @@
 const V = new URL(self.location.href).searchParams.get("v") || "0";
 const CACHE = "gid-shell-" + V, LIBS = "gid-libs-1";
 const q = "?v=" + V;
-const SHELL = ["./", "index.html", "app.js" + q, "data.js" + q, "i18n-km.js" + q, "i18n.js" + q, "map.js" + q, "help.js" + q, "login.js" + q, "login.css" + q, "splash-particles.js" + q, "emoji-data.js" + q, "stickers.js" + q,
+const SHELL = ["./", "index.html", "app.js" + q, "data.js" + q, "i18n-km.js" + q, "i18n.js" + q, "map.js" + q, "help.js" + q, "login.js" + q, "login.css" + q, "oauth.js" + q, "splash-particles.js" + q, "emoji-data.js" + q, "stickers.js" + q,
   "config.js" + q, "styles.css" + q, "manifest.webmanifest", "img/logo-landscape.png", "img/logo-mark.png", "img/logo-square.png", "img/icon-64.png",
   "img/icon-192.png", "img/badge-96.png", "img/apple-touch-icon.png", "fonts/krasar-400.woff2", "fonts/krasar-400.woff"];
 // libraries from public CDNs (Supabase client, PDF / Excel / map tools, web fonts): kept once used, refreshed in the background

@@ -13009,7 +13009,7 @@
     });
   }
   function openChangePassword() {
-    openModal("Change password", `<form id="cpm" class="cpm" novalidate>${pwFormHtml(false)}<p class="muted small">Your other phones and computers will be signed out.</p><div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save new password</button></div></form>`, (m) => {
+    openModal("Change password", `<form id="cpm" class="cpm" novalidate>${pwFormHtml(false)}<p class="muted small">Your other phones and computers will be signed out. If you connected Google or Telegram, connect it again after this.</p><div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save new password</button></div></form>`, (m) => {
       wirePwForm(m, () => { closeAllModals(); toast("Password changed. Your other devices were signed out."); });
     });
   }
@@ -13020,10 +13020,49 @@
       ${untilTxt() ? `<p class="acct-until">${svgI("clock")}<span>${esc(untilTxt())}</span></p>` : ""}
       ${soundToggleHtml(u)}
       <div id="push-box">${pushRowHtml(u)}</div>
+      <div id="ways-box"></div>
       <div class="acct-menu">${btn("My profile", () => { closeAllModals(); openPerson(u); })}${btn("Change password", openChangePassword)}${btn("My devices", openMyDevices)}${A.code_on ? btn("Backup codes", openBackupCodes) : ""}${btn("Sign out", () => signOut(), "danger")}</div>`, (m) => {
-      wireSoundToggle(m, u); wirePushToggle(m, u);
+      waysFill(m.querySelector("#ways-box")); wireSoundToggle(m, u); wirePushToggle(m, u);
       if (pushAccount(u)) { const had = PUSH.key; pushKeyLoad().then(() => { if (!!had !== !!PUSH.key) pushRepaint(u); }); }
     });
+  }
+  // v131: Ways to sign in: connect or remove Google / Telegram. Empty while nothing is switched on or before the database update.
+  async function waysFill(box) {
+    const O = window.GID_OAUTH; if (!box || !O || !accountMode()) return;
+    let c = null, r = null;
+    try { [c, r] = await Promise.all([O.config(true), authRpc("gid_my_sign_in", { p_token: AUTH().token })]); } catch (e) { return; }
+    const on = O.on(c), have = (r && r.ok && r.list) || [], ps = ["google", "telegram"].filter((p) => on.includes(p) || have.some((x) => x.provider === p));
+    if (!r || !r.ok || !ps.length || !box.isConnected) return;
+    box.innerHTML = `<h3 class="ways-h">Ways to sign in</h3><ul class="mydev ways">${ps.map((p) => { const h = have.find((x) => x.provider === p), n = O.names[p];
+      return `<li>${O.icon[p]}<span><b class="notr">${n}</b><small class="muted${h ? " notr" : ""}">${h ? esc(h.label) : "Not connected"}</small></span>${h ? (r.no_password ? "" : btn("Remove", () => wayRemove(p), "danger small")) : on.includes(p) && !r.no_password ? btn("Connect", () => wayConnect(p), "small") : ""}</li>`; }).join("")}
+      <li>${svgI("lock")}<span><b>Phone and password</b><small class="muted">${r.no_password ? "No password yet. Ask HR or the System Admin for one." : "Always works"}</small></span></li></ul>`;
+    trNow(box);
+  }
+  async function wayConnect(p) {
+    try { await window.GID_OAUTH.start(p, { mode: "link", rem: true }); } catch (e) { toast(window.GID_OAUTH.why({ p }, null), true); }
+  }
+  function wayRemove(p) {
+    const n = window.GID_OAUTH.names[p];
+    formModal("Remove " + n, [], async () => {
+      const r = await authRpc("gid_oauth_unlink", { p_token: AUTH().token, p_provider: p });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(SERVER_MSG);
+      toast(n + " removed."); setTimeout(openAccountMenu, 0);
+    }, "Remove", { noDraft: true, extraHtml: `<p class="muted small">${n} no longer signs you in to GID. Your phone number and password still work.</p>` });
+  }
+  // Back from Google / Telegram after "Connect", or a note from the sign-in screen
+  async function oauthBack() {
+    try { const t = sessionStorage.getItem("gid-oauth-note"); if (t) { sessionStorage.removeItem("gid-oauth-note"); toast(t); } } catch (e) { /* ignore */ }
+    const O = window.GID_OAUTH, b = O && O.back; if (!b || b.mode !== "link" || !accountMode()) return;
+    O.back = null; let t; const n = O.names[b.p];
+    try { t = await O.ticket(b); } catch (e) { toast(O.why(b, e), true); return; }
+    formModal("Connect " + n, [{ name: "oap", label: "Your GID password", type: "password", required: true }], async (v) => {
+      const r = await authRpc("gid_oauth_link", { p_token: AUTH().token, p_ticket: t, p_password: v.oap });
+      if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "taken" ? "This " + n + " account belongs to another GID account." : r.error === "ticket_old" ? "This took too long. Go back and try again."
+        : r.error === "locked" ? "Too many wrong tries. Try again in " + Math.max(1, Math.ceil(Number(r.minutes) || 15)) + " minutes." : SERVER_MSG);
+      toast(n + " connected. Next time, one tap signs you in."); setTimeout(openAccountMenu, 0);
+    }, "Connect", { noDraft: true, extraHtml: `<p class="muted small">Your password is asked once, so nobody else can connect their own ${n} on your open phone.</p>` });
   }
   // v130: my own phones and computers; each can be signed out from here (the database ends its sign-in)
   async function openMyDevices() {
@@ -13043,7 +13082,7 @@
       if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
       if (!r.ok) throw new Error(SERVER_MSG);
       await devLoad(true); toast("Signed out everywhere else."); setTimeout(paint, 0);
-    }, "Sign out", { noDraft: true, extraHtml: '<p class="muted small">Every other phone and computer with your account must sign in again. This one stays signed in.</p>' });
+    }, "Sign out", { noDraft: true, extraHtml: '<p class="muted small">Every other phone and computer with your account must sign in again. This one stays signed in. If you connected Google or Telegram, connect it again after this.</p>' });
     openModal("My devices", '<div id="mydev"><p class="muted">Loading…</p></div>', (m) => { host = m.querySelector("#mydev"); });
     try { await devLoad(true); } catch (e) { /* shows what is known */ }
     paint();
@@ -13501,6 +13540,7 @@
       appReady();
       devStart();
       setTimeout(() => flushOutbox(true), 1500); // reports saved on this phone without internet (or before signing in again) are sent now
+      oauthBack(); // v131
     } catch (e) {
       await gateOpen();
       if (e.code === "network" || /fetch|network|load failed|timeout/i.test(e.message || "")) { await netScreen(e.offMsg || NET_MSG); location.reload(); return; }
