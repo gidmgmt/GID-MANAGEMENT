@@ -13401,7 +13401,7 @@
     formModal("Email for sign-in codes", [{ name: "cem", label: "Email address", type: "email", required: true, value: now || AUTH().login && /@/.test(AUTH().login) ? now || AUTH().login : "" }, { name: "cep", label: "Your GID password", type: "password", required: true }], async (v) => {
       const em = String(v.cem || "").trim(), r = await authRpc("gid_code_email_ask", { p_token: AUTH().token, p_password: v.cep, p_email: em });
       if (r.error === "no_session") { signOut(SIGNED_OUT_MSG); return false; }
-      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "bad_email" ? "Check the email address." : r.error === "locked" ? codeLocked(r) : SERVER_MSG);
+      if (!r.ok) throw new Error(r.error === "wrong" ? "The current password is wrong." : r.error === "bad_email" ? "Check the email address." : r.error === "mail_owner" ? "GID cannot send emails to this address yet. Your codes keep coming by Telegram." : r.error === "locked" ? codeLocked(r) : SERVER_MSG);
       setTimeout(() => codeEmailSet(em), 0);
     }, "Send me a code", { noDraft: true, extraHtml: '<p class="muted small">Use your own email, the one you can also open when your phone is lost. Whoever opens it can read your codes.</p>' });
   }

@@ -171,8 +171,9 @@ Each note describes the app on the day of that version, so a newer note can repl
 ## Version 136
 - **The sign-in code comes by email** (chosen by Jack). The MD, System Admins, backup admin and HR on a new phone or computer type their GID password, then a 6-digit code from their own email. **Send it to Telegram instead** is the spare.
 - Each of them saves the address once: My account → Sign-in codes → **Add email** (GID password, then a code sent to that address). Until then the code comes by Telegram, as before.
+- The emails go through **Resend**, the service that already sends the "Forgot password" email. Without an own web domain it sends only to the System Admin's address; everybody else keeps Telegram until a domain is added.
 - Backup codes are gone. Somebody shut out still gets one emergency code from the SQL Editor (see Version 130).
-- Order: version 136 online, then `supabase/update-v136.sql` once, then the Edge Function `gid-mail` (JWT check off), then `docs/EMAIL-CODES.md`. Nobody is signed out. To go back: `supabase/undo-v136.sql`. To stop only the emails: delete the setting `mail_on`.
+- Order: version 136 online, then `supabase/update-v136.sql` once, then the steps in `docs/EMAIL-CODES.md`. Nobody is signed out. To go back: `supabase/undo-v136.sql`. To stop only the emails: delete the setting `mail_on`.
 
 ## Version 135
 - **New app icon** (chosen by Jack): the same green G, about twice as big, on deep green. It shows on the phone, in the browser tab and on pop-ups. The company logo on screens and PDFs is not changed.

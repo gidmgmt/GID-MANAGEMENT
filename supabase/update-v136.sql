@@ -4,7 +4,9 @@
 --   Each person saves that address with the GID password and a code sent to it. Nobody else can see or change it.
 --   Backup codes are gone. For somebody shut out there is still private.give_code (see update-v130.sql): one emergency code for 24 hours.
 --   Google first, and no Telegram: the password is asked. A code by email is never sent to somebody who came with Google.
--- Emails go out through the Edge Function gid-mail (docs/EMAIL-CODES.md). Nothing is sent by email until the last step there: private.settings mail_on = 1.
+-- Emails go out through Resend, with the key already in private.settings (email_api_key, used by "Forgot password"). See docs/EMAIL-CODES.md.
+-- Nothing is sent by email until private.settings mail_on = 1. Without an own web domain (setting email_from) Resend sends only to its owner:
+-- the address in the setting admin_email. Everybody else keeps getting the code by Telegram.
 -- Nobody is signed out by this file. Needs update-v131.sql (if update-v130 or update-v131 is ever run again, run this one again after them).
 -- Safe to run twice. Put version 136 of the app online first. To go back: supabase/undo-v136.sql.
 
@@ -29,7 +31,6 @@ alter table private.sign_in_codes add column if not exists code_hash2 text;   --
 alter table private.code_emails enable row level security;
 alter table private.email_checks enable row level security;
 revoke all on private.code_emails, private.email_checks from public, anon, authenticated;
-insert into private.settings (key, value) values ('mail_hook_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (key) do nothing;
 
 -- ---------- 2. helpers ----------
 create or replace function private.mail_on() returns boolean
@@ -45,16 +46,37 @@ language sql volatile security definer set search_path = pg_catalog, public, pri
   select lpad((abs(('x' || encode(gen_random_bytes(7), 'hex'))::bit(56)::bigint) % 1000000)::text, 6, '0')
 $$;
 
--- p_kind: code (signing in) or check (saving the address). The words are in the Edge Function, so this can send nothing else.
+-- Can Resend deliver to this address? Any address with an own domain (email_from), else only the owner's.
+create or replace function private.mail_can(p_to text) returns boolean
+language sql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
+  select private.mail_on() and exists (select 1 from private.settings where key = 'email_api_key' and btrim(value) <> '')
+    and (exists (select 1 from private.settings where key = 'email_from' and btrim(value) <> '' and value !~* '@resend[.]dev')
+      or exists (select 1 from private.settings where key = 'admin_email' and lower(btrim(value)) = lower(p_to)))
+$$;
+
+-- p_kind: code (signing in) or check (saving the address). Fixed words, so this can send nothing else. The code is not in the subject (lock screens show it).
 create or replace function private.mail_code(p_to text, p_code text, p_info text, p_kind text) returns boolean
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
-declare hook text;
+declare k text; f text; inn boolean := p_kind = 'code'; top text; why text; nott text; km text; never text := 'Never give it to anyone, not even GID staff.';
 begin
-  select btrim(value) into hook from private.settings where key = 'mail_hook_secret';
-  if coalesce(hook, '') = '' or not private.mail_on() then return false; end if;
-  perform net.http_post(url := 'https://bsqbdfpgsrsostronjyv.supabase.co/functions/v1/gid-mail/send',
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-gid-hook', hook), timeout_milliseconds := 20000,
-    body := jsonb_build_object('to', p_to, 'code', p_code, 'kind', p_kind, 'info', private.info_txt(p_info), 'at', to_char(now() at time zone 'Asia/Phnom_Penh', 'DD Mon HH24:MI')));
+  if p_to is null or p_code !~ '^[0-9]{6}$' or not private.mail_can(p_to) then return false; end if;
+  select btrim(value) into k from private.settings where key = 'email_api_key';
+  select nullif(btrim(value), '') into f from private.settings where key = 'email_from';
+  top := case when inn then 'Your GID sign-in code' else 'Confirm your email for GID' end;
+  why := case when inn then 'Asked on ' || private.info_txt(p_info) || ' · '
+      || to_char(now() at time zone 'Asia/Phnom_Penh', 'DD Mon HH24:MI') || '. It works for 10 minutes.'
+    else 'Type this code in My account. It works for 10 minutes.' end;
+  nott := case when inn then 'Not you? Somebody knows your password: change it in GID now.' else 'Not you? Ignore this email.' end;
+  km := case when inn then 'លេខកូដចូល GID របស់អ្នក ប្រើបាន ១០ នាទី។ កុំប្រាប់អ្នកណាឱ្យសោះ។ បើមិនមែនជាអ្នក សូមប្តូរពាក្យសម្ងាត់ភ្លាម។'
+    else 'សូមវាយលេខកូដនេះនៅ «គណនីរបស់ខ្ញុំ»។ ប្រើបាន ១០ នាទី។ បើមិនមែនជាអ្នក សូមកុំខ្វល់។' end;
+  perform net.http_post(url := 'https://api.resend.com/emails', timeout_milliseconds := 20000,
+    headers := jsonb_build_object('Authorization', 'Bearer ' || k, 'Content-Type', 'application/json'),
+    body := jsonb_build_object('from', coalesce(f, 'GID Management <onboarding@resend.dev>'), 'to', jsonb_build_array(p_to), 'subject', top,
+      'text', top || ': ' || p_code || E'\n\n' || why || E'\n' || never || E'\n' || nott || E'\n\n' || km || E'\n\nGreen In Design Management System',
+      'html', '<div style="font-family:Arial,''Noto Sans Khmer'',sans-serif;max-width:460px;margin:auto;color:#14261c;font-size:15px;line-height:1.6"><p style="margin:0 0 6px;font-weight:bold">' || top
+        || '</p><p style="margin:0 0 14px;padding:14px 18px;background:#eaf5e4;border-radius:12px;font-size:32px;font-weight:bold;letter-spacing:6px">' || p_code
+        || '</p><p style="margin:0 0 10px">' || public.tg_esc(why) || '<br>' || never || '<br><b>' || nott || '</b></p><p style="margin:0 0 14px">' || km
+        || '</p><p style="margin:0;color:#62756a;font-size:13px">Green In Design Management System</p></div>'));
   return true;
 exception when others then return false;
 end $$;
@@ -69,12 +91,6 @@ begin
       || E'\n\nលេខកូដចូល GID៖ <code>' || p_code || '</code> ប្រើបាន ១០ នាទី។ កុំប្រាប់អ្នកណាឱ្យសោះ។ បើមិនមែនជាអ្នក សូមប្តូរពាក្យសម្ងាត់ភ្លាម។');
 end $$;
 
--- For the Edge Function gid-mail only
-create or replace function public.gid_mail_hook(p_hook text) returns boolean
-language sql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
-  select exists (select 1 from private.settings where key = 'mail_hook_secret' and length(btrim(value)) >= 32 and btrim(value) = p_hook)
-$$;
-
 -- ---------- 3. signing in ----------
 -- Same as in version 130, with the email first (p_pass: the password was just typed)
 drop function if exists private.ask_code(uuid, boolean, boolean, text, text);
@@ -88,6 +104,8 @@ begin
   has_backup := private.backup_left(a.id) > 0;
   -- by email only after the password: somebody who came with Google may be holding the same mailbox
   if p_pass and private.mail_on() then select e.email into mailto from private.code_emails e where e.account_id = a.id; end if;
+  -- "Forgot password" sends the temporary password of these people to admin_email: the code must not go to the same mailbox
+  if p_used_temp and not private.is_key_staff(a.staff_id) and exists (select 1 from private.settings where key = 'admin_email' and lower(btrim(value)) = mailto) then mailto := null; end if;
   -- counted per password, so a new or temporary password is not held up by somebody who knew the earlier one
   select count(*), min(created_at) into n, first_ from private.sign_in_codes c where c.account_id = a.id and c.pass_mark = mark and c.sent and c.created_at > now() - interval '1 hour';
   if n >= 6 and not has_backup then
@@ -246,6 +264,7 @@ begin
   if (select count(*) from private.email_checks where account_id = acc and created_at > now() - interval '1 hour') >= 5 then
     return jsonb_build_object('ok', false, 'error', 'locked', 'minutes', 60);
   end if;
+  if not private.mail_can(em) then return jsonb_build_object('ok', false, 'error', 'mail_owner'); end if;   -- no own domain yet: Resend sends only to its owner
   if not private.mail_code(em, code, '', 'check') then return jsonb_build_object('ok', false, 'error', 'mail'); end if;
   update private.email_checks set done_at = now() where account_id = acc and done_at is null;   -- only the newest one counts
   insert into private.email_checks (account_id, email, code_hash) values (acc, em, crypt(code, gen_salt('bf', 6)));
@@ -267,6 +286,7 @@ begin
   update private.email_checks set done_at = now() where id = k.id;
   select email into old from private.code_emails where account_id = acc;
   insert into private.code_emails (account_id, email) values (acc, k.email) on conflict (account_id) do update set email = excluded.email, created_at = now();
+  update private.accounts set code_since = coalesce(code_since, now()) where id = acc;   -- from now on never without a code
   if old is distinct from k.email then
     insert into public.audit_log (at, actor_id, action, tbl, record_id, summary) values (now(), a.staff_id, 'Email for sign-in codes saved', 'accounts', acc::text, a.full_name);
     begin
@@ -284,10 +304,8 @@ end $$;
 drop function if exists public.gid_backup_codes(text, text);
 delete from private.backup_codes where expires_at is null;   -- the ones on paper; emergency codes from private.give_code stay
 
-revoke all on function private.ask_code(uuid, boolean, boolean, text, text, boolean), private.mail_on(), private.mail_mask(text), private.six_digits(),
+revoke all on function private.ask_code(uuid, boolean, boolean, text, text, boolean), private.mail_on(), private.mail_can(text), private.mail_mask(text), private.six_digits(),
   private.mail_code(text, text, text, text), private.tg_code(text, text, text) from public;
-revoke all on function public.gid_mail_hook(text) from public, anon, authenticated;
-grant execute on function public.gid_mail_hook(text) to service_role;
 revoke all on function public.gid_code_telegram(text, text), public.gid_my_code_email(text), public.gid_code_email_ask(text, text, text), public.gid_code_email_set(text, text) from public;
 grant execute on function public.gid_code_telegram(text, text), public.gid_my_code_email(text), public.gid_code_email_ask(text, text, text), public.gid_code_email_set(text, text) to anon, authenticated;
 

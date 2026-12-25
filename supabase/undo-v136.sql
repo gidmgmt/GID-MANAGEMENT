@@ -4,7 +4,6 @@ drop function if exists public.gid_code_telegram(text, text);
 drop function if exists public.gid_my_code_email(text);
 drop function if exists public.gid_code_email_ask(text, text, text);
 drop function if exists public.gid_code_email_set(text, text);
-drop function if exists public.gid_mail_hook(text);
 drop function if exists private.ask_code(uuid, boolean, boolean, text, text, boolean);
 create or replace function private.ask_code(p_account uuid, p_used_temp boolean, p_admin boolean, p_device text, p_info text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, private, extensions, pg_temp as $$
@@ -142,11 +141,12 @@ drop function if exists private.mail_code(text, text, text, text);
 drop function if exists private.tg_code(text, text, text);
 drop function if exists private.six_digits();
 drop function if exists private.mail_mask(text);
+drop function if exists private.mail_can(text);
 drop function if exists private.mail_on();
 drop table if exists private.code_emails;
 drop table if exists private.email_checks;
 alter table private.sign_in_codes drop column if exists via, drop column if exists code_hash2;
-delete from private.settings where key in ('mail_on', 'mail_hook_secret');
+delete from private.settings where key = 'mail_on';
 revoke all on function private.ask_code(uuid, boolean, boolean, text, text) from public;
 revoke all on function public.gid_backup_codes(text, text) from public;
 grant execute on function public.gid_backup_codes(text, text) to anon, authenticated;

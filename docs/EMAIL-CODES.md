@@ -1,22 +1,17 @@
-# Sign-in codes by email: one-time setup (version 136)
+# Sign-in codes by email: setup (version 136)
 
-GID needs its own Gmail account to send the codes. Until the last step here, codes keep coming by Telegram.
-**Never send a password in a chat or an email.** Copy it straight into Supabase.
+The emails go through **Resend**, the service that already sends the "Forgot password" email. No new password or key is needed.
 
-1. Make a **new** Gmail account only for GID (not your own). Name: `GID Management`.
-2. In that account open https://myaccount.google.com/security and turn on **2-Step Verification**.
-3. Open https://myaccount.google.com/apppasswords, type the name `GID` and press **Create**. Google shows 16 letters once.
-4. Supabase → the GID project → **Edge Functions** → **Secrets** → add these two, then Save:
+**Now, without a web domain:** Resend sends only to the owner of the Resend account (the setting `admin_email`). That person gets the codes by email; everybody else keeps getting them by Telegram.
 
-| Name | Value |
-|---|---|
-| `MAIL_USER` | the new Gmail address |
-| `MAIL_PASS` | the 16 letters |
+**For everybody: an own web domain**
+1. Buy a domain (for example from Cloudflare or Namecheap). It is paid each year.
+2. https://resend.com/domains → **Add domain** → type the name. Resend shows a few lines to copy.
+3. Copy those lines into the DNS page of the shop where the domain was bought, then press **Verify** in Resend.
+4. Tell Claude the domain name. Claude saves the sender (`private.settings`, `email_from`, for example `GID Management <gid@your-domain>`) and sends one test.
+5. The MD, System Admins, backup admin and HR each open My account → **Sign-in codes** → **Add email**.
 
-5. Tell Claude "saved". Claude checks that Gmail accepts them, switches the emails on (`private.settings`, `mail_on` = 1) and sends one test.
-6. The MD, System Admins, backup admin and HR each open My account → **Sign-in codes** → **Add email**.
-
-A changed password on that Gmail account ends the 16 letters: make new ones and save them again. Gmail allows far more emails a day than GID needs.
-Stop the emails: delete the setting `mail_on`. The codes go to Telegram again. First make sure all of them have Telegram linked; somebody without it needs an emergency code (`private.give_code`).
+Switch on or off: `private.settings`, `mail_on` = 1, or delete it. When it is off, the codes go to Telegram again. First make sure all of them have Telegram linked; somebody without it needs an emergency code (`private.give_code`).
+Limits of the free Resend plan: 100 emails a day, 3,000 a month.
 The undo file forgets the saved addresses and does not bring back old backup codes.
 After an account was in the wrong hands: reset the password, then the person checks the address under Sign-in codes.
