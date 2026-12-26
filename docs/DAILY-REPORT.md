@@ -10,6 +10,8 @@ Both can show: the day in short, waiting for a decision, progress, money, budget
 
 **Who gets it.** The MD, the System Admin, every QS and every project manager. All get the same report. It comes to Telegram, the full document first, then the presentation. Who has no Telegram linked gets an alert in the app.
 
+**In GID Chat.** The system keeps a group "Daily executive report" with exactly the same people and posts one message a day with a button that opens the report (on or off in Settings → Daily report). On the page, "Send to chat" puts the same card in any chat; people who may not read the report cannot open it.
+
 **In the app.** Menu → Executive report: read any day as document or presentation, show the slides full screen, download the PDF, send it to your own Telegram, or see "Today so far".
 
 **Good to know**

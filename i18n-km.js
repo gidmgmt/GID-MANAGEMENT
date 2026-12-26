@@ -2082,3 +2082,7 @@ Object.assign(window.GID_KM, { "Full document": "ឯកសារពេញលេ�
   "Design team today": "ក្រុមរចនាថ្ងៃនេះ",
   "Site visits and quotations": "ការចុះពិនិត្យការដ្ឋាន និងសម្រង់តម្លៃ",
   "Could not load this page. Check the internet and try again.": "មិនអាចបើកទំព័រនេះបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចព្យាយាមម្តងទៀត។" });
+Object.assign(window.GID_KM, { "Send in GID Chat": "ផ្ញើក្នុង GID Chat",
+  "Post it in the group Daily executive report": "បង្ហោះក្នុងក្រុម Daily executive report",
+  "The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report with both files.": "ប្រព័ន្ធបង្កើតក្រុមនេះដោយខ្លួនឯង៖ MD, System Admin, QS និងអ្នកគ្រប់គ្រងគម្រោង។ សារមានប៊ូតុងសម្រាប់បើករបាយការណ៍ដែលមានឯកសារទាំងពីរ។",
+  "Only the MD, System Admin, QS and project managers can open this report, also when other people are in the chat.": "មានតែ MD, System Admin, QS និងអ្នកគ្រប់គ្រងគម្រោងប៉ុណ្ណោះដែលអាចបើករបាយការណ៍នេះ ទោះបីមានអ្នកផ្សេងនៅក្នុងការជជែកក៏ដោយ។" });

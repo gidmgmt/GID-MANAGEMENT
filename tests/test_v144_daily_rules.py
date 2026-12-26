@@ -47,6 +47,17 @@ try:
     me = lambda s, send, f='d': json.loads(svc("gid_exec_me('%s', %s, '%s')" % (T[s], send, f)))
     check(me("s31", "false")["id"] == "s31" and me("s02", "true").get("wait") is None and me("s02", "true")["wait"] and me("s02", "true", "p").get("wait") is None and not me("s13", "false")["ok"], "Send to my Telegram: readers only, each file once in 2 minutes")
     check(hook not in json.dumps(me("s02", "false")), "the secret never comes back")
+    # GID Chat
+    label = "'Daily executive report', '- Clients owe us'"; post = lambda h=hook: svc("gid_exec_chat('%s', '%s', %s)" % (h, day, label)); db.must("insert into public.exec_reports (id, day, data) values ('der-%s', '%s', '{}')" % (day, day))
+    mem = lambda: db.must("select string_agg(staff_id, ',' order by staff_id) from public.chat_members where room_id = 'exec-daily' and left_at is null")
+    check(post("z" * 64) == "f" and post() == "t" and post() == "f", "chat: one message a day, only with the secret"); check(mem() == ",".join(READERS), "the group = the readers", mem())
+    check(q("s02", "select sender_id is null and record ->> 'id' = 'der-%s' from public.chat_messages where room_id = 'exec-daily'" % day)[1] == "t" and q("s13", "select count(*) from public.chat_messages where room_id = 'exec-daily'")[1] == "0", "a PM reads the message, a site engineer does not")
+    check(db.must("select count(*) from public.notifications where tbl = 'chat_messages'") == "0", "no second Telegram message for it")
+    q("s02", "insert into public.chat_members (room_id, staff_id) values ('exec-daily', 's13')"); check(mem() == ",".join(READERS), "nobody in the group can add another person", mem())
+    send = lambda s, tbl: q(s, "insert into public.chat_messages (room_id, sender_id, kind, record) values ('exec-daily', '%s', 'record', '{\"tbl\": \"%s\", \"id\": \"der-%s\", \"label\": \"x\"}')" % (s, tbl, day))
+    check(send("s02", "exec_reports")[0] and not send("s02", "invoices")[0], "Send to chat: this card is allowed, other tables are not"); check(int(db.must("select count(*) from public.notifications where tbl = 'chat_messages'")) == 3, "a person's own message alerts as always")
+    db.must("update public.staff set groups = 'SITE', tags = '' where id = 's02'; delete from public.chat_messages where id = 'exec-%s'" % day); post(); check(mem() == "s01,s31,s33", "no longer a PM: out of the group with the next report", mem()); db.must("update public.staff set groups = 'PM', tags = 'PM' where id = 's02'")
+    db.must("insert into public.app_settings (id, key, value) values ('set-daily_report', 'daily_report', '{\"chat\": false}'); delete from public.chat_messages where id = 'exec-%s'" % day); check(post() == "f", "switched off in Settings: nothing in the chat"); db.must("delete from public.app_settings where key = 'daily_report'; delete from public.exec_reports where day = '%s'" % day)
     dow = db.must("select extract(dow from (now() at time zone 'Asia/Phnom_Penh')::date)::int")
     sent = lambda: int(db.must("select count(*) from net.sent where url like '%/gid-daily/run'")); go = "select private.exec_start()"
     db.must(go); check(sent() == (0 if dow == "0" else 1), "18:30: the function is called on a working day"); n = sent()

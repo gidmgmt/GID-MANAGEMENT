@@ -3,7 +3,7 @@
 // the app calls /now and /mine with the signed-in person's x-gid-session (only MD, System Admin, QS and project managers).
 // No new secrets: Google Drive sign-in and the bot key are the ones of gid-files.
 //
-//   POST /run            18:30: collects the day, keeps it in exec_reports, then calls /send (a second call, so each part has its own computing time)
+//   POST /run            18:30: collects the day, keeps it in exec_reports, puts a card in GID Chat, then calls /send (a second call, so each part has its own computing time)
 //   POST /send { n }     makes PDF number n (full document, then presentation) once, sends it to everybody who has not got it yet, then calls itself for
 //                        the next one; people who did not get the first PDF have an alert in the app
 //   POST /now            today so far, for the screen only (nothing is kept or sent)
@@ -118,7 +118,14 @@ async function run(hook: string, job: any) {
     const rep = await collect(job.active);
     const { error } = await db.from("exec_reports").insert({ id, day: job.day, made_at: rep.made, data: rep }); if (error && error.code !== "23505") throw error;
   }
+  await chat(hook, id).catch((e) => console.error("chat", String(e?.message || e).slice(0, 200))); // a chat problem never stops Telegram
   await callSend(hook, 0);
+}
+// the same report as a card in the GID Chat group "Daily executive report" (Settings → Daily report; one message a day)
+async function chat(hook: string, id: string) {
+  const cfg = await choice(); if (cfg.chat === false) return;
+  const all = await saved(id), rep = PARTS.pick(all, cfg, PARTS.files(cfg)[0]);
+  await rpc("gid_exec_chat", { p_hook: hook, p_day: rep.day, p_label: "Daily executive report · " + SLIDES.longDate(rep.day), p_body: rep.short.map((s: any) => "• " + s.t).join("\n") });
 }
 async function callSend(hook: string, n: number) { const r = await fetch(SB + "/functions/v1/gid-daily/send", { method: "POST", headers: { "content-type": "application/json", "x-gid-hook": hook }, body: JSON.stringify({ n }) }); await r.body?.cancel(); }
 // one PDF per call: two PDFs with all photos are too much work for one

@@ -4337,7 +4337,7 @@
   // what is shown of the answered message: its writer and one line (used in the bubble and above the message box)
   function chatQuoteIn(q, u) {
     if (!q || q.removed_at) return `<span class="cq-t">${q === undefined && Store.mode === "supabase" ? "…" : q ? "Message deleted" : "Message not available"}</span>`;
-    const s = byId("staff", q.sender_id) || { name: "?" }, own = q.kind === "text" || (q.body && q.kind !== "sticker" && q.kind !== "voice") || q.kind === "record" || q.kind === "file", txt = q.body && q.kind !== "sticker" && q.kind !== "voice" ? q.body : chatPreview(q);
+    const s = byId("staff", q.sender_id) || chatGid(q), own = q.kind === "text" || (q.body && q.kind !== "sticker" && q.kind !== "voice") || q.kind === "record" || q.kind === "file", txt = q.body && q.kind !== "sticker" && q.kind !== "voice" ? q.body : chatPreview(q);
     return `<b class="cq-n nc${chatHue(s.id)}">${q.sender_id === u.id ? "You" : esc(s.name)}</b><span class="cq-t${own ? " notr" : ""}">${esc(String(txt).replace(/\s+/g, " ").slice(0, 120))}</span>`;
   }
   function chatReplyTo(m) { // m = the message to answer, null = stop
@@ -4543,7 +4543,7 @@
     return chatRefOk(ref) ? ref : "";
   }
   // label of a record card: from the real record when this person may open it, else the label stored with the message
-  const CHAT_REC_IC = { requests: "stock", daily_reports: "daily", tasks: "requests", documents: "docs" };
+  const CHAT_REC_IC = { requests: "stock", daily_reports: "daily", tasks: "requests", documents: "docs", exec_reports: "exec" };
   const CHAT_STEP = { PM: "Waiting for PM", QS: "Waiting for QS", MD: "Waiting for MD", PROC: "Waiting for Procurement", STORE: "Waiting for Procurement", FIN: "Waiting for Finance", HEAD: "Waiting for the department head", LINE: "Waiting for the line manager", HR: "Waiting for HR" };
   // v125: the status on the card comes from the record itself, and only for a person who may open it
   function chatRecCard(m) {
@@ -4597,10 +4597,11 @@
   }
   // v109: one item per day line and per message, each with its key (data-k), so a new or changed message only patches its own bubble
   const chatDayKey = (m, prev) => (!prev || dateInPP(prev.created_at) !== dateInPP(m.created_at) ? "day:" + dateInPP(m.created_at) : "");
+  const chatGid = (m) => ({ id: "", name: m.sender_id ? "?" : "GID" }); // v144: a message with no sender comes from the system itself
   function chatMsgHtml(m, u, prev, r, readBy, cx) {
     const day = chatDayKey(m, prev);
     if (m.kind === "system" && !m.removed_at) return `<div class="cm-sys" data-k="${esc(m.id)}"><span class="notr">${esc(m.body)}</span></div>`;
-    const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || { name: "?" };
+    const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || chatGid(m);
     const first = !prev || prev.sender_id !== m.sender_id || prev.kind === "system" || !!day;
     const att = Array.isArray(m.attachments) ? m.attachments.filter((a) => a && typeof a === "object") : [];
     const na = `<span class="cm-na" style="display:block;padding:6px 8px;font-size:12px;opacity:.75">File unavailable</span>`; // a link we do not trust is shown as plain text, never as a link or picture
@@ -5268,12 +5269,13 @@
     });
   }
   // a record card opens the record with the usual window (only if the person may open that part of the app)
-  const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs" };
+  const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs", exec_reports: "exec" };
   async function chatOpenRec(rec) {
     if (Store.warm) { toast("Getting the newest data…"); await Store.warm; } // v127: never open a record from the saved copy
     const u = me(), mod = rec && Object.prototype.hasOwnProperty.call(CHAT_REC, rec.tbl) ? CHAT_REC[rec.tbl] : "";
-    if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks and documents
+    if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks, documents and the executive report
     if (!navVisible(u, mod)) { toast("You cannot open this", true); return; }
+    if (rec.tbl === "exec_reports") return openRecord(rec.tbl, rec.id); // v144: read only on its own page, the database checks the person again
     const r = byId(rec.tbl, rec.id);
     if (!r) { toast("This record is not available any more."); return; }
     if (!chatRecOk(u, rec.tbl, r)) { toast("You cannot open this", true); return; }
@@ -5377,7 +5379,7 @@
     const ix = chatIndex(u), rooms = ix.rooms.slice().sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
     const rowsH = (k) => rooms.filter((r) => !k || chatTitle(r, u).toLowerCase().includes(k)).map((r) => `<button type="button" class="cp-row" data-to="${esc(r.id)}">${chatAv(r, u)}<span><b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></span></button>`).join("") || '<div class="empty">No chats yet</div>';
     openModal("Send to chat", `<div class="cm-rec share"><span class="cm-ri">${svgI(CHAT_REC_IC[tbl] || "docs")}</span><span class="cm-rl notr">${esc(label)}</span></div>
-      <label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
+      ${tbl === "exec_reports" ? `<p class="muted small">Only the MD, System Admin, QS and project managers can open this report, also when other people are in the chat.</p>` : ""}<label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
       <label class="cl-search cp-q">${svgI("search")}<input id="cs-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label><div class="cp-list" id="cs-list">${rowsH("")}</div>`, (m) => {
       const l = $("#cs-list", m);
       $("#cs-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
@@ -10705,7 +10707,7 @@
     const u = me(), have = (XR.list || []).map((r) => [r.id, longDate_(r.day)]), now = xrLocal() ? "" : btn("Today so far", () => xrLoad("now"), XR.id === "now" ? "on" : "");
     const pick = have.length ? `<select id="xr-day" aria-label="Day">${XR.id === "now" ? `<option value="now" selected>Today so far</option>` : ""}${have.map(([k, t]) => `<option value="${esc(k)}"${k === XR.id ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "";
     const kinds = `<div class="tabs xr-k" role="group">${[["d", "Full document"], ["p", "Presentation"]].map(([k, t]) => `<button type="button" class="tab${XR.kind === k ? " on" : ""}" data-xk="${k}" aria-pressed="${XR.kind === k}">${t}</button>`).join("")}</div>`;
-    const tools = kinds + `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? (XR.kind === "p" ? btn("Show as presentation", () => xrPresent(0), "primary") : "") + btn("Download PDF", xrPdf, XR.kind === "d" ? "primary" : "") + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") : ""}${canManagePerms(u) ? btn("Choose what to show", () => { state.tab.settings = "daily"; go("admin"); }) : ""}</div>`;
+    const tools = kinds + `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? (XR.kind === "p" ? btn("Show as presentation", () => xrPresent(0), "primary") : "") + btn("Download PDF", xrPdf, XR.kind === "d" ? "primary" : "") + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") + (XR.id !== "now" || xrLocal() ? chatShareBtn("exec_reports", { id: "der-" + XR.rep.day }, "Daily executive report · " + GID_DAILY_SLIDES.longDate(XR.rep.day)) : "") : ""}${canManagePerms(u) ? btn("Choose what to show", () => { state.tab.settings = "daily"; go("admin"); }) : ""}</div>`;
     if (XR.busy) return tools + `<div class="card xr-m"><p>${XR.busy === "now" ? "Collecting today's information…" : "Opening the report…"}</p></div>`;
     if (XR.err) return tools + `<div class="card xr-m"><p class="late">${esc(XR.err)}</p>${btn("Try again", () => { XR.list = null; xrLoad(XR.id); })}</div>`;
     if (!XR.rep) return tools + empty("No report yet. The first one is made on the next working day at 18:30.");
@@ -10760,24 +10762,26 @@
   function dailyCard(u) {
     if (!canManagePerms(u)) return "";
     if (!window.GID_DAILY_PARTS) { AFTER.push(() => xrLib().then(() => { if (state.route === "admin") render(); }, () => toast("Could not load this page. Check the internet and try again.", true))); return `<section class="card"><h2>Daily report</h2><p class="muted">Loading…</p></section>`; }
-    const P = GID_DAILY_PARTS, saved = () => { const c = xrCfg(), parts = {}; P.list.forEach(([k]) => { parts[k] = { d: P.on(c, k, "d"), p: P.on(c, k, "p") }; }); return { parts, send: ["d", "p"].includes(c.send) ? c.send : "both" }; };
+    const P = GID_DAILY_PARTS, saved = () => { const c = xrCfg(), parts = {}; P.list.forEach(([k]) => { parts[k] = { d: P.on(c, k, "d"), p: P.on(c, k, "p") }; }); return { parts, send: ["d", "p"].includes(c.send) ? c.send : "both", chat: c.chat !== false }; };
     const d = XR.pick || saved(), dirty = () => JSON.stringify(XR.pick || saved()) !== JSON.stringify(saved());
     AFTER.push(() => { const h = document.querySelector("#dr-set"); if (!h) return;
       const mark = () => { XR.pick = d; const b = h.querySelector("#dr-note"); if (b) b.hidden = !dirty(); };
       h.querySelectorAll("[data-dk]").forEach((el) => el.addEventListener("change", () => { d.parts[el.dataset.dk][el.dataset.df] = el.checked; mark(); }));
       h.querySelectorAll("[data-da]").forEach((el) => el.addEventListener("click", () => { const f = el.dataset.da, boxes = [...h.querySelectorAll(`[data-df="${f}"]`)], v = !boxes.every((x) => x.checked); boxes.forEach((x) => { x.checked = v; d.parts[x.dataset.dk][f] = v; }); mark(); }));
-      h.querySelectorAll('input[name="drsend"]').forEach((el) => el.addEventListener("change", () => { d.send = el.value; mark(); })); });
+      h.querySelectorAll('input[name="drsend"]').forEach((el) => el.addEventListener("change", () => { d.send = el.value; mark(); })); h.querySelector("#dr-chat").addEventListener("change", (e) => { d.chat = e.target.checked; mark(); }); });
     const save = async () => {
       if (save.busy) return; if (!canManagePerms(me())) return toast("Only the MD or the System Admin can change this", true);
       const names = { d: "Full document", p: "Presentation" }, bare = ["d", "p"].find((f) => !P.list.some(([k]) => d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k)))); if (bare) return toast(names[bare] + ": tick at least one part", true);
       save.busy = true; const off = (f) => P.list.filter(([k]) => !d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k))).map((x) => x[1]).join(", ") || "nothing";
-      try { await putSetting(XR_KEY, d, "Daily report changed. Hidden in the full document: " + off("d") + ". Hidden in the presentation: " + off("p") + ". Sent: " + (d.send === "both" ? "both files" : names[d.send])); XR.pick = null; toast("Saved"); render(); } catch (e) { toast((e && e.message) || String(e), true); } finally { save.busy = false; }
+      try { await putSetting(XR_KEY, d, "Daily report changed. Hidden in the full document: " + off("d") + ". Hidden in the presentation: " + off("p") + ". Sent: " + (d.send === "both" ? "both files" : names[d.send]) + (d.chat ? ", also in GID Chat" : ", not in GID Chat")); XR.pick = null; toast("Saved"); render(); } catch (e) { toast((e && e.message) || String(e), true); } finally { save.busy = false; }
     };
     const tick = (k, f, t) => f === "p" && P.DOC_ONLY.includes(k) ? `<td class="muted" title="Only in the full document">–</td>` : `<td><label><input type="checkbox" data-dk="${k}" data-df="${f}" ${d.parts[k][f] ? "checked" : ""} aria-label="${esc(t)}"></label></td>`;
     let grp = ""; const rows = P.list.map(([k, t, g]) => (g === grp ? "" : ((grp = g), `<tr class="dr-g"><th colspan="3">${g}</th></tr>`)) + `<tr><td>${t}</td>${tick(k, "d", t)}${tick(k, "p", t)}</tr>`).join("");
     return `<section class="card" id="dr-set"><h2>Daily report</h2><p class="muted">Tick what each file shows. The report is made every working day at 18:30 and is the same for the MD, QS and project managers.</p>
       <table class="dr-t"><thead><tr><th>Part</th><th>Full document<button type="button" class="btn small" data-da="d">All / none</button></th><th>Presentation<button type="button" class="btn small" data-da="p">All / none</button></th></tr></thead><tbody>${rows}</tbody></table>
       <h3>Send by Telegram</h3>${[["both", "Both files"], ["d", "Only the full document"], ["p", "Only the presentation"]].map(([v, t]) => `<label class="chk"><input type="radio" name="drsend" value="${v}" ${d.send === v ? "checked" : ""}> ${t}</label>`).join("")}
+      <h3>Send in GID Chat</h3><label class="chk"><input type="checkbox" id="dr-chat" ${d.chat ? "checked" : ""}> Post it in the group Daily executive report</label>
+      <p class="muted small">The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report with both files.</p>
       <p class="muted small">Both files can always be opened and downloaded in Executive report. A part that is off in both files is not kept, so it stays empty for that day also when you tick it again later. When a money part is off, its figures also leave the summary, the problems and the plan.</p>
       <p class="dr-n" id="dr-note" ${dirty() ? "" : "hidden"}>Not saved yet</p><div class="toolbar">${btn("Save", save, "primary")}${btn("Open the report", () => go("exec"))}</div></section>`;
   }

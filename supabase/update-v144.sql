@@ -126,6 +126,40 @@ begin
   return new;
 end $$;
 
+-- ---------- GID Chat (asked by Jack): the same report in a chat group of exactly the people who may read it ----------
+-- The group "Daily executive report" is made and kept in step here. It has no group admin, so nobody can add another person in the app.
+-- The message is a card that opens the report; the report itself is read only by exec_reports' own rule. "Send to chat" on the page uses the same card.
+create or replace function public.gid_exec_chat(p_hook text, p_day date, p_label text, p_body text) returns boolean
+language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
+begin
+  if not private.exec_hook_ok(p_hook) or not exists (select 1 from public.exec_reports where day = p_day)
+    or (select value ->> 'chat' from public.app_settings where key = 'daily_report' order by id limit 1) = 'false' then return false; end if;
+  insert into public.chat_rooms (id, kind, title) values ('exec-daily', 'group', 'Daily executive report') on conflict (id) do update set removed_at = null;
+  update public.chat_members m set left_at = now() where m.room_id = 'exec-daily' and m.left_at is null and not private.exec_reader(m.staff_id);
+  insert into public.chat_members (room_id, staff_id, role, joined_at) select 'exec-daily', s.id, 'member', now() from public.staff s where private.exec_reader(s.id)
+  on conflict (room_id, staff_id) do update set left_at = null, role = 'member' where public.chat_members.left_at is not null or public.chat_members.role is distinct from 'member';
+  -- sender empty = GID itself; one message a day
+  insert into public.chat_messages (id, room_id, sender_id, kind, body, record)
+  values ('exec-' || p_day, 'exec-daily', null, 'record', left(coalesce(p_body, ''), 2000), jsonb_build_object('tbl', 'exec_reports', 'id', 'der-' || p_day, 'label', left(p_label, 200))) on conflict (id) do nothing;
+  return found;
+end $$;
+do $$
+declare def text;
+begin
+  -- the card may point to an executive report
+  def := pg_get_functiondef('public.chat_messages_guard()'::regprocedure);
+  if position('exec_reports' in def) = 0 then
+    if position($a$'tasks', 'documents')$a$ in def) = 0 then raise exception 'chat_messages_guard is not as expected. Nothing was changed.'; end if;
+    execute replace(def, $a$'tasks', 'documents')$a$, $a$'tasks', 'documents', 'exec_reports')$a$);
+  end if;
+  -- a message from GID itself makes no second Telegram message or pop-up: these people get the report already
+  def := pg_get_functiondef('public.chat_message_notify()'::regprocedure);
+  if position('new.sender_id is null' in def) = 0 then
+    if position($a$new.kind = 'system' or$a$ in def) = 0 then raise exception 'chat_message_notify is not as expected. Nothing was changed.'; end if;
+    execute replace(def, $a$new.kind = 'system' or$a$, $a$new.kind = 'system' or new.sender_id is null or$a$);
+  end if;
+end $$;
+
 -- ---------- 18:30 (and 18:45 for whoever did not get it) on working days ----------
 create or replace function private.exec_start() returns void
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
@@ -145,7 +179,7 @@ begin
 end $$;
 
 revoke all on function private.exec_hook_ok(text), private.exec_reader(text), private.exec_files(), private.exec_got(date, text), private.exec_start() from public, anon, authenticated;
-revoke all on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text) from public, anon, authenticated;
-grant execute on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text) to service_role;
+revoke all on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text), public.gid_exec_chat(text, date, text, text) from public, anon, authenticated;
+grant execute on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text), public.gid_exec_chat(text, date, text, text) to service_role;
 
 notify pgrst, 'reload schema';
