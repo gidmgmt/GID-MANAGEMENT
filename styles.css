@@ -3570,3 +3570,15 @@ html.anim .cm-voice.loading .cm-play { animation: cmVoiceWait .6s ease-in-out in
 .hlp .cc-send svg:first-child { display: none; } .hlp .cc-box textarea, html[data-theme="dark"] .hlp .cc-box textarea { padding-right: 16px; }
 .hlp-hint { margin: 0; padding: 0 16px 12px; font-size: 13px; color: var(--chat-mu); flex: none; }
 @media (max-width: 640px) { .hlp-hint { padding-bottom: calc(10px + env(safe-area-inset-bottom)); } }
+
+/* v144: Daily executive report (slides) */
+.xr-t { flex-wrap: wrap; gap: 8px; margin-bottom: 14px; } .xr-t select { max-width: 260px; } .xr-m { padding: 28px; text-align: center; }
+.xr-l { display: grid; gap: 18px; max-width: 1080px; margin: 0 auto; }
+.xr-s { position: relative; display: block; width: 100%; padding: 0; border: 1px solid #cfdcd2; border-radius: 10px; overflow: hidden; background: #fff; cursor: zoom-in; aspect-ratio: 16 / 9; }
+.xr-s svg { display: block; width: 100%; height: 100%; font-family: "GID Jakarta", "Plus Jakarta Sans", "GID Khmer", Arial, sans-serif; }
+.xr-s img { position: absolute; object-fit: contain; pointer-events: none; } .xr-s img.cover { object-fit: cover; } .xr-s img.right { object-position: right center; } .xr-s img.mark { opacity: .09; } .xr-s img.rd { border-radius: clamp(3px, 1.1%, 14px); }
+.xr-full { position: fixed; inset: 0; z-index: 3000; background: #0b1f13; display: flex; align-items: center; justify-content: center; outline: 0; cursor: pointer; }
+.xr-one { width: min(100vw, 177.78vh); width: min(100vw, 177.78dvh); } .xr-one .xr-s { border: 0; border-radius: 0; cursor: pointer; }
+.xr-n { position: absolute; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(11, 31, 19, .82); color: #dceee0; font-size: 14px; }
+.xr-n button { width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; } .xr-n button:hover { background: rgba(255, 255, 255, .14); }
+@media (max-width: 640px) { .xr-l { gap: 12px; } .xr-t .btn, .xr-t select { flex: 1 1 auto; } }

@@ -1,0 +1,60 @@
+"""v144: who may read the daily executive report in the database, and the 18:30 job (supabase/update-v144.sql, undo-v144.sql), on a throw-away Postgres.
+Never touches the live database. Needs PostgreSQL installed (skipped if it is not). Run: python3 tests/test_v144_daily_rules.py
+"""
+import json, os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from pg_full import PG, read
+
+fails = []
+
+
+def check(ok, name, info=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else "  " + str(info)))
+    if not ok: fails.append(name)
+
+
+STAFF = {"s01": ("EXEC", "MD"), "s33": ("QS", "SYSADMIN"), "s31": ("QS", ""), "s02": ("PM", "PM"), "s30": ("ENG", "DOC,BACKUPADMIN"), "s13": ("SITE", ""), "s18": ("DESIGN", "HEAD"), "s34": ("FIN", ""), "s35": ("ADMIN", "HR")}
+READERS = ["s01", "s02", "s31", "s33"]
+db = PG()
+try:
+    db.must("".join("insert into public.staff (id, name, groups, tags, telegram_chat_id) values ('%s', 'N%s', '%s', '%s', '%s');"
+                    "insert into private.accounts (login_phone, full_name, pass_hash, staff_id, status) values ('855120000%s', 'N%s', extensions.crypt('Pass1234', extensions.gen_salt('bf', 4)), '%s', 'active');"
+                    % (s, s, g, t, "9" + s[1:] if s != "s31" else "", s[1:], s, s) for s, (g, t) in STAFF.items()))
+    db.must("delete from public.holidays; insert into public.exec_reports (id, day, data) values ('der-2026-12-24', '2026-12-24', '{\"v\": 1}')")
+    T = {s: db.rpc(None, "gid_sign_in('0120000%s', 'Pass1234', '')" % s[1:]).get("token") for s in STAFF if s not in ("s01", "s33", "s35", "s30")}
+    # people with a key role get a code first: here they get a session straight from the database
+    for s in ("s01", "s33", "s35", "s30"):
+        r = db.rpc(None, "gid_sign_in('0120000%s', 'Pass1234', '')" % s[1:]); T[s] = r.get("token")
+    for n in (1, 2):
+        ok, out, e = db.run(read("update-v144.sql")); check(ok, "update-v144.sql runs again (time %d)" % n, e)
+    def q(s, sql): return db.app(T.get(s), sql)
+    signed = [s for s in STAFF if T.get(s)]; check(set(signed) >= {"s31", "s02", "s13", "s18", "s34"}, "people sign in", signed)
+    for s in signed: check(q(s, "select count(*) from public.exec_reports")[1] == ("1" if s in READERS else "0"), "%s %s" % (s, "reads it" if s in READERS else "reads nothing"), q(s, "select count(*) from public.exec_reports"))
+    check(q(None, "select count(*) from public.exec_reports")[1] in ("0", ""), "nobody signed in: nothing")
+    for sql, what in (("insert into public.exec_reports (id, day, data) values ('x', '2026-01-01', '{}')", "add"), ("update public.exec_reports set data = '{}'", "change"), ("delete from public.exec_reports", "delete")):
+        check(not q("s02", sql)[0], "the app cannot %s a report" % what)
+    hook = db.must("select value from private.settings where key = 'daily_hook_secret'"); check(len(hook) == 64, "a secret for the job")
+    for f in ("gid_exec_job('%s')" % hook, "gid_exec_claim('%s', current_date, 's02')" % hook, "gid_exec_me('x', false)", "gid_exec_done('%s', current_date, 's02', true, '')" % hook): check(not q("s02", "select public." + f)[0], "the app cannot call " + f.split("(")[0])
+    svc = lambda f: db.must("begin; set local role service_role; select public.%s; commit;" % f)
+    check(json.loads(svc("gid_exec_job('%s')" % ("x" * 64))) == {"ok": False}, "wrong secret: refused")
+    j = json.loads(svc("gid_exec_job('%s')" % hook)); check([x["id"] for x in j["to"]] == READERS and j["to"][2]["chat"] == "", "the job goes to MD, System Admin, QS and PM only", j["to"])
+    check(len(j["active"]) == len(STAFF), "people with an open account")
+    day = j["day"]; claim = lambda s, h=hook: svc("gid_exec_claim('%s', '%s', '%s')" % (h, day, s))
+    check(claim("s02") == "t" and claim("s02") == "f", "one person, one day, one time"); check(claim("s13") == "f" and claim("s01", "y" * 64) == "f", "not for a site engineer, not with a wrong secret")
+    check([x["id"] for x in json.loads(svc("gid_exec_job('%s')" % hook))["to"]] == ["s01", "s31", "s33"], "the next call leaves out who got it")
+    me = lambda s, send: json.loads(svc("gid_exec_me('%s', %s)" % (T[s], send)))
+    check(me("s31", "false")["id"] == "s31" and me("s02", "true").get("wait") is None and me("s02", "true")["wait"] and not me("s13", "false")["ok"], "Send to my Telegram: readers only, once in 2 minutes")
+    check(hook not in json.dumps(me("s02", "false")), "the secret never comes back")
+    dow = db.must("select extract(dow from (now() at time zone 'Asia/Phnom_Penh')::date)::int")
+    sent = lambda: int(db.must("select count(*) from net.sent where url like '%/gid-daily/run'")); go = "select private.exec_start()"
+    db.must(go); check(sent() == (0 if dow == "0" else 1), "18:30: the function is called on a working day"); n = sent()
+    db.must("insert into public.holidays (id, date, name) values ('h1', (now() at time zone 'Asia/Phnom_Penh')::date, 'Holiday')"); db.must(go); check(sent() == n, "not on a holiday"); db.must("delete from public.holidays")
+    db.must("insert into public.exec_reports (id, day, data) values ('der-%s', '%s', '{}')" % (day, day)); [claim(s) for s in READERS]; db.must(go); check(sent() == n, "18:45: nothing to do when everybody has it")
+    check(db.must("select schedule from cron.job where jobname = 'gid-daily'") == "30,45 11 * * 1-6", "18:30 and 18:45, Monday to Saturday")
+    db.must("update public.staff set left_on = current_date where id = 's02'"); check(q("s02", "select count(*) from public.exec_reports")[1] in ("0", ""), "somebody who left reads nothing"); db.must("update public.staff set left_on = null where id = 's02'")
+    db.must(read("update-v26.sql")); check(q("s13", "select count(*) from public.exec_reports")[1] == "0", "running update-v26.sql again does not open it")
+    ok, o, e = db.run(read("undo-v144.sql")); check(ok and not q("s02", "select 1 from public.exec_reports")[0] and db.must("select count(*) from public.exec_reports") == "2" and db.must("select count(*) from cron.job where jobname = 'gid-daily'") == "0", "undo stops it and keeps the reports", e)
+    db.must(read("update-v144.sql")); check(q("s31", "select count(*) from public.exec_reports")[1] == "2", "update-v144.sql opens it again")
+finally:
+    db.stop()
+print("\nFAILED: " + "; ".join(fails) if fails else "\nAll passed"); sys.exit(1 if fails else 0)

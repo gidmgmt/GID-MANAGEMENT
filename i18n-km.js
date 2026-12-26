@@ -2037,3 +2037,10 @@ window.GID_KM_PATTERNS.unshift(
 );
 // ---------- v143 GID helper (its own answers are in helper.js) ----------
 Object.assign(window.GID_KM, { "GID helper": "ជំនួយការ GID", "Ask about tasks, reports, leave and more": "សួរអំពីការងារ របាយការណ៍ ច្បាប់ និងអ្វីៗទៀត" });
+// ---------- v144 Daily executive report ----------
+Object.assign(window.GID_KM, { "Executive report": "របាយការណ៍ប្រតិបត្តិ", "Made by the system every working day at 18:30.": "ប្រព័ន្ធបង្កើតដោយស្វ័យប្រវត្តិរៀងរាល់ថ្ងៃធ្វើការ ម៉ោង 18:30។",
+  "Today so far": "ថ្ងៃនេះ គិតមកដល់ពេលនេះ", "Show as presentation": "បង្ហាញជាបទបង្ហាញ", "Collecting today's information…": "កំពុងប្រមូលព័ត៌មានថ្ងៃនេះ…", "Opening the report…": "កំពុងបើករបាយការណ៍…",
+  "No report yet. The first one is made on the next working day at 18:30.": "មិនទាន់មានរបាយការណ៍ទេ។ របាយការណ៍ដំបូងនឹងបង្កើតនៅថ្ងៃធ្វើការបន្ទាប់ ម៉ោង 18:30។",
+  "The report could not be read. Try again.": "មិនអាចអានរបាយការណ៍បានទេ។ សូមព្យាយាមម្តងទៀត។", "This report was not found.": "រកមិនឃើញរបាយការណ៍នេះទេ។",
+  "Sending to your Telegram…": "កំពុងផ្ញើទៅ Telegram របស់អ្នក…", "The report comes to your Telegram in a moment.": "របាយការណ៍នឹងមកដល់ Telegram របស់អ្នកបន្តិចទៀត។",
+  "This report was sent to your Telegram a moment ago.": "របាយការណ៍នេះទើបតែផ្ញើទៅ Telegram របស់អ្នកមុននេះបន្តិច។" });

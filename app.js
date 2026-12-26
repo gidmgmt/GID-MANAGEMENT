@@ -2589,7 +2589,7 @@
   // Every save is logged. The people concerned by it get one notification per action (several saves from one tap are merged).
   const NOTE_MODULE = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily",
     documents: "docs", tasks: "projects", projects: "projects", project_members: "projects", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance",
-    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin" };
+    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin", exec_reports: "exec" };
   const NOTE_ICON = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily", documents: "docs",
     tasks: "projects", projects: "projects", project_members: "people", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance", defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "megaphone" };
   const PREF_LABEL = { mine: "Only things for me", projects: "Everything on my projects", all: "Everything in the company" };
@@ -3452,6 +3452,7 @@
     if (tbl === "medal_awards") { const st = byId("staff", r ? r.staff_id : String(id).replace(/^md-(s\d+|[^-]+)-.*$/, "$1")); if (st) return openPerson(st); }
     if (tbl === "accounts") { state.tab.people = "accounts"; ACC.loaded = false; if (state.route === "people" && (location.hash || "").replace(/^#\/?/, "") === "people") render(); else go("people"); return; }
     if (tbl === "device_sessions") return openMyDevices(); // v130
+    if (tbl === "exec_reports") { markSeen(tbl, id); if (state.route === "exec") return xrLoad(id); XR.rep = null; XR.list = null; XR.err = ""; XR.day = String(id).replace(/^der-/, ""); return go("exec"); } // v144
     if (tbl === "stock_moves" && r) return openItem(byId("stock_items", r.item_id));
     if (tbl === "project_members" && r) return openProject(byId("projects", r.project_id));
     if (tbl === "invoices" && r) return openInvoice(r);
@@ -4167,7 +4168,7 @@
   const SCREENS = {};
   // Menu in groups. Each person sees only the items (and groups) their role allows.
   const NAV = [
-    ["dashboard", "Dashboard", "dashboard", ""],
+    ["dashboard", "Dashboard", "dashboard", ""], ["exec", "Executive report", "exec", ""],
     ["home", "My work", null, "My work"], ["chat", "Chat", "chat", "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
     ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["bid", "Bidding org charts", "bid", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
     ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
@@ -4176,7 +4177,7 @@
     ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
     ["help", "Help videos", null, "Help"]
   ];
-  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : mod === "bid" ? canBid(u) : can(u, mod, "view") || level(u, mod) === "own");
+  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : mod === "bid" ? canBid(u) : mod === "exec" ? canExec(u) : can(u, mod, "view") || level(u, mod) === "own");
 
   // ================= v103 GID Chat (decided by Jack, mock-up approved) =================
   // One team room per project, 1-to-1 chats and group chats. Only rooms where the person is an active member are shown
@@ -10660,6 +10661,95 @@
       <div class="form-actions">${canManageProject(me(), p.id) ? btn("Manage team", () => manageTeam(p)) : ""}${btn("PDF English", () => orgChartPdf(p, "en"), "primary")}${btn("PDF ខ្មែរ", () => orgChartPdf(p, "km"), "primary")}</div>`, (m) => m.querySelector(".modal").classList.add("wide"));
   }
 
+  // ================= DAILY EXECUTIVE REPORT (v144, asked by Jack) =================
+  // Every working day at 18:30 the Edge Function gid-daily collects the day from every module and makes ONE report, the same for the MD,
+  // the QS team and every project manager (Jack), as slides in the look of the weekly client presentation, with all photos of the team's reports.
+  // The facts and the slides are two shared files (supabase/functions/gid-daily/facts.js and slides.js), so the screen, the PDF here and
+  // the PDF in Telegram are the same. The reports are read only when this page is open, never with the normal data.
+  const XR = { list: null, day: "", id: "", rep: null, busy: "", err: "", html: "", n: 0, slides: null };
+  const canExec = (u) => !!u && !u.left_on && (["MD", "SYSADMIN"].some((t) => hasTag(u, t)) || ["QS", "PM"].some((g) => groupsOf(u).includes(g)));
+  const xrLib = () => { const v = "?v=" + (window.GID_VERSION || "0"), d = "supabase/functions/gid-daily/"; return Promise.all([loadScript(d + "facts.js" + v), loadScript(d + "slides.js" + v)]); };
+  const xrLocal = () => Store.mode !== "supabase";
+  async function xrCall(path, body) {
+    if (navigator.onLine === false) throw new Error(NEED_NET);
+    const r = await fetch(FILES_FN().replace(/gid-files$/, "gid-daily") + path, { method: "POST", headers: { "content-type": "application/json", "x-gid-session": sessionToken() }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.message || "The report could not be read. Try again."); return j;
+  }
+  // which = a saved day (id), "now" = today so far, "" = the newest one
+  async function xrLoad(which) {
+    if (XR.busy) return; XR.busy = which === "now" ? "now" : "read"; XR.err = ""; const no = ++XR.n; xrShow();
+    try {
+      await Promise.all([xrLib(), bidFonts()]);
+      if (!xrLocal() && !XR.list) { const { data, error } = await Store.client.from("exec_reports").select("id, day, made_at").order("day", { ascending: false }).limit(90); if (error) throw error; XR.list = data || []; }
+      if (xrLocal()) { XR.list = []; which = "now"; }
+      const id = which || (XR.list[0] || {}).id || ""; let rep = null;
+      if (id === "now") rep = xrLocal() ? GID_DAILY_FACTS(db, { now: window.GID_TEST_NOW || nowIso(), bills: demoApRows() }) : (await xrCall("/now")).report;
+      else if (id) { const { data, error } = await Store.client.from("exec_reports").select("id, data").eq("id", id).maybeSingle(); if (error) throw error; rep = data && data.data; if (!rep) throw new Error("This report was not found."); }
+      if (no !== XR.n) return;
+      XR.id = id; XR.rep = rep; if (rep) xrBuild();
+    } catch (e) { if (no === XR.n) XR.err = (e && e.message) || String(e); }
+    if (no === XR.n) { XR.busy = ""; xrShow(); }
+    const need = XR.rep ? XR.rep.photos.flatMap((g) => g.photos).filter((p) => !p.s) : []; // the shape of each photo decides its place on the slide
+    if (need.length && no === XR.n) { await Promise.all(need.map(async (p) => { try { p.s = await xrShape(await resolveRef(p.ref)); } catch (e) { p.s = [4, 3]; } })); if (no === XR.n) { xrBuild(); xrShow(); } }
+  }
+  const xrShape = (src) => new Promise((ok, no) => { const i = new Image(), t = setTimeout(() => no(new Error("slow")), 20000); i.onload = () => { clearTimeout(t); ok([i.naturalWidth || 4, i.naturalHeight || 3]); }; i.onerror = () => { clearTimeout(t); no(new Error("photo")); }; i.src = src; });
+  function xrBuild() { XR.slides = GID_DAILY_SLIDES.build(XR.rep, (t, z, w) => bidWide(w, z, t)); XR.html = XR.slides.map((s, i) => xrSlide(s, i)).join(""); }
+  const xrSlide = (s, i) => `<button type="button" class="xr-s" data-xr="${i}" aria-label="${esc(s.title)}">${GID_DAILY_SLIDES.svg(s)}${s.ops.filter((o) => o.t === "pic").map((o) => { const src = o.ref === "logo" ? "img/logo-landscape.png" : o.ref === "mark" ? "img/logo-mark.png" : o.ref, p = (v, a) => (v * 100 / a).toFixed(3) + "%";
+    return `<img class="${o.fit}${o.r ? " rd" : ""}" src="${esc(src)}" alt="" loading="lazy" style="left:${p(o.x, 1280)};top:${p(o.y, 720)};width:${p(o.w, 1280)};height:${p(o.h, 720)}">`; }).join("")}</button>`;
+  function xrShow() { if (state.route === "exec" && document.querySelector("#xr")) { document.querySelector("#xr").innerHTML = xrInner(); xrWire(); if (typeof translateNow === "function") translateNow(document.querySelector("#xr")); } }
+  function xrWire() { const h = document.querySelector("#xr"); if (!h) return; h.querySelectorAll("[data-xr]").forEach((b) => { b.onclick = () => xrPresent(Number(b.dataset.xr)); }); const s = h.querySelector("#xr-day"); if (s) s.onchange = () => xrLoad(s.value); }
+  function xrInner() {
+    const u = me(), have = (XR.list || []).map((r) => [r.id, longDate_(r.day)]), now = xrLocal() ? "" : btn("Today so far", () => xrLoad("now"), XR.id === "now" ? "on" : "");
+    const pick = have.length ? `<select id="xr-day" aria-label="Day">${XR.id === "now" ? `<option value="now" selected>Today so far</option>` : ""}${have.map(([k, t]) => `<option value="${esc(k)}"${k === XR.id ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "";
+    const tools = `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? btn("Show as presentation", () => xrPresent(0), "primary") + btn("Download PDF", xrPdf) + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") : ""}</div>`;
+    if (XR.busy) return tools + `<div class="card xr-m"><p>${XR.busy === "now" ? "Collecting today's information…" : "Opening the report…"}</p></div>`;
+    if (XR.err) return tools + `<div class="card xr-m"><p class="late">${esc(XR.err)}</p>${btn("Try again", () => { XR.list = null; xrLoad(XR.id); })}</div>`;
+    if (!XR.rep) return tools + empty("No report yet. The first one is made on the next working day at 18:30.");
+    return tools + `<div class="xr-l notr nonames">${XR.html}</div>`;
+  }
+  const longDate_ = (d) => wdShort(d) + " · " + fmtDate(d);
+  SCREENS.exec = (u) => {
+    if (!canExec(u)) return `<h1>Executive report</h1>${empty("You do not have access to this page.")}`;
+    if (!XR.rep && !XR.busy && !XR.err && XR.list === null) setTimeout(() => xrLoad(XR.day ? "der-" + XR.day : ""), 0); XR.day = "";
+    AFTER.push(xrWire);
+    return `<h1>Executive report</h1><p class="muted">Made by the system every working day at 18:30.</p><div id="xr">${xrInner()}</div>`;
+  };
+  // full screen, one slide at a time: tap the right or left side, or use the arrow keys
+  function xrPresent(at) {
+    if (!XR.slides || !XR.slides.length) return;
+    const o = document.createElement("div"); o.className = "xr-full notr nonames"; o.tabIndex = -1; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Executive report"); let i = at, done = false;
+    const show = () => { o.innerHTML = `<div class="xr-one">${xrSlide(XR.slides[i], i)}</div><div class="xr-n"><button type="button" data-g="-1" aria-label="Back">‹</button><span>${i + 1} / ${XR.slides.length}</span><button type="button" data-g="1" aria-label="Next">›</button><button type="button" data-g="0" aria-label="Close">×</button></div>`; };
+    const move = (n) => { const j = Math.max(0, Math.min(XR.slides.length - 1, i + n)); if (j !== i) { i = j; show(); } };
+    const shut = () => { if (done) return; done = true; document.removeEventListener("keydown", key, true); window.removeEventListener("hashchange", shut); o.remove(); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) { /* ignore */ } };
+    const key = (e) => { const n = { ArrowRight: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } else if (n) { e.preventDefault(); e.stopPropagation(); move(n); } };
+    o.onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) { const n = Number(b.dataset.g); if (n) move(n); else shut(); return; } move(e.clientX < innerWidth / 3 ? -1 : 1); };
+    show(); document.body.appendChild(o); document.addEventListener("keydown", key, true); window.addEventListener("hashchange", shut); o.focus();
+    try { if (o.requestFullscreen && !navigator.webdriver) o.requestFullscreen().then(() => o.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) shut(); })).catch(() => {}); } catch (e) { /* still fills the window */ }
+  }
+  // a photo for the PDF: a JPEG of at most 1600 points, so the file stays small and every kind of picture works
+  async function xrPhoto(src) {
+    const im = await new Promise((ok, no) => { const i = new Image(), t = setTimeout(() => no(new Error("slow")), 30000); i.crossOrigin = "anonymous"; i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); no(new Error("photo")); }; i.src = src; });
+    const w = im.naturalWidth || 800, h = im.naturalHeight || 600, f = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas"); c.width = Math.round(w * f); c.height = Math.round(h * f);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.86)), out = [c.width, c.height]; c.width = c.height = 0; return { bytes: new Uint8Array(await b.arrayBuffer()), size: out };
+  }
+  async function xrPdf() {
+    if (xrPdf.busy || !XR.rep) return; xrPdf.busy = true; const rep = XR.rep, km = window.I18N && I18N.lang === "km"; toast(km ? "កំពុងបង្កើត PDF…" : "Making the PDF…");
+    try {
+      await vecLibs(); const tools = { PDFLib: window.PDFLib, fontkit: window.fontkit, fonts: { k400: VEC_BYTES.k400, j400: VEC_BYTES.j400, j600: VEC_BYTES.j600, j700: VEC_BYTES.j700, j800: VEC_BYTES.j800 } };
+      const files = {}, sizes = {}, raw = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("logo"); return new Uint8Array(await r.arrayBuffer()); };
+      files.logo = { bytes: await raw("img/logo-landscape.png") }; files.mark = { bytes: await raw("img/logo-mark.png") };
+      const refs = [...new Set(rep.photos.flatMap((g) => g.photos.map((p) => p.ref)))]; let k = 0;
+      await Promise.all([0, 1, 2, 3].map(async () => { while (k < refs.length) { const ref = refs[k++]; try { const p = await xrPhoto(await resolveRef(ref)); files[ref] = p; sizes[ref] = p.size; } catch (e) { /* the slide says that the photo was not found */ } } }));
+      const kit = GID_DAILY_SLIDES.textKit(tools), bytes = await GID_DAILY_SLIDES.pdf(tools, GID_DAILY_SLIDES.build(rep, kit.measure, sizes), files, kit);
+      pdfDeliver(new Blob([bytes], { type: "application/pdf" }), "GID-Daily-Executive-Report-" + rep.day + ".pdf");
+    } catch (e) { toast("Could not make the PDF: " + ((e && e.message) || e), true); } finally { xrPdf.busy = false; }
+  }
+  async function xrTg() {
+    if (xrTg.busy) return; xrTg.busy = true; toast("Sending to your Telegram…");
+    try { await xrCall("/mine", { id: XR.id }); toast("The report comes to your Telegram in a moment."); } catch (e) { toast((e && e.message) || String(e), true); } finally { xrTg.busy = false; }
+  }
+
   // ================= BIDDING ORG CHARTS (v132, asked by Jack) =================
   // The project org chart, made for a tender: MD, then PM, then the other teams, as one A3 page for the bidding documents; people can be dragged into place (Arrange layout).
   // Rules (Jack): only QS, the Document Controller and the MD see it and make charts; the people on a chart get NO alert.
@@ -10981,6 +11071,7 @@
     vo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
     subs: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5c1.8.9 3 2.9 3 5.5"/>',
     handover: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="m9 14 2 2 4-4"/>',
+    exec: '<rect x="3" y="4" width="18" height="12" rx="1.6"/><path d="M12 16v4M8.5 20h7M7.5 12.5v-2M12 12.5V7.5M16.5 12.5V9.5"/>',
     bid: '<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/>',
     svr: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/>',
     dashboard: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',

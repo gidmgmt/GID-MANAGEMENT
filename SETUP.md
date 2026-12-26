@@ -168,6 +168,11 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 144
+- **Daily executive report** (asked by Jack): every working day at 18:30 the system collects the whole day (projects, team, design, requests, money, claims, invoices, stock, leave, problems, quality, new business) and makes one presentation with all photos of the team's reports. The MD, the System Admin, every QS and every project manager get the same report, as a PDF in Telegram. Who has no Telegram linked gets an alert in the app.
+- New page **Executive report** in the menu, for the same people: read any day, show it full screen, download the PDF, send it to your own Telegram, or see today so far.
+- Order: deploy the Edge Function `gid-daily` (JWT check off), run `supabase/update-v144.sql`, then version 144 online. Guide: `docs/DAILY-REPORT.md`. To go back: `supabase/undo-v144.sql`.
+
 ## Version 143
 - **GID helper** (asked by Jack): a new line at the top of **Chat**. Staff ask in Khmer or English, by typing or by tapping a question, and get an answer at once about their own tasks, reports, requests, leave, overtime, materials, stock and holidays, with buttons that open the right form, page or help video. It is free: it matches words, there is no AI and nothing is sent outside GID.
 - It shows only what the person may already see; prices follow the "hide prices" switch. It cannot approve, change or delete anything.
