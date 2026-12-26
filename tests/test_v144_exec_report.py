@@ -38,11 +38,28 @@ async def main():
         check(("3 / %d" % n) in await pg.locator(".xr-n").inner_text(), "buttons change the slide"); await pg.keyboard.press("Escape"); check(await pg.locator(".xr-full").count() == 0 and await pg.locator(".xr-l").count() == 1, "Escape closes it")
         if os.path.isdir(os.path.join(os.path.dirname(__file__), ".libs/node_modules/pdf-lib")):
             async with pg.expect_download() as d: await pg.click("text=Download PDF")
-            f = await (await d.value).path(); data = open(f, "rb").read(); check(data[:5] == b"%PDF-" and len(data) > 100000 and (await d.value).suggested_filename.startswith("GID-Daily-Executive-Report-"), "the PDF downloads", len(data))
+            f = await (await d.value).path(); data = open(f, "rb").read(); check(data[:5] == b"%PDF-" and len(data) > 100000 and (await d.value).suggested_filename.startswith("GID-Daily-Report-Presentation-"), "the presentation PDF downloads", len(data))
+        await login(pg, "s02", "exec"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.click('[data-xk="d"]'); await pg.wait_for_selector(".xr-l.doc .a4"); await pg.wait_for_timeout(500); doc = await pg.evaluate("[...document.querySelectorAll('.xr-l svg')].map(x=>x.textContent).join('|')")
+        check("Every site and design report" in doc and "Fire alarm cable pulling on L3 corridor completed" in doc and await pg.locator("text=Choose what to show").count() == 0, "full document: every report in full; a PM has no button to change it")
+        if os.path.isdir(os.path.join(os.path.dirname(__file__), ".libs/node_modules/pdf-lib")):
+            async with pg.expect_download() as d: await pg.click("text=Download PDF")
+            f = await (await d.value).path(); data = open(f, "rb").read(); check(data[:5] == b"%PDF-" and len(data) > 100000 and (await d.value).suggested_filename.startswith("GID-Daily-Report-Full-Document-"), "the full document PDF downloads", len(data))
+        # Settings → Daily report
+        for s, sees in (("s33", 1), ("s30", 0)): await login(pg, s, "admin"); check(await pg.locator(".st-tabs .tab", has_text="Daily report").count() == sees, "%s %s the setting" % (s, "sees" if sees else "does not see"))
+        await login(pg, "s01", "exec"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(1000); await pg.click("text=Choose what to show"); await pg.wait_for_selector("#dr-set [data-dk]")
+        check(await pg.locator("#dr-set [data-dk]").count() == 39 and await pg.locator("#dr-set [data-dk]:not(:checked)").count() == 0, "20 parts, everything ticked at the start")
+        await pg.click('#dr-set [data-da="p"]'); await pg.click("#dr-set .toolbar .btn.primary"); await pg.wait_for_timeout(300); check(await pg.locator("#dr-note").is_visible() and await pg.evaluate("!JSON.parse(localStorage.getItem('gid-demo-v6')).app_settings.some(x=>x.key==='daily_report')"), "a file with nothing in it is not saved")
+        await pg.click('#dr-set [data-da="p"]'); await pg.uncheck('[data-dk="money"][data-df="p"]'); await pg.uncheck('[data-dk="budget"][data-df="p"]'); await pg.check('input[name="drsend"][value="p"]')
+        await pg.evaluate("location.hash='projects'"); await pg.wait_for_timeout(400); await pg.evaluate("location.hash='admin'"); await pg.wait_for_selector("#dr-set"); check(not await pg.is_checked('[data-dk="money"][data-df="p"]') and await pg.locator("#dr-note").is_visible(), "ticks are not lost before Save")
+        await pg.click("#dr-set .toolbar .btn.primary"); await pg.wait_for_timeout(600); check(not await pg.locator("#dr-note").is_visible() and await pg.is_checked('input[name="drsend"][value="p"]'), "saved")
+        heads = "[...document.querySelectorAll('.xr-l .xr-s')].map(x=>x.textContent).join('|')"; await pg.click("text=Open the report"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(600); t = await pg.evaluate(heads)
+        check("Budget by project" not in t and "Money and requests" not in t and "Clients owe us" not in t.split("Claims")[0] and "Progress and work today" in t, "money is off in the presentation"); await pg.click('[data-xk="d"]'); await pg.wait_for_timeout(300); t = await pg.evaluate(heads); check("Budget by project" in t and "Money and requests" in t, "and still in the full document")
         ph = await new_context(b, phone=True); await ph.add_init_script(NOW); m = await ph.new_page(); m.on("pageerror", lambda e: errs.append(str(e))); await login(m, "s01", "exec")
         await m.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))"); await m.reload(); await m.wait_for_selector(".xr-l .xr-s"); await m.wait_for_timeout(800)
         check(await m.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "phone: nothing is wider than the screen"); t = await m.locator(".main").inner_text() if await m.locator(".main").count() else await m.locator("body").inner_text()
         check("របាយការណ៍ប្រតិបត្តិ" in t and "Show as presentation" not in t and "Download PDF" not in t, "Khmer page")
+        await m.evaluate("location.hash='admin'"); await m.wait_for_selector(".st-tabs .tab"); await m.locator(".st-tabs .tab").nth(3).click(); await m.wait_for_selector("#dr-set [data-dk]"); await m.wait_for_timeout(400); t = await m.locator("#dr-set").inner_text(); left = [w for w in ("Daily report", "Full document", "Presentation", "Waiting", "Budget", "Leave", "Save", "Send", "Money", "Both") if w in t]
+        check(not left and await m.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Khmer setting on a phone", left)
         check(not errs, "no errors", errs[:3]); await b.close()
     print("\nFAILED: " + "; ".join(fails) if fails else "\nAll passed"); sys.exit(1 if fails else 0)
 

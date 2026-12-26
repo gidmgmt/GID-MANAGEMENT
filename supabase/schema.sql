@@ -7558,13 +7558,14 @@ notify pgrst, 'reload schema';
 
 -- GID Management System - update for version 144: the daily executive report (asked by Jack, 26 Dec 2026).
 -- Every working day at 18:30 Phnom Penh the database calls the Edge Function "gid-daily". It collects the day from every module, keeps the report
--- in public.exec_reports and sends it as a PDF presentation to the Telegram of the MD, the QS team and every project manager. All get the same report (Jack).
+-- in public.exec_reports and sends it to the Telegram of the MD, the QS team and every project manager as two PDFs: the full document and the presentation.
+-- All get the same report (Jack). What each file shows, and which files are sent: app_settings "daily_report", MD and System Admin only (Settings → Daily report).
 -- Who may read: MD, System Admin, Quantity Surveying and project managers. The app can only read; only the function writes.
--- Needs update-v123.sql (roles). Run it BEFORE version 144 of the app goes online, and after the Edge Function is deployed. Safe to run twice. Undo: supabase/undo-v144.sql
+-- Needs update-v124.sql (roles, settings guard). Run it BEFORE version 144 of the app goes online, and after the Edge Function is deployed. Safe to run twice. Undo: supabase/undo-v144.sql
 do $$
 begin
-  if to_regprocedure('public.gid_req_roles()') is null or to_regprocedure('public.gid_files_check(text)') is null then
-    raise exception 'Run supabase/update-v29.sql and update-v123.sql first. Nothing was changed.';
+  if to_regprocedure('public.gid_req_roles()') is null or to_regprocedure('public.gid_files_check(text)') is null or to_regprocedure('private.price_block_on()') is null then
+    raise exception 'Run supabase/update-v29.sql, update-v123.sql and update-v124.sql first. Nothing was changed.';
   end if;
 end $$;
 
@@ -7587,9 +7588,9 @@ revoke all on public.exec_reports from public, anon, authenticated;
 grant select on public.exec_reports to anon, authenticated;
 grant select, insert, update on public.exec_reports to service_role;
 
--- who already got the report of a day (one time per person), and the last "Send to my Telegram"
-create table if not exists private.exec_sends (day date not null, staff_id text not null, at timestamptz not null default now(), ok boolean, note text, primary key (day, staff_id));
-create table if not exists private.exec_mine (staff_id text primary key, at timestamptz not null default now());
+-- who already got which file of a day (d = full document, p = presentation; one time per person), and the last "Send to my Telegram"
+create table if not exists private.exec_sends (day date not null, staff_id text not null, file text not null, at timestamptz not null default now(), ok boolean, note text, primary key (day, staff_id, file));
+create table if not exists private.exec_mine (staff_id text not null, file text not null, at timestamptz not null default now(), primary key (staff_id, file));
 alter table private.exec_sends enable row level security; alter table private.exec_mine enable row level security;
 revoke all on private.exec_sends, private.exec_mine from public, anon, authenticated;
 
@@ -7607,8 +7608,18 @@ language sql stable security definer set search_path = pg_catalog, public, priva
         or array(select upper(g) from regexp_split_to_table(btrim(coalesce(s.groups, '')), '[\s,;]+') g) && array['QS', 'PM']))
 $$;
 
+-- the files to send: both, or only the one chosen in Settings (the same rule as GID_DAILY_PARTS.files)
+create or replace function private.exec_files() returns text[]
+language sql stable security definer set search_path = pg_catalog, public, pg_temp as $$
+  select case (select value ->> 'send' from public.app_settings where key = 'daily_report' order by id limit 1) when 'd' then array['d'] when 'p' then array['p'] else array['d', 'p'] end
+$$;
+create or replace function private.exec_got(p_day date, p_staff text) returns boolean -- has this person got every file of the day?
+language sql stable security definer set search_path = pg_catalog, private, pg_temp as $$
+  select not exists (select 1 from unnest(private.exec_files()) f where not exists (select 1 from private.exec_sends x where x.day = p_day and x.staff_id = p_staff and x.file = f))
+$$;
+
 -- ---------- for the Edge Function (service role only) ----------
-create or replace function public.gid_exec_job(p_hook text) returns jsonb
+create or replace function public.gid_exec_job(p_hook text, p_file text) returns jsonb
 language plpgsql stable security definer set search_path = pg_catalog, public, private, pg_temp as $$
 declare d date := (now() at time zone 'Asia/Phnom_Penh')::date;
 begin
@@ -7616,38 +7627,61 @@ begin
   return jsonb_build_object('ok', true, 'day', d,
     'active', (select coalesce(jsonb_agg(a.staff_id), '[]'::jsonb) from private.accounts a where a.status = 'active' and a.removed_at is null and a.staff_id is not null),
     'to', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'chat', btrim(coalesce(s.telegram_chat_id, ''))) order by s.id), '[]'::jsonb)
-      from public.staff s where private.exec_reader(s.id) and not exists (select 1 from private.exec_sends x where x.day = d and x.staff_id = s.id)));
+      from public.staff s where private.exec_reader(s.id) and case when p_file in ('d', 'p') then not exists (select 1 from private.exec_sends x where x.day = d and x.staff_id = s.id and x.file = p_file) else not private.exec_got(d, s.id) end));
 end $$;
 
--- one person, one day, one time: true only for the first call
-create or replace function public.gid_exec_claim(p_hook text, p_day date, p_staff text) returns boolean
+-- one person, one day, one file, one time: true only for the first call
+create or replace function public.gid_exec_claim(p_hook text, p_day date, p_staff text, p_file text) returns boolean
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
 begin
-  if not private.exec_hook_ok(p_hook) or not private.exec_reader(p_staff) then return false; end if;
-  insert into private.exec_sends (day, staff_id) values (p_day, p_staff) on conflict do nothing;
+  if not private.exec_hook_ok(p_hook) or not private.exec_reader(p_staff) or p_file is null or p_file not in ('d', 'p') then return false; end if;
+  insert into private.exec_sends (day, staff_id, file) values (p_day, p_staff, p_file) on conflict do nothing;
   return found;
 end $$;
-create or replace function public.gid_exec_done(p_hook text, p_day date, p_staff text, p_ok boolean, p_note text) returns void
+create or replace function public.gid_exec_done(p_hook text, p_day date, p_staff text, p_file text, p_ok boolean, p_note text) returns void
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
 begin
   if not private.exec_hook_ok(p_hook) then return; end if;
-  update private.exec_sends set ok = p_ok, note = left(p_note, 300) where day = p_day and staff_id = p_staff;
+  update private.exec_sends set ok = p_ok, note = left(p_note, 300) where day = p_day and staff_id = p_staff and file = p_file;
   delete from private.exec_sends where day < current_date - 400;
 end $$;
 
--- the signed-in person behind a request from the app: only people who may read the report. p_send = also take the 2-minute send lock.
-create or replace function public.gid_exec_me(p_token text, p_send boolean) returns jsonb
+-- the signed-in person behind a request from the app: only people who may read the report. p_send = also take the 2-minute send lock of that file.
+create or replace function public.gid_exec_me(p_token text, p_send boolean, p_file text) returns jsonb
 language plpgsql security definer set search_path = pg_catalog, public, private, pg_temp as $$
 declare me text := public.gid_files_check(p_token) ->> 'staff';
 begin
   if me is null or not private.exec_reader(me) then return jsonb_build_object('ok', false); end if;
   if p_send then
-    insert into private.exec_mine (staff_id) values (me) on conflict (staff_id) do update set at = now() where private.exec_mine.at < now() - interval '2 minutes';
+    insert into private.exec_mine (staff_id, file) values (me, case when p_file = 'd' then 'd' else 'p' end) on conflict (staff_id, file) do update set at = now() where private.exec_mine.at < now() - interval '2 minutes';
     if not found then return jsonb_build_object('ok', true, 'wait', true); end if;
   end if;
   return jsonb_build_object('ok', true, 'id', me,
     'chat', (select btrim(coalesce(telegram_chat_id, '')) from public.staff where id = me),
     'active', (select coalesce(jsonb_agg(a.staff_id), '[]'::jsonb) from private.accounts a where a.status = 'active' and a.removed_at is null and a.staff_id is not null));
+end $$;
+
+-- ---------- the choice in Settings → Daily report: only the MD and the System Admin (the rest is as in update-v124.sql) ----------
+create or replace function public.app_settings_guard() returns trigger
+language plpgsql set search_path = pg_catalog, public, pg_temp as $$
+declare me text; roles text[]; ok boolean;
+begin
+  if current_user not in ('anon', 'authenticated') then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  me := public.gid_req_staff(); roles := public.gid_req_roles();
+  if tg_op = 'DELETE' then raise exception 'Settings are never deleted.' using errcode = '42501'; end if;
+  if tg_op = 'UPDATE' and (new.key is distinct from old.key or new.id is distinct from old.id) then raise exception 'This setting cannot be renamed.' using errcode = '42501'; end if;
+  ok := case
+    when me is null then false
+    when new.key in ('ui:' || me, 'notify:' || me) then true
+    when new.key in ('permissions', 'price_block', 'daily_report') then roles && array['MD', 'SYSADMIN']
+    when new.key = 'pm_scope' then roles && array['MD', 'SYSADMIN', 'G:QS']
+    else false end;
+  if ok is not true then raise exception 'You are not allowed to change this setting.' using errcode = '42501'; end if;
+  new.updated_by := me;
+  return new;
 end $$;
 
 -- ---------- 18:30 (and 18:45 for whoever did not get it) on working days ----------
@@ -7657,7 +7691,7 @@ declare d date := (now() at time zone 'Asia/Phnom_Penh')::date; hook text;
 begin
   if extract(dow from d) = 0 or exists (select 1 from public.holidays h where h.date = d) then return; end if;
   if exists (select 1 from public.exec_reports r where r.day = d)
-    and not exists (select 1 from public.staff s where private.exec_reader(s.id) and not exists (select 1 from private.exec_sends x where x.day = d and x.staff_id = s.id)) then return; end if;
+    and not exists (select 1 from public.staff s where private.exec_reader(s.id) and not private.exec_got(d, s.id)) then return; end if;
   select value into hook from private.settings where key = 'daily_hook_secret';
   perform net.http_post(url := 'https://bsqbdfpgsrsostronjyv.supabase.co/functions/v1/gid-daily/run', body := '{}'::jsonb,
     headers := jsonb_build_object('content-type', 'application/json', 'x-gid-hook', hook), timeout_milliseconds := 5000);
@@ -7668,8 +7702,8 @@ begin
   perform cron.schedule('gid-daily', '30,45 11 * * 1-6', $c$select private.exec_start()$c$);   -- 18:30 and 18:45 Phnom Penh
 end $$;
 
-revoke all on function private.exec_hook_ok(text), private.exec_reader(text), private.exec_start() from public, anon, authenticated;
-revoke all on function public.gid_exec_job(text), public.gid_exec_claim(text, date, text), public.gid_exec_done(text, date, text, boolean, text), public.gid_exec_me(text, boolean) from public, anon, authenticated;
-grant execute on function public.gid_exec_job(text), public.gid_exec_claim(text, date, text), public.gid_exec_done(text, date, text, boolean, text), public.gid_exec_me(text, boolean) to service_role;
+revoke all on function private.exec_hook_ok(text), private.exec_reader(text), private.exec_files(), private.exec_got(date, text), private.exec_start() from public, anon, authenticated;
+revoke all on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text) from public, anon, authenticated;
+grant execute on function public.gid_exec_job(text, text), public.gid_exec_claim(text, date, text, text), public.gid_exec_done(text, date, text, text, boolean, text), public.gid_exec_me(text, boolean, text) to service_role;
 
 notify pgrst, 'reload schema';

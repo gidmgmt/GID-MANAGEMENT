@@ -69,7 +69,8 @@
     const workersOn = (pid, d) => Math.max(0, ...t("daily_reports").filter((x) => x.kind !== "Design" && x.project_id === pid && day10(x.report_date) === d && x.session !== "Overtime").map((x) => num(x.manpower)));
     // every photo of the team's reports (asked by Jack), grouped by project: site first (Morning, End of day, Overtime), then design
     const order = { "Morning": 0, "End of day": 1, "Overtime": 2 }, groups = new Map();
-    reps.slice().sort((a, b) => (a.kind === "Design") - (b.kind === "Design") || day10(a.report_date).localeCompare(day10(b.report_date)) || (order[a.session] ?? 1) - (order[b.session] ?? 1) || String(a.submitted_at).localeCompare(String(b.submitted_at))).forEach((d) => {
+    const sorted = reps.slice().sort((a, b) => (a.kind === "Design") - (b.kind === "Design") || day10(a.report_date).localeCompare(day10(b.report_date)) || (order[a.session] ?? 1) - (order[b.session] ?? 1) || String(a.submitted_at).localeCompare(String(b.submitted_at)));
+    sorted.forEach((d) => {
       const src = list(d.photos).filter(Boolean); if (!src.length && d.photo) src.push(d.photo); if (!src.length) return;
       const isD = d.kind === "Design", ids = isD ? [...new Set(list(d.entries).map((e) => e && (e.project_id || e.project_name)).filter(Boolean))] : [];
       const name = isD ? (ids.length === 1 ? pname(ids[0], ids[0]) : "Design team") : pname(d.project_id, d.project_name) || "Other project", key = (isD ? "2" : "1") + "|" + name;
@@ -79,6 +80,21 @@
     });
     const code = (g) => { const i = active.findIndex((p) => (p.name || p.code) === g.project); return i < 0 ? 999 : i; };
     const photos = [...groups.values()].sort((a, b) => (a.team === "Design") - (b.team === "Design") || code(a) - code(b) || a.project.localeCompare(b.project));
+
+    // every report word for word, for the full document: project by project, design last
+    const said = (v) => lines(v).filter((x) => !nothing(x)), item = (e) => [e.disc, e.label || e.title || e.text].filter(Boolean).join(" ") + (e.area ? ", " + e.area : "") + (e.progress != null && e.progress !== "" ? " = " + num(e.progress) + "%" : "") + (e.rev ? " (" + e.rev + ")" : "") + (e.note ? ". " + e.note : "");
+    const reports = sorted.map((d) => {
+      const isD = d.kind === "Design", s = d.session || "End of day", parts = [], put = (h, a) => { if (a.length) parts.push([h, a]); };
+      if (isD) {
+        const by = new Map(), key = (e) => pname(e.project_id, e.project_name) || "Other work"; list(d.entries).filter(Boolean).forEach((e) => { const k = key(e); if (!by.has(k)) by.set(k, []); by.get(k).push(item(e)); });
+        by.forEach((a, k) => put(k, a)); list(d.design_meta).filter(Boolean).forEach((m) => { put("Next, " + key(m), said(m.next)); put("Problem, " + key(m), said(m.issue)); }); put("Notes", said(d.work_done)); put("Tomorrow", said(d.plan));
+      } else {
+        put("Work done", said(d.work_done)); put(s === "Morning" ? "Plan today" : s === "Overtime" ? "Why overtime" : "Plan for tomorrow", said(d.plan)); put("Problems", said(d.issues)); put("Safety", said(d.safety_note));
+        const tr = list(d.trades).filter((x) => x && String(x.trade || "").trim()).map((x) => String(x.trade).trim() + ": " + num(x.workers)).join(", "); put("Workers by team", tr ? [tr] : []);
+      }
+      return { project: isD ? "Design team" : pname(d.project_id, d.project_name) || "Other project", team: isD ? "Design" : "Site", what: isD ? "Design report" : s, by: nm(d.author_id), at: d.submitted_at ? ppTime(d.submitted_at) : "", date: today(d) ? "" : day10(d.report_date), late: !!d.late,
+        workers: isD ? null : num(d.manpower), weather: d.weather || "", ot: s === "Overtime" && d.ot_start ? d.ot_start + " to " + (d.ot_end || "") : "", parts };
+    }).sort((a, b) => (a.team === "Design") - (b.team === "Design") || code(a) - code(b) || a.project.localeCompare(b.project));
 
     // ---------- progress (the same planned % as everywhere in the app) ----------
     const noWork = [...holiday.entries()].filter(([, n]) => NON_WORK.some((k) => String(n).toLowerCase().includes(k))).map(([d]) => d);
@@ -146,7 +162,7 @@
     const paidNow = (dir) => sum(inv.filter((i) => i.direction === dir && i.status === "Paid" && i.paid_at && fresh(i.paid_at, "")), (i) => i.amount);
     const owe = sum(rec, (x) => x.amount - x.paid), weOwe = sum(pay, (x) => Math.max(0, x.amount - x.paid));
     const lateIn = rec.filter((x) => x.amount > x.paid && x.due && x.due < day);
-    const money = { budget: sum(budget, (x) => x.budget), spent: sum(budget, (x) => x.spent), ordered: sum(budget, (x) => x.ordered), billed: sum(rec, (x) => x.amount), received: sum(rec, (x) => x.paid), owe, late: sum(lateIn, (x) => x.amount - x.paid), weOwe, inToday: paidNow("Receivable"), outToday: paidNow("Payable"), sheet: !!opt.bills };
+    const money = { budget: sum(budget, (x) => x.budget), spent: sum(budget, (x) => x.spent), ordered: sum(budget, (x) => x.ordered), billed: sum(rec, (x) => x.amount), received: sum(rec, (x) => x.paid), owe, late: sum(lateIn, (x) => x.amount - x.paid), weOwe, inToday: paidNow("Receivable"), outToday: paidNow("Payable"), sheet: !!opt.bills, withBudget: budget.filter((x) => x.budget).length };
     money.left = cents(money.budget - money.spent - money.ordered); // budget, spent, ordered and left: the active projects
     const NEXT = { "Draft": "QS sends it to Finance", "Sent to Finance": "Finance makes the invoice", "Invoiced": "The client pays" };
     const claimRows = claims.filter((c) => c.status !== "Cancelled" && (c.status !== "Paid" || fresh(lastAt(c), ""))).map((c) => { const i = rec.find((x) => x.src === c.id), st = i && i.paid >= i.amount && i.amount ? "Paid" : c.status;
@@ -189,13 +205,13 @@
       .map((v) => ({ no: v.svr_no || "", client: v.client || "", work: v.work_type || "", where: v.city || v.address || "", now: v.status || "", quote: day10(v.quote_due), late: !!(v.quote_due && day10(v.quote_due) < day && !WON.includes(v.status)), value: cents(v.est_value) || null }));
 
     // ---------- problems to watch ----------
-    const problems = [], bad = (level, what, project, who2, next) => problems.push({ level, what, project: project || "", who: who2 || "", next: next || "" });
+    const problems = [], bad = (level, what, project, who2, next, of) => problems.push({ level, what, project: project || "", who: who2 || "", next: next || "", of: of || "" }); // of = the part of the report its figures belong to (parts.js)
     safeNew.filter(accident).forEach((s) => bad(s.rec_type === "Incident" ? 0 : 1, s.rec_type + ": " + (s.description || ""), pname(s.project_id), names(pmOf(s.project_id)), s.action || "Close the safety record"));
     projects.filter((p) => p.late).forEach((p) => bad(1, "Behind the plan by " + p.gap + " points (" + p.done + "% done, " + p.plan + "% planned)", p.name, p.pm, "Agree a catch-up plan"));
     projects.filter((p) => p.left != null && p.left < 0 && p.done < 100).forEach((p) => bad(1, "Finish date passed " + plural(-p.left, "day") + " ago, " + p.done + "% done", p.name, p.pm, "Set a new finish date"));
     site.forEach((d) => lines(d.issues).filter((x) => !nothing(x)).forEach((x) => bad(2, x, pname(d.project_id, d.project_name), nm(d.author_id), "Reported from site")));
-    budget.filter((b) => b.budget && b.left < 0).forEach((b) => bad(1, "Over the budget by $" + (-b.left).toLocaleString("en-US"), b.name, who.QS, "Check the cost and the variations"));
-    lateIn.forEach((x) => bad(1, "Client has not paid " + (x.no || "an invoice") + ", " + plural(idx(day) - idx(x.due), "day") + " late", x.project, "Finance", "Call the client"));
+    budget.filter((b) => b.budget && b.left < 0).forEach((b) => bad(1, "Over the budget by $" + (-b.left).toLocaleString("en-US"), b.name, who.QS, "Check the cost and the variations", "budget"));
+    lateIn.forEach((x) => bad(1, "Client has not paid " + (x.no || "an invoice") + ", " + plural(idx(day) - idx(x.due), "day") + " late", x.project, "Finance", "Call the client", "money"));
     orders.filter((o) => o.now === "Late").forEach((o) => bad(2, "Delivery late: " + (o.what || o.no), o.project, who.PROC, "Call " + (o.from || "the supplier")));
     [...new Set(waiting.map((w) => w.role))].filter((r) => r !== "Client").forEach((r) => { const w = waiting.filter((x) => x.role === r && x.days >= 3); if (!w.length) return; const top = w.reduce((m, x) => (x.days > m.days ? x : m));
       bad(2, plural(w.length, "item") + " waiting 3 days or more for " + r + ". Oldest: " + top.what + " (" + top.days + " days)", w.length === 1 ? top.project : "", top.who || r, "Decide"); });
@@ -208,27 +224,27 @@
     const seen = new Set(); const watch = problems.filter((x) => { const k = x.what + "|" + x.project; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.level - b.level);
 
     // ---------- the next working day ----------
-    const next = [], plan = (kind, what, project, who2) => next.push({ kind, what, project: project || "", who: who2 || "" });
+    const next = [], plan = (kind, what, project, who2, of) => next.push({ kind, what, project: project || "", who: who2 || "", of: of || "" });
     t("events").filter((e) => day10(e.date) > day && day10(e.date) <= nextDay && e.status !== "Cancelled").forEach((e) => plan("Meeting", (e.all_day || !e.start_time ? "" : e.start_time + " ") + (e.title || ""), pname(e.project_id), nm(e.organiser_id)));
     insp.filter((i) => day10(i.insp_date) > day && day10(i.insp_date) <= nextDay).forEach((i) => plan("Inspection", i.title || "", pname(i.project_id), nm(i.inspector_id)));
     pos.filter((o) => o.status === "Ordered").forEach((o) => { const n = day10((reqBy.get(o.request_id) || {}).needed_by); if (n > day && n <= nextDay) plan("Delivery", o.description || o.po_no, pname(o.project_id), who.PROC); });
     active.forEach((p) => { const r = site.filter((d) => d.project_id === p.id && lines(d.plan).length).slice(-1)[0]; if (r) lines(r.plan).filter((x) => !nothing(x)).slice(0, 3).forEach((x) => plan("Site work", x, p.name || p.code, nm(r.author_id))); });
     docs.filter((d) => ["Draft", "In review", "Approved"].includes(d.status) && day10(d.due_date) > day && day10(d.due_date) <= nextDay).forEach((d) => plan("Drawing", (d.doc_no ? d.doc_no + " " : "") + (d.title || ""), pname(d.project_id), nm(d.owner_id)));
     tasks.filter((x) => day10(x.due_date) > day && day10(x.due_date) <= nextDay).forEach((x) => plan("Task", x.title || "", pname(x.project_id, x.project_name), nm(x.assignee_id)));
-    upcoming.filter((x) => x.due > day && x.due <= nextDay).forEach((x) => plan(x.dir === "in" ? "Money in" : "Money out", (x.party || x.no) + " $" + x.amount.toLocaleString("en-US"), x.project, "Finance"));
+    upcoming.filter((x) => x.due > day && x.due <= nextDay).forEach((x) => plan(x.dir === "in" ? "Money in" : "Money out", (x.party || x.no) + " $" + x.amount.toLocaleString("en-US"), x.project, "Finance", "upcoming"));
 
     // ---------- the day in short ----------
-    const usd = (v) => "$" + num(v).toLocaleString("en-US", { maximumFractionDigits: 2 }), short = [], md_ = waiting.filter((w) => w.role === "MD").length, nPh = photos.reduce((s, g) => s + g.photos.length, 0);
-    short.push(projects.length ? plural(projects.filter((p) => p.reports).length, "project") + " of " + projects.length + " sent a site report, " + plural(workers, "worker") + " on site" + (before ? " (" + before + " the working day before)" : "") + "." : "No active project.");
-    const behind = projects.filter((p) => p.late); if (projects.length) short.push(behind.length ? "Behind the plan: " + behind.map((p) => p.name + " (" + p.gap + " points)").join(", ") + "." : "No project is behind the plan.");
-    if (waiting.length) short.push(plural(waiting.length, "item") + " waiting for a decision" + (md_ ? ", " + md_ + " for the MD" : "") + (waiting.some((w) => w.days >= 3) ? ". The oldest has waited " + Math.max(...waiting.map((w) => w.days)) + " days." : "."));
-    if (money.inToday || money.outToday) short.push("Received " + usd(money.inToday) + " and paid " + usd(money.outToday) + " today.");
-    if (money.owe) short.push("Clients owe us " + usd(money.owe) + (money.late ? ", " + usd(money.late) + " is late." : "."));
-    if (quality.incidents || quality.near) short.push([quality.incidents && plural(quality.incidents, "incident"), quality.near && plural(quality.near, "near miss", "near misses")].filter(Boolean).join(" and ") + " reported."); else short.push("No accident reported.");
-    if (missing.length) short.push(reported + " of " + expected + " people sent their full report.");
-    return { v: 1, day, prevDay, nextDay, made: now, from, short, waiting, kpi: { workers, before, reported, expected, reports: reps.length, photos: nPh, waiting: waiting.length, forMd: md_, isNew: isNew.length, approved: decided.approved, rejected: decided.rejected }, projects, next, money, budget, claims: claimRows,
+    const usd = (v) => "$" + num(v).toLocaleString("en-US", { maximumFractionDigits: 2 }), short = [], tell = (t, of) => short.push({ t, of: of || "" }), md_ = waiting.filter((w) => w.role === "MD").length, nPh = photos.reduce((s, g) => s + g.photos.length, 0);
+    tell(projects.length ? plural(projects.filter((p) => p.reports).length, "project") + " of " + projects.length + " sent a site report, " + plural(workers, "worker") + " on site" + (before ? " (" + before + " the working day before)" : "") + "." : "No active project.");
+    const behind = projects.filter((p) => p.late); if (projects.length) tell(behind.length ? "Behind the plan: " + behind.map((p) => p.name + " (" + p.gap + " points)").join(", ") + "." : "No project is behind the plan.");
+    if (waiting.length) tell(plural(waiting.length, "item") + " waiting for a decision" + (md_ ? ", " + md_ + " for the MD" : "") + (waiting.some((w) => w.days >= 3) ? ". The oldest has waited " + Math.max(...waiting.map((w) => w.days)) + " days." : "."));
+    if (money.inToday || money.outToday) tell("Received " + usd(money.inToday) + " and paid " + usd(money.outToday) + " today.", "money");
+    if (money.owe) tell("Clients owe us " + usd(money.owe) + (money.late ? ", " + usd(money.late) + " is late." : "."), "money");
+    if (quality.incidents || quality.near) tell([quality.incidents && plural(quality.incidents, "incident"), quality.near && plural(quality.near, "near miss", "near misses")].filter(Boolean).join(" and ") + " reported."); else tell("No accident reported.");
+    if (missing.length) tell(reported + " of " + expected + " people sent their full report.");
+    return { v: 1, day, prevDay, nextDay, made: now, from, short, waiting, kpi: { projects: projects.length, workers, before, reported, expected, reports: reps.length, photos: nPh, waiting: waiting.length, forMd: md_, isNew: isNew.length, approved: decided.approved, rejected: decided.rejected }, projects, next, money, budget, claims: claimRows,
       upcoming, stock, low, problems: watch, orders, leave, missing, team, tasks: { open: tasks.length, late: lateTasks.length, rows: lateTasks.map((x) => ({ what: x.title || "", who: nm(x.assignee_id), project: pname(x.project_id, x.project_name), days: idx(day) - idx(x.due_date) })).sort((a, b) => b.days - a.days) },
-      drawings, quality, business, photos, holiday: holiday.get(day) || "" };
+      drawings, quality, business, reports, photos, holiday: holiday.get(day) || "" };
   }
   globalThis.GID_DAILY_FACTS = facts;
 })();
