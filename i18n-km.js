@@ -2035,3 +2035,5 @@ window.GID_KM_PATTERNS.unshift(
   [/^Last good copy: (.+)$/, (m) => "ឯកសារចម្លងល្អចុងក្រោយ៖ " + m[1]], [/^Recovery key ([0-9A-F]{8})$/, (m) => "សោសង្គ្រោះ " + m[1]],
   [/^This copy was locked with recovery key ([0-9A-F]{8})\. You chose key ([0-9A-F]{8})\.$/, (m) => "ឯកសារចម្លងនេះបានចាក់សោដោយសោសង្គ្រោះ " + m[1] + "។ អ្នកបានជ្រើសរើសសោ " + m[2] + "។"]
 );
+// ---------- v143 GID helper (its own answers are in helper.js) ----------
+Object.assign(window.GID_KM, { "GID helper": "ជំនួយការ GID", "Ask about tasks, reports, leave and more": "សួរអំពីការងារ របាយការណ៍ ច្បាប់ និងអ្វីៗទៀត" });

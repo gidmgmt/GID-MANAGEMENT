@@ -4715,9 +4715,48 @@
       <div class="chat-wrap${r ? " has-room" : ""}" id="chat-wrap">
         <section class="chat-list"><div class="cl-top"><label class="cl-search">${svgI("search")}<input id="chat-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off" value="${esc(CHAT.q)}"></label>
           <button type="button" class="btn primary cl-new" id="chat-new" aria-label="New chat">${svgI("plus")}<span>New</span></button></div>
-          <div class="cl-faces" id="chat-faces">${chatPeopleHtml(u)}</div><div class="cl-pills" id="chat-pills">${chatPills(u)}</div><div class="cl-rows" id="chat-rows">${chatRowsHtml(u)}</div></section>
+          ${helperRow(u)}<div class="cl-faces" id="chat-faces">${chatPeopleHtml(u)}</div><div class="cl-pills" id="chat-pills">${chatPills(u)}</div><div class="cl-rows" id="chat-rows">${chatRowsHtml(u)}</div></section>
         ${room}</div>`;
   };
+  // ================= v143 GID helper (asked by Jack): free question-and-answer page, Khmer and English =================
+  // The words, answers and screen are in helper.js; here only what it may read, always with the same rights as the normal pages.
+  // It is off in the shared database until app_settings has the row key "helper": {"on": true, "who": ["s03", ...]} (a trial) or {"on": true, "who": "all"}.
+  // The demo (local mode) always shows it. The app cannot change that row (app_settings_guard); it is set in Supabase.
+  const helperOn = (u) => { if (!u || u.left_on || !window.GID_HELPER || !canChat(u)) return false;
+    const v = settingVal("helper"); if (!v) return Store.mode === "local";
+    return v.on === true && (v.who === "all" || (Array.isArray(v.who) && v.who.includes(u.id))); };
+  const helperDate = (d) => { const x = String(d || "").slice(0, 10), p = x.split("-"); return x ? [Number(p[2]) + "/" + Number(p[1]) + "/" + p[0], fmtDate(x)] : ["", ""]; };
+  const helperKm = (x) => (window.I18N && I18N.km && I18N.km(x)) || x;
+  const helperName = (s) => ({ id: s.id, en: s.name, km: s.name_km || (Store.mode !== "supabase" && GID.STAFF_NAME_KM ? GID.STAFF_NAME_KM[s.id] : "") || s.name });
+  function helperCtx() {
+    const u = me(), nm = helperName(u), last = (x) => String(x).trim().split(/\s+/).pop(), now = ppNow();
+    const sees = (mod) => navVisible(u, mod), design = isDesigner(u), site = isSiteEng(u);
+    return { user: u.id, lang: window.I18N && I18N.lang === "km" ? "km" : "en", esc, svg: svgI, sees, name: [last(nm.km), last(nm.en)],
+      kind: design ? "design" : site ? "site" : "office", lead: !design && !site, siteReport: site || boss(u) || groupsOf(u).includes("QS"), noPrices: priceBlocked(u),
+      t: { late: LATE_AT, eod: EOD_FROM, ot: OT_FROM, limit: APPROVAL_LIMIT },
+      tasks: () => openTasksOf(u.id).slice().sort((a, b) => String(a.due_date || "9999").localeCompare(String(b.due_date || "9999"))).map((t) => { const d = helperDate(t.due_date), od = !!t.due_date && t.due_date < today();
+        return [t.title, od ? ["ហួសកំណត់ " + d[0], "Overdue " + d[1]] : t.due_date === today() ? ["ថ្ងៃនេះ", "Today"] : d, od]; }),
+      // the same people as the "Site reports today" card on the Daily reports page; people on approved leave are left out
+      missing: () => { const seen = new Map(), all = siteExpected(u).filter((x) => { const p = byId("projects", x.m.project_id), s = byId("staff", x.m.staff_id); return p && !p.archived_on && !p.removed_at && !["Completed", "Removed"].includes(p.status) && !s.left_on && !medalLeaveDays(s.id).has(today()); });
+        all.forEach((x) => { const k = x.m.staff_id, has = (ss) => x.rs.some((r) => (r.session || "End of day") === ss), miss = (has("Morning") ? [] : ["Morning"]).concat(now >= EOD_FROM && !has("End of day") ? ["End of day"] : []);
+          const o = seen.get(k) || { p: [], miss }; o.p.push(projLabel(x.m.project_id)); seen.set(k, o); });
+        const rows = [...seen].filter(([, o]) => o.miss.length).map(([id, o]) => { const n = helperName(byId("staff", id)), p = " · " + o.p.join(", "); return [[n.km + p, n.en + p], [o.miss.map(helperKm).join(" + "), o.miss.join(" + ")], now >= LATE_AT]; });
+        return { total: seen.size, rows }; },
+      holidays: () => (db.holidays || []).filter((h) => String(h.date).slice(0, 10) >= today()).sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, 3).map((h) => [[h.name_km || h.name, h.name], helperDate(h.date)]),
+      requests: () => db.requests.filter((r) => r.requester_id === u.id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 5).map((r) => { const w = r.status === "Pending" ? waitingOn(r) : "";
+        return [r.ref_no + " " + r.title, w ? ["រង់ចាំ " + approversFor(r).map((x) => helperName(byId("staff", x) || { name: "" }).km).join(", "), "Waiting for " + w] : [helperKm(r.status), r.status], !!w]; }),
+      approvals: () => myApprovals(u).map((r) => { const n = helperName(byId("staff", r.requester_id) || { name: "" }); return [r.ref_no + " " + r.title, [n.km, n.en]]; }),
+      stock: (ids) => sees("stock") ? db.stock_items.filter((i) => !ids || ids.includes(i.id)).map((i) => { const q = stockQty(i.id); return { id: i.id, name: i.name, qty: q.toLocaleString("en") + " " + i.unit, out: q <= 0, low: q < Number(i.min_qty), price: money(i.unit_cost) + " / " + i.unit }; }) : [],
+      manager: () => { const s = headOf(u.id).concat(MD()).map((id) => byId("staff", id)).find((x) => x && x.id !== u.id && canChat(x)); return s ? helperName(s) : null; },
+      sendTo: async (id, text) => !!(await chatSend(await chatDirect(id), { body: text }, null, { dropOnFail: true })),
+      run: (k, v) => { if (k === "go") return go(v);
+        if (k === "video") return window.GID_HELP ? GID_HELP.open([v], v) : go("help");
+        if (k === "chat") return chatDirect(v).then((id) => go("chat/" + encodeURIComponent(id))).catch((x) => toast(chatErr(x), true));
+        if (k === "form") return v === "site" ? newSiteDaily(u) : v === "design" ? newDesignDaily(u) : newRequest(u, { type: v }); } };
+  }
+  const helperRow = (u) => helperOn(u) ? `<a class="cl-row hlp-row" href="#helper"><span class="hlp-av"><img src="img/logo-mark.png" alt=""></span><span class="cl-mid"><b class="cl-nm">GID helper</b><small class="cl-p"><span>Ask about tasks, reports, leave and more</span></small></span></a>` : "";
+  SCREENS.helper = () => { AFTER.push(() => window.GID_HELPER.wire(helperCtx)); return `<h1>GID helper</h1>${window.GID_HELPER.screen(helperCtx())}`; };
+
   // update only what changed (the text being typed and the scroll place stay)
   function chatPaint(toEnd) {
     const u = me(), w = $("#chat-wrap"); if (!w || !u) { updateBell(); return; }
@@ -13361,6 +13400,7 @@
     const cr = /^chat\/(.+)$/.exec(r); state.chatRoom = cr ? safeDecode(cr[1]) : ""; if (cr) r = "chat";
     // v112: a pop-up link "#notifications" = the alerts list over the start page
     if (r === "notifications") { r = def; PUSH.alerts = true; try { history.replaceState(history.state, "", "#" + def); } catch (e) { /* keeps the link */ } }
+    if (r === "helper" && !helperOn(u)) r = canChat(u) ? "chat" : def; // v143
     return SCREENS[r] ? r : def;
   }
 
@@ -13923,8 +13963,9 @@
     const tabbar = `<nav class="tabbar" aria-label="Quick menu">${tabs.slice(0, 3).map(([r, l]) => `<a href="#${r}" class="${r === route ? "on" : ""}" data-badge="${r}">${svgI(r)}<span>${l}</span>${nb(r, mods[r])}</a>`).join("")}
       ${canChat(u) ? `<a href="#chat" class="${route === "chat" ? "on" : ""}" data-badge="chat">${svgI("chat")}<span>Chat</span>${nb("chat", mods.chat)}</a>` /* v103: Chat replaces Alerts; the bell is at the top */ : `<button class="bell-ring" data-badge="all" data-act="${act(() => openDrawer("mine"))}" aria-label="Notifications">${svgI("bell")}<span>Alerts</span>${nb("all", unread)}</button>`}
       <button data-act="${act(() => document.body.classList.toggle("nav-open"))}" aria-label="Open full menu">${(medalInfo(u) || {}).tier ? `<span class="tb-me">${avatarM(u, "av")}</span>` : svgI("menu")}<span>Menu</span></button></nav>`;
-    document.body.classList.toggle("chat-pg", route === "chat");
-    document.body.classList.toggle("chat-in", route === "chat" && !!state.chatRoom);
+    document.body.classList.toggle("chat-pg", route === "chat" || route === "helper");
+    document.body.classList.toggle("chat-in", (route === "chat" && !!state.chatRoom) || route === "helper");
+    if (route !== "helper" && window.GID_HELPER) GID_HELPER.stop(); // v143: never listen on another page
     $("#app").innerHTML = `<div class="app">
       <aside class="rail" aria-label="Main menu"><a class="logo" href="#" aria-label="GID home"><img src="img/logo-landscape.png" alt="Green In Design · Interior &amp; Exterior"></a>
         <div class="rail-sub">${Store.mode === "local" ? '<span class="demo">DEMO</span>' : ""}${AUTH().admin ? '<span class="admin-chip">ADMINISTRATOR</span>' : ""}${Store.mode === "local" && isAdminPage(u) ? `<button class="resetbtn" title="Put the demo back to its starting data" data-act="${act(resetDemo)}">${svgI("reset")}<span>Reset demo</span></button>` : `<span class="rs-name">Management system</span>`}${accountMode() ? `<button class="lockbtn" title="Sign out" aria-label="Sign out" data-act="${act(() => signOut())}">${svgI("lock")}</button>` : `<button class="lockbtn" title="Lock the demo on this device" aria-label="Lock the demo on this device" data-act="${act(lockThisDevice)}">${svgI("lock")}</button>`}</div>
