@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 143
+- **GID helper** (asked by Jack): a new line at the top of **Chat**. Staff ask in Khmer or English, by typing or by tapping a question, and get an answer at once about their own tasks, reports, requests, leave, overtime, materials, stock and holidays, with buttons that open the right form, page or help video. It is free: it matches words, there is no AI and nothing is sent outside GID.
+- It shows only what the person may already see; prices follow the "hide prices" switch. It cannot approve, change or delete anything.
+- **Ask a person** shows the message and the line manager's name first. The message goes into Chat only after the person presses Send.
+- The microphone (where the phone's browser has speech-to-text) writes Khmer speech into the box; the person checks it and sends. On other phones, use the microphone on the Khmer keyboard.
+- On or off: the row `helper` in `app_settings`. Everybody: `{"on": true, "who": "all"}`. Only some people: `{"on": true, "who": ["s03", "s06"]}`. Off: `{"on": false}`, or no row. It is changed in Supabase, not in the app. The answers are in `helper.js`.
+
 ## Version 142
 - **Early warning** (asked by Jack): the MD, the System Admin and the backup admin get a Telegram message at once when there are many wrong passwords, when one person changes unusually many records in ten minutes, or when somebody becomes MD, System Admin or backup admin. Nobody is blocked by a warning.
 - **Settings → Devices → Security** shows the last warnings, and for the MD and the System Admin the emergency button **Sign everybody out**. It asks for their own password. Every phone and computer except that one is signed out; everybody signs in again with their own password. Nothing is deleted. Connected Google and Telegram sign-ins must be connected again, and temporary passwords that nobody used yet stop working. If you know whose account was used, give that person a new password too; if it may be your own, change your own password first.
