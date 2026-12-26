@@ -2589,7 +2589,7 @@
   // Every save is logged. The people concerned by it get one notification per action (several saves from one tap are merged).
   const NOTE_MODULE = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily",
     documents: "docs", tasks: "projects", projects: "projects", project_members: "projects", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance",
-    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin" };
+    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin", exec_reports: "exec" };
   const NOTE_ICON = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily", documents: "docs",
     tasks: "projects", projects: "projects", project_members: "people", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance", defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "megaphone" };
   const PREF_LABEL = { mine: "Only things for me", projects: "Everything on my projects", all: "Everything in the company" };
@@ -3452,6 +3452,7 @@
     if (tbl === "medal_awards") { const st = byId("staff", r ? r.staff_id : String(id).replace(/^md-(s\d+|[^-]+)-.*$/, "$1")); if (st) return openPerson(st); }
     if (tbl === "accounts") { state.tab.people = "accounts"; ACC.loaded = false; if (state.route === "people" && (location.hash || "").replace(/^#\/?/, "") === "people") render(); else go("people"); return; }
     if (tbl === "device_sessions") return openMyDevices(); // v130
+    if (tbl === "exec_reports") { markSeen(tbl, id); if (state.route === "exec") return xrLoad(id); XR.rep = null; XR.list = null; XR.err = ""; XR.day = String(id).replace(/^der-/, ""); return go("exec"); } // v144
     if (tbl === "stock_moves" && r) return openItem(byId("stock_items", r.item_id));
     if (tbl === "project_members" && r) return openProject(byId("projects", r.project_id));
     if (tbl === "invoices" && r) return openInvoice(r);
@@ -4167,7 +4168,7 @@
   const SCREENS = {};
   // Menu in groups. Each person sees only the items (and groups) their role allows.
   const NAV = [
-    ["dashboard", "Dashboard", "dashboard", ""],
+    ["dashboard", "Dashboard", "dashboard", ""], ["exec", "Executive report", "exec", ""],
     ["home", "My work", null, "My work"], ["chat", "Chat", "chat", "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
     ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["bid", "Bidding org charts", "bid", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
     ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
@@ -4176,7 +4177,7 @@
     ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
     ["help", "Help videos", null, "Help"]
   ];
-  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : mod === "bid" ? canBid(u) : can(u, mod, "view") || level(u, mod) === "own");
+  const navVisible = (u, mod) => mod === null || (mod === "chat" ? canChat(u) : mod === "admin" ? (isAdminPage(u) || canAnnounce(u) || canSetPmScope(u)) : mod === "svr" ? svrAccess(u) : mod === "bid" ? canBid(u) : mod === "exec" ? canExec(u) : can(u, mod, "view") || level(u, mod) === "own");
 
   // ================= v103 GID Chat (decided by Jack, mock-up approved) =================
   // One team room per project, 1-to-1 chats and group chats. Only rooms where the person is an active member are shown
@@ -4336,7 +4337,7 @@
   // what is shown of the answered message: its writer and one line (used in the bubble and above the message box)
   function chatQuoteIn(q, u) {
     if (!q || q.removed_at) return `<span class="cq-t">${q === undefined && Store.mode === "supabase" ? "…" : q ? "Message deleted" : "Message not available"}</span>`;
-    const s = byId("staff", q.sender_id) || { name: "?" }, own = q.kind === "text" || (q.body && q.kind !== "sticker" && q.kind !== "voice") || q.kind === "record" || q.kind === "file", txt = q.body && q.kind !== "sticker" && q.kind !== "voice" ? q.body : chatPreview(q);
+    const s = byId("staff", q.sender_id) || chatGid(q), own = q.kind === "text" || (q.body && q.kind !== "sticker" && q.kind !== "voice") || q.kind === "record" || q.kind === "file", txt = q.body && q.kind !== "sticker" && q.kind !== "voice" ? q.body : chatPreview(q);
     return `<b class="cq-n nc${chatHue(s.id)}">${q.sender_id === u.id ? "You" : esc(s.name)}</b><span class="cq-t${own ? " notr" : ""}">${esc(String(txt).replace(/\s+/g, " ").slice(0, 120))}</span>`;
   }
   function chatReplyTo(m) { // m = the message to answer, null = stop
@@ -4542,7 +4543,7 @@
     return chatRefOk(ref) ? ref : "";
   }
   // label of a record card: from the real record when this person may open it, else the label stored with the message
-  const CHAT_REC_IC = { requests: "stock", daily_reports: "daily", tasks: "requests", documents: "docs" };
+  const CHAT_REC_IC = { requests: "stock", daily_reports: "daily", tasks: "requests", documents: "docs", exec_reports: "exec" };
   const CHAT_STEP = { PM: "Waiting for PM", QS: "Waiting for QS", MD: "Waiting for MD", PROC: "Waiting for Procurement", STORE: "Waiting for Procurement", FIN: "Waiting for Finance", HEAD: "Waiting for the department head", LINE: "Waiting for the line manager", HR: "Waiting for HR" };
   // v125: the status on the card comes from the record itself, and only for a person who may open it
   function chatRecCard(m) {
@@ -4596,10 +4597,11 @@
   }
   // v109: one item per day line and per message, each with its key (data-k), so a new or changed message only patches its own bubble
   const chatDayKey = (m, prev) => (!prev || dateInPP(prev.created_at) !== dateInPP(m.created_at) ? "day:" + dateInPP(m.created_at) : "");
+  const chatGid = (m) => ({ id: "", name: m.sender_id ? "?" : "GID" }); // v144: a message with no sender comes from the system itself
   function chatMsgHtml(m, u, prev, r, readBy, cx) {
     const day = chatDayKey(m, prev);
     if (m.kind === "system" && !m.removed_at) return `<div class="cm-sys" data-k="${esc(m.id)}"><span class="notr">${esc(m.body)}</span></div>`;
-    const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || { name: "?" };
+    const mine = m.sender_id === u.id, s = byId("staff", m.sender_id) || chatGid(m);
     const first = !prev || prev.sender_id !== m.sender_id || prev.kind === "system" || !!day;
     const att = Array.isArray(m.attachments) ? m.attachments.filter((a) => a && typeof a === "object") : [];
     const na = `<span class="cm-na" style="display:block;padding:6px 8px;font-size:12px;opacity:.75">File unavailable</span>`; // a link we do not trust is shown as plain text, never as a link or picture
@@ -5267,12 +5269,13 @@
     });
   }
   // a record card opens the record with the usual window (only if the person may open that part of the app)
-  const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs" };
+  const CHAT_REC = { requests: "requests", daily_reports: "daily", tasks: "projects", documents: "docs", exec_reports: "exec" };
   async function chatOpenRec(rec) {
     if (Store.warm) { toast("Getting the newest data…"); await Store.warm; } // v127: never open a record from the saved copy
     const u = me(), mod = rec && Object.prototype.hasOwnProperty.call(CHAT_REC, rec.tbl) ? CHAT_REC[rec.tbl] : "";
-    if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks and documents
+    if (!mod || typeof rec.id !== "string") return; // only requests, site/design reports, tasks, documents and the executive report
     if (!navVisible(u, mod)) { toast("You cannot open this", true); return; }
+    if (rec.tbl === "exec_reports") return openRecord(rec.tbl, rec.id); // v144: read only on its own page, the database checks the person again
     const r = byId(rec.tbl, rec.id);
     if (!r) { toast("This record is not available any more."); return; }
     if (!chatRecOk(u, rec.tbl, r)) { toast("You cannot open this", true); return; }
@@ -5376,7 +5379,7 @@
     const ix = chatIndex(u), rooms = ix.rooms.slice().sort((a, b) => tms((ix.last.get(b.id) || b).created_at) - tms((ix.last.get(a.id) || a).created_at));
     const rowsH = (k) => rooms.filter((r) => !k || chatTitle(r, u).toLowerCase().includes(k)).map((r) => `<button type="button" class="cp-row" data-to="${esc(r.id)}">${chatAv(r, u)}<span><b>${esc(chatTitle(r, u))}</b><small>${esc(chatSub(r, u))}</small></span></button>`).join("") || '<div class="empty">No chats yet</div>';
     openModal("Send to chat", `<div class="cm-rec share"><span class="cm-ri">${svgI(CHAT_REC_IC[tbl] || "docs")}</span><span class="cm-rl notr">${esc(label)}</span></div>
-      <label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
+      ${tbl === "exec_reports" ? `<p class="muted small">Only the MD, System Admin, QS and project managers can open this report, also when other people are in the chat.</p>` : ""}<label class="field"><span>Note (optional)</span><textarea id="cs-note" rows="2" maxlength="1000"></textarea></label>
       <label class="cl-search cp-q">${svgI("search")}<input id="cs-q" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off"></label><div class="cp-list" id="cs-list">${rowsH("")}</div>`, (m) => {
       const l = $("#cs-list", m);
       $("#cs-q", m).addEventListener("input", (e) => { l.innerHTML = rowsH(e.target.value.trim().toLowerCase()); translateNow(l); });
@@ -10660,6 +10663,129 @@
       <div class="form-actions">${canManageProject(me(), p.id) ? btn("Manage team", () => manageTeam(p)) : ""}${btn("PDF English", () => orgChartPdf(p, "en"), "primary")}${btn("PDF ខ្មែរ", () => orgChartPdf(p, "km"), "primary")}</div>`, (m) => m.querySelector(".modal").classList.add("wide"));
   }
 
+  // ================= DAILY EXECUTIVE REPORT (v144, asked by Jack) =================
+  // Every working day at 18:30 the Edge Function gid-daily collects the day from every module and makes ONE report, the same for the MD,
+  // the QS team and every project manager (Jack), as two files: "d" = the full document (A4), "p" = the presentation in the look of the weekly
+  // client slides, both with all photos of the team's reports. What each file shows is ticked in Settings → Daily report (app_settings "daily_report").
+  // The facts, parts, slides and document are shared files (supabase/functions/gid-daily), so the screen, the PDF here and the PDF in Telegram are the same. The reports are read only when this page is open, never with the normal data.
+  const XR = { list: null, day: "", id: "", kind: "p", all: null, rep: null, key: "", pick: null, busy: "", err: "", html: "", n: 0, slides: null };
+  const canExec = (u) => !!u && !u.left_on && (["MD", "SYSADMIN"].some((t) => hasTag(u, t)) || ["QS", "PM"].some((g) => groupsOf(u).includes(g)));
+  const xrLib = () => { const v = "?v=" + (window.GID_VERSION || "0"), d = "supabase/functions/gid-daily/"; return Promise.all([loadScript(d + "parts.js" + v), loadScript(d + "facts.js" + v), loadScript(d + "slides.js" + v).then(() => loadScript(d + "document.js" + v))]); };
+  const XR_KEY = "daily_report", xrCfg = () => settingVal(XR_KEY) || {};
+  const xrLocal = () => Store.mode !== "supabase";
+  async function xrCall(path, body) {
+    if (navigator.onLine === false) throw new Error(NEED_NET);
+    const r = await fetch(FILES_FN().replace(/gid-files$/, "gid-daily") + path, { method: "POST", headers: { "content-type": "application/json", "x-gid-session": sessionToken() }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({})); if (!r.ok || j.ok === false) throw new Error(j.message || "The report could not be read. Try again."); return j;
+  }
+  // which = a saved day (id), "now" = today so far, "" = the newest one
+  async function xrLoad(which) {
+    if (XR.busy) return; XR.busy = which === "now" ? "now" : "read"; XR.err = ""; const no = ++XR.n; xrShow();
+    try {
+      await Promise.all([xrLib(), bidFonts()]);
+      if (!xrLocal() && !XR.list) { const { data, error } = await Store.client.from("exec_reports").select("id, day, made_at").order("day", { ascending: false }).limit(90); if (error) throw error; XR.list = data || []; }
+      if (xrLocal()) { XR.list = []; which = "now"; }
+      const id = which || (XR.list[0] || {}).id || ""; let rep = null;
+      if (id === "now") rep = xrLocal() ? GID_DAILY_FACTS(db, { now: window.GID_TEST_NOW || nowIso(), bills: demoApRows() }) : (await xrCall("/now")).report;
+      else if (id) { const { data, error } = await Store.client.from("exec_reports").select("id, data").eq("id", id).maybeSingle(); if (error) throw error; rep = data && data.data; if (!rep) throw new Error("This report was not found."); }
+      if (no !== XR.n) return;
+      XR.id = id; XR.all = XR.rep = rep; if (rep) xrBuild();
+    } catch (e) { if (no === XR.n) XR.err = (e && e.message) || String(e); }
+    if (no === XR.n) { XR.busy = ""; xrShow(); }
+    const need = XR.rep ? XR.all.photos.flatMap((g) => g.photos).filter((p) => !p.s) : []; // the shape of each photo decides its place on the slide
+    if (need.length && no === XR.n) { await Promise.all(need.map(async (p) => { try { p.s = await xrShape(await resolveRef(p.ref)); } catch (e) { p.s = [4, 3]; } })); if (no === XR.n) { xrBuild(); xrShow(); } }
+  }
+  const xrShape = (src) => new Promise((ok, no) => { const i = new Image(), t = setTimeout(() => no(new Error("slow")), 20000); i.onload = () => { clearTimeout(t); ok([i.naturalWidth || 4, i.naturalHeight || 3]); }; i.onerror = () => { clearTimeout(t); no(new Error("photo")); }; i.src = src; });
+  const xrKey = () => XR.kind + JSON.stringify(xrCfg());
+  const xrPages = (kind, rep, measure, sizes) => (kind === "d" ? GID_DAILY_DOCUMENT : GID_DAILY_SLIDES.build)(rep, measure, sizes);
+  function xrBuild() { XR.key = xrKey(); XR.rep = GID_DAILY_PARTS.pick(XR.all, xrCfg(), XR.kind); XR.slides = xrPages(XR.kind, XR.rep, (t, z, w) => bidWide(w, z, t)); XR.html = XR.slides.map((s, i) => xrSlide(s, i)).join(""); }
+  const xrSlide = (s, i) => `<button type="button" class="xr-s${s.h ? " a4" : ""}" data-xr="${i}" aria-label="${esc(s.title)}">${GID_DAILY_SLIDES.svg(s)}${s.ops.filter((o) => o.t === "pic").map((o) => { const src = o.ref === "logo" ? "img/logo-landscape.png" : o.ref === "mark" ? "img/logo-mark.png" : o.ref, p = (v, a) => (v * 100 / a).toFixed(3) + "%";
+    return `<img class="${o.fit}${o.r ? " rd" : ""}" src="${esc(src)}" alt="" loading="lazy" style="left:${p(o.x, s.w || 1280)};top:${p(o.y, s.h || 720)};width:${p(o.w, s.w || 1280)};height:${p(o.h, s.h || 720)}">`; }).join("")}</button>`;
+  function xrShow() { if (state.route === "exec" && document.querySelector("#xr")) { document.querySelector("#xr").innerHTML = xrInner(); xrWire(); if (typeof translateNow === "function") translateNow(document.querySelector("#xr")); } }
+  function xrWire() { const h = document.querySelector("#xr"); if (!h) return; h.querySelectorAll("[data-xr]").forEach((b) => { b.onclick = () => { if (XR.kind === "p") return xrPresent(Number(b.dataset.xr)); const l = h.querySelector(".xr-l"); l.classList.toggle("big"); b.scrollIntoView({ block: "start" }); }; }); h.querySelectorAll("[data-xk]").forEach((b) => { b.onclick = () => { if (XR.kind === b.dataset.xk) return; XR.kind = b.dataset.xk; if (XR.all) xrBuild(); xrShow(); }; }); const s = h.querySelector("#xr-day"); if (s) s.onchange = () => xrLoad(s.value); }
+  function xrInner() {
+    const u = me(), have = (XR.list || []).map((r) => [r.id, longDate_(r.day)]), now = xrLocal() ? "" : btn("Today so far", () => xrLoad("now"), XR.id === "now" ? "on" : "");
+    const pick = have.length ? `<select id="xr-day" aria-label="Day">${XR.id === "now" ? `<option value="now" selected>Today so far</option>` : ""}${have.map(([k, t]) => `<option value="${esc(k)}"${k === XR.id ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "";
+    const kinds = `<div class="tabs xr-k" role="group">${[["d", "Full document"], ["p", "Presentation"]].map(([k, t]) => `<button type="button" class="tab${XR.kind === k ? " on" : ""}" data-xk="${k}" aria-pressed="${XR.kind === k}">${t}</button>`).join("")}</div>`;
+    const tools = kinds + `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? (XR.kind === "p" ? btn("Show as presentation", () => xrPresent(0), "primary") : "") + btn("Download PDF", xrPdf, XR.kind === "d" ? "primary" : "") + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") + (XR.id !== "now" || xrLocal() ? chatShareBtn("exec_reports", { id: "der-" + XR.rep.day }, "Daily executive report · " + GID_DAILY_SLIDES.longDate(XR.rep.day)) : "") : ""}${canManagePerms(u) ? btn("Choose what to show", () => { state.tab.settings = "daily"; go("admin"); }) : ""}</div>`;
+    if (XR.busy) return tools + `<div class="card xr-m"><p>${XR.busy === "now" ? "Collecting today's information…" : "Opening the report…"}</p></div>`;
+    if (XR.err) return tools + `<div class="card xr-m"><p class="late">${esc(XR.err)}</p>${btn("Try again", () => { XR.list = null; xrLoad(XR.id); })}</div>`;
+    if (!XR.rep) return tools + empty("No report yet. The first one is made on the next working day at 18:30.");
+    return tools + `<div class="xr-l${XR.kind === "d" ? " doc" : ""} notr nonames">${XR.html}</div>`;
+  }
+  const longDate_ = (d) => wdShort(d) + " · " + fmtDate(d);
+  SCREENS.exec = (u) => {
+    if (!canExec(u)) return `<h1>Executive report</h1>${empty("You do not have access to this page.")}`;
+    if (!XR.rep && !XR.busy && !XR.err && XR.list === null) setTimeout(() => xrLoad(XR.day ? "der-" + XR.day : ""), 0); XR.day = "";
+    if (XR.all && !XR.busy && window.GID_DAILY_PARTS && XR.key !== xrKey()) xrBuild(); // the choice in Settings was changed
+    AFTER.push(xrWire);
+    return `<h1>Executive report</h1><p class="muted">Made by the system every working day at 18:30.</p><div id="xr">${xrInner()}</div>`;
+  };
+  // full screen, one slide at a time: tap the right or left side, or use the arrow keys
+  function xrPresent(at) {
+    if (!XR.slides || !XR.slides.length) return;
+    const o = document.createElement("div"); o.className = "xr-full notr nonames"; o.tabIndex = -1; o.setAttribute("role", "dialog"); o.setAttribute("aria-label", "Executive report"); let i = at, done = false;
+    const show = () => { o.innerHTML = `<div class="xr-one">${xrSlide(XR.slides[i], i)}</div><div class="xr-n"><button type="button" data-g="-1" aria-label="Back">‹</button><span>${i + 1} / ${XR.slides.length}</span><button type="button" data-g="1" aria-label="Next">›</button><button type="button" data-g="0" aria-label="Close">×</button></div>`; };
+    const move = (n) => { const j = Math.max(0, Math.min(XR.slides.length - 1, i + n)); if (j !== i) { i = j; show(); } };
+    const shut = () => { if (done) return; done = true; document.removeEventListener("keydown", key, true); window.removeEventListener("hashchange", shut); o.remove(); try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) { /* ignore */ } };
+    const key = (e) => { const n = { ArrowRight: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } else if (n) { e.preventDefault(); e.stopPropagation(); move(n); } };
+    o.onclick = (e) => { const b = e.target.closest("[data-g]"); if (b) { const n = Number(b.dataset.g); if (n) move(n); else shut(); return; } move(e.clientX < innerWidth / 3 ? -1 : 1); };
+    show(); document.body.appendChild(o); document.addEventListener("keydown", key, true); window.addEventListener("hashchange", shut); o.focus();
+    try { if (o.requestFullscreen && !navigator.webdriver) o.requestFullscreen().then(() => o.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) shut(); })).catch(() => {}); } catch (e) { /* still fills the window */ }
+  }
+  // a photo for the PDF: a JPEG of at most 1600 points, so the file stays small and every kind of picture works
+  async function xrPhoto(src) {
+    const im = await new Promise((ok, no) => { const i = new Image(), t = setTimeout(() => no(new Error("slow")), 30000); i.crossOrigin = "anonymous"; i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); no(new Error("photo")); }; i.src = src; });
+    const w = im.naturalWidth || 800, h = im.naturalHeight || 600, f = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement("canvas"); c.width = Math.round(w * f); c.height = Math.round(h * f);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.86)), out = [c.width, c.height]; c.width = c.height = 0; return { bytes: new Uint8Array(await b.arrayBuffer()), size: out };
+  }
+  async function xrPdf() {
+    if (xrPdf.busy || !XR.rep) return; xrPdf.busy = true; const rep = XR.rep, kind = XR.kind, km = window.I18N && I18N.lang === "km"; toast(km ? "កំពុងបង្កើត PDF…" : "Making the PDF…");
+    try {
+      await vecLibs(); const tools = { PDFLib: window.PDFLib, fontkit: window.fontkit, fonts: { k400: VEC_BYTES.k400, j400: VEC_BYTES.j400, j600: VEC_BYTES.j600, j700: VEC_BYTES.j700, j800: VEC_BYTES.j800 } };
+      const files = {}, sizes = {}, raw = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("logo"); return new Uint8Array(await r.arrayBuffer()); };
+      files.logo = { bytes: await raw("img/logo-landscape.png") }; files.mark = { bytes: await raw("img/logo-mark.png") };
+      const refs = [...new Set(rep.photos.flatMap((g) => g.photos.map((p) => p.ref)))]; let k = 0;
+      await Promise.all([0, 1, 2, 3].map(async () => { while (k < refs.length) { const ref = refs[k++]; try { const p = await xrPhoto(await resolveRef(ref)); files[ref] = p; sizes[ref] = p.size; } catch (e) { /* the slide says that the photo was not found */ } } }));
+      const kit = GID_DAILY_SLIDES.textKit(tools), bytes = await GID_DAILY_SLIDES.pdf(tools, xrPages(kind, rep, kit.measure, sizes), files, kit);
+      pdfDeliver(new Blob([bytes], { type: "application/pdf" }), "GID-Daily-Report-" + (kind === "d" ? "Full-Document-" : "Presentation-") + rep.day + ".pdf");
+    } catch (e) { toast("Could not make the PDF: " + ((e && e.message) || e), true); } finally { xrPdf.busy = false; }
+  }
+  async function xrTg() {
+    if (xrTg.busy) return; xrTg.busy = true; toast("Sending to your Telegram…");
+    try { await xrCall("/mine", { id: XR.id, file: XR.kind }); toast("The report comes to your Telegram in a moment."); } catch (e) { toast((e && e.message) || String(e), true); } finally { xrTg.busy = false; }
+  }
+
+  // Settings → Daily report (asked by Jack): tick what each file shows, and which files are sent. MD and System Admin; the database checks it too.
+  // The ticks are kept in XR.pick until Save, so a screen that is drawn again does not lose them.
+  function dailyCard(u) {
+    if (!canManagePerms(u)) return "";
+    if (!window.GID_DAILY_PARTS) { AFTER.push(() => xrLib().then(() => { if (state.route === "admin") render(); }, () => toast("Could not load this page. Check the internet and try again.", true))); return `<section class="card"><h2>Daily report</h2><p class="muted">Loading…</p></section>`; }
+    const P = GID_DAILY_PARTS, saved = () => { const c = xrCfg(), parts = {}; P.list.forEach(([k]) => { parts[k] = { d: P.on(c, k, "d"), p: P.on(c, k, "p") }; }); return { parts, send: ["d", "p"].includes(c.send) ? c.send : "both", chat: c.chat !== false }; };
+    const d = XR.pick || saved(), dirty = () => JSON.stringify(XR.pick || saved()) !== JSON.stringify(saved());
+    AFTER.push(() => { const h = document.querySelector("#dr-set"); if (!h) return;
+      const mark = () => { XR.pick = d; const b = h.querySelector("#dr-note"); if (b) b.hidden = !dirty(); };
+      h.querySelectorAll("[data-dk]").forEach((el) => el.addEventListener("change", () => { d.parts[el.dataset.dk][el.dataset.df] = el.checked; mark(); }));
+      h.querySelectorAll("[data-da]").forEach((el) => el.addEventListener("click", () => { const f = el.dataset.da, boxes = [...h.querySelectorAll(`[data-df="${f}"]`)], v = !boxes.every((x) => x.checked); boxes.forEach((x) => { x.checked = v; d.parts[x.dataset.dk][f] = v; }); mark(); }));
+      h.querySelectorAll('input[name="drsend"]').forEach((el) => el.addEventListener("change", () => { d.send = el.value; mark(); })); h.querySelector("#dr-chat").addEventListener("change", (e) => { d.chat = e.target.checked; mark(); }); });
+    const save = async () => {
+      if (save.busy) return; if (!canManagePerms(me())) return toast("Only the MD or the System Admin can change this", true);
+      const names = { d: "Full document", p: "Presentation" }, bare = ["d", "p"].find((f) => !P.list.some(([k]) => d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k)))); if (bare) return toast(names[bare] + ": tick at least one part", true);
+      save.busy = true; const off = (f) => P.list.filter(([k]) => !d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k))).map((x) => x[1]).join(", ") || "nothing";
+      try { await putSetting(XR_KEY, d, "Daily report changed. Hidden in the full document: " + off("d") + ". Hidden in the presentation: " + off("p") + ". Sent: " + (d.send === "both" ? "both files" : names[d.send]) + (d.chat ? ", also in GID Chat" : ", not in GID Chat")); XR.pick = null; toast("Saved"); render(); } catch (e) { toast((e && e.message) || String(e), true); } finally { save.busy = false; }
+    };
+    const tick = (k, f, t) => f === "p" && P.DOC_ONLY.includes(k) ? `<td class="muted" title="Only in the full document">–</td>` : `<td><label><input type="checkbox" data-dk="${k}" data-df="${f}" ${d.parts[k][f] ? "checked" : ""} aria-label="${esc(t)}"></label></td>`;
+    let grp = ""; const rows = P.list.map(([k, t, g]) => (g === grp ? "" : ((grp = g), `<tr class="dr-g"><th colspan="3">${g}</th></tr>`)) + `<tr><td>${t}</td>${tick(k, "d", t)}${tick(k, "p", t)}</tr>`).join("");
+    return `<section class="card" id="dr-set"><h2>Daily report</h2><p class="muted">Tick what each file shows. The report is made every working day at 18:30 and is the same for the MD, QS and project managers.</p>
+      <table class="dr-t"><thead><tr><th>Part</th><th>Full document<button type="button" class="btn small" data-da="d">All / none</button></th><th>Presentation<button type="button" class="btn small" data-da="p">All / none</button></th></tr></thead><tbody>${rows}</tbody></table>
+      <h3>Send by Telegram</h3>${[["both", "Both files"], ["d", "Only the full document"], ["p", "Only the presentation"]].map(([v, t]) => `<label class="chk"><input type="radio" name="drsend" value="${v}" ${d.send === v ? "checked" : ""}> ${t}</label>`).join("")}
+      <h3>Send in GID Chat</h3><label class="chk"><input type="checkbox" id="dr-chat" ${d.chat ? "checked" : ""}> Post it in the group Daily executive report</label>
+      <p class="muted small">The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report with both files.</p>
+      <p class="muted small">Both files can always be opened and downloaded in Executive report. A part that is off in both files is not kept, so it stays empty for that day also when you tick it again later. When a money part is off, its figures also leave the summary, the problems and the plan.</p>
+      <p class="dr-n" id="dr-note" ${dirty() ? "" : "hidden"}>Not saved yet</p><div class="toolbar">${btn("Save", save, "primary")}${btn("Open the report", () => go("exec"))}</div></section>`;
+  }
+
   // ================= BIDDING ORG CHARTS (v132, asked by Jack) =================
   // The project org chart, made for a tender: MD, then PM, then the other teams, as one A3 page for the bidding documents; people can be dragged into place (Arrange layout).
   // Rules (Jack): only QS, the Document Controller and the MD see it and make charts; the people on a chart get NO alert.
@@ -10981,6 +11107,7 @@
     vo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
     subs: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5c1.8.9 3 2.9 3 5.5"/>',
     handover: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="m9 14 2 2 4-4"/>',
+    exec: '<rect x="3" y="4" width="18" height="12" rx="1.6"/><path d="M12 16v4M8.5 20h7M7.5 12.5v-2M12 12.5V7.5M16.5 12.5V9.5"/>',
     bid: '<rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/>',
     svr: '<path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><path d="M9.5 10.5l1.8 1.8 3.4-3.6"/>',
     dashboard: '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/>',
@@ -13373,11 +13500,11 @@
   SCREENS.admin = (u) => {
     const sys = isAdminPage(u);
     if (!sys) return `<h1>Settings</h1><p class="muted">${canAnnounce(u) ? "Send announcements to staff." : "Project settings."}</p>${canAnnounce(u) ? annCard(u) : ""}${projectSettingsCard(u)}`; // HR: announcements; QS: project settings
-    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"], ["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], Store.mode === "supabase" ? [["backup", "Backup"]] : [], canCloseout(u) ? [["closeout", "Close-out"]] : []);
+    const list = [["overview", "Overview"]].concat(canAnnounce(u) ? [["ann", "Announcements"]] : [], [["perm", "Permissions"]], canManagePerms(u) ? [["daily", "Daily report"]] : [], [["devices", "Devices"], ["log", "Activity log"], ["files", "Files & data"]], Store.mode === "supabase" ? [["backup", "Backup"]] : [], canCloseout(u) ? [["closeout", "Close-out"]] : []);
     const go = (k) => { state.tab.settings = k; render(); };
     const T = tabs("settings", list), cur = list.some((x) => x[0] === T.cur) ? T.cur : "overview";
     const body = cur === "overview" ? healthCard() : cur === "ann" ? annCard(u) : cur === "perm" ? projectSettingsCard(u) + priceBlockCard(u) + permEditor(u)
-      : cur === "devices" ? securityCard(u) + devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : cur === "backup" ? backupCard(u) : fileStorageCard(u) + dataCard();
+      : cur === "devices" ? securityCard(u) + devicesCard(u) : cur === "log" ? auditCard() : cur === "closeout" ? closeoutCard(u) : cur === "backup" ? backupCard(u) : cur === "daily" ? dailyCard(u) : fileStorageCard(u) + dataCard();
     AFTER.push(() => { const on = document.querySelector(".st-tabs .tab.on"), bar = on && on.parentElement; if (on && bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2); });
     return `<h1>Settings</h1><p class="muted">${canManagePerms(u) ? "Control who can see and do what, and check the activity log." : "System settings and activity log."}</p>
       ${settingsTiles(go)}<div class="st-tabs">${T.html}</div>${body}`;
