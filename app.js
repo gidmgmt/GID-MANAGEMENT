@@ -10665,12 +10665,12 @@
 
   // ================= DAILY EXECUTIVE REPORT (v144, asked by Jack) =================
   // Every working day at 18:30 the Edge Function gid-daily collects the day from every module and makes ONE report, the same for the MD,
-  // the QS team and every project manager (Jack), as two files: "d" = the full document (A4), "p" = the presentation in the look of the weekly
+  // the QS team and every project manager (Jack), as three files: "s" = the daily report of about 3 pages (v145, the one that is sent: Jack found the long files too much to read), "d" = the full document (A4), "p" = the presentation in the look of the weekly
   // client slides, both with all photos of the team's reports. What each file shows is ticked in Settings → Daily report (app_settings "daily_report").
   // The facts, parts, slides and document are shared files (supabase/functions/gid-daily), so the screen, the PDF here and the PDF in Telegram are the same. The reports are read only when this page is open, never with the normal data.
-  const XR = { list: null, day: "", id: "", kind: "p", all: null, rep: null, key: "", pick: null, busy: "", err: "", html: "", n: 0, slides: null };
+  const XR = { list: null, day: "", id: "", kind: "s", all: null, rep: null, key: "", pick: null, busy: "", err: "", html: "", n: 0, slides: null };
   const canExec = (u) => !!u && !u.left_on && (["MD", "SYSADMIN"].some((t) => hasTag(u, t)) || ["QS", "PM"].some((g) => groupsOf(u).includes(g)));
-  const xrLib = () => { const v = "?v=" + (window.GID_VERSION || "0"), d = "supabase/functions/gid-daily/"; return Promise.all([loadScript(d + "parts.js" + v), loadScript(d + "facts.js" + v), loadScript(d + "slides.js" + v).then(() => loadScript(d + "document.js" + v))]); };
+  const xrLib = () => { const v = "?v=" + (window.GID_VERSION || "0"), d = "supabase/functions/gid-daily/"; return Promise.all([loadScript(d + "parts.js" + v), loadScript(d + "facts.js" + v), loadScript(d + "slides.js" + v).then(() => Promise.all([loadScript(d + "document.js" + v), loadScript(d + "short.js" + v)]))]); };
   const XR_KEY = "daily_report", xrCfg = () => settingVal(XR_KEY) || {};
   const xrLocal = () => Store.mode !== "supabase";
   async function xrCall(path, body) {
@@ -10697,7 +10697,7 @@
   }
   const xrShape = (src) => new Promise((ok, no) => { const i = new Image(), t = setTimeout(() => no(new Error("slow")), 20000); i.onload = () => { clearTimeout(t); ok([i.naturalWidth || 4, i.naturalHeight || 3]); }; i.onerror = () => { clearTimeout(t); no(new Error("photo")); }; i.src = src; });
   const xrKey = () => XR.kind + JSON.stringify(xrCfg());
-  const xrPages = (kind, rep, measure, sizes) => (kind === "d" ? GID_DAILY_DOCUMENT : GID_DAILY_SLIDES.build)(rep, measure, sizes);
+  const xrPages = (kind, rep, measure, sizes) => (kind === "s" ? GID_DAILY_SHORT : kind === "d" ? GID_DAILY_DOCUMENT : GID_DAILY_SLIDES.build)(rep, measure, sizes);
   function xrBuild() { XR.key = xrKey(); XR.rep = GID_DAILY_PARTS.pick(XR.all, xrCfg(), XR.kind); XR.slides = xrPages(XR.kind, XR.rep, (t, z, w) => bidWide(w, z, t)); XR.html = XR.slides.map((s, i) => xrSlide(s, i)).join(""); }
   const xrSlide = (s, i) => `<button type="button" class="xr-s${s.h ? " a4" : ""}" data-xr="${i}" aria-label="${esc(s.title)}">${GID_DAILY_SLIDES.svg(s)}${s.ops.filter((o) => o.t === "pic").map((o) => { const src = o.ref === "logo" ? "img/logo-landscape.png" : o.ref === "mark" ? "img/logo-mark.png" : o.ref, p = (v, a) => (v * 100 / a).toFixed(3) + "%";
     return `<img class="${o.fit}${o.r ? " rd" : ""}" src="${esc(src)}" alt="" loading="lazy" style="left:${p(o.x, s.w || 1280)};top:${p(o.y, s.h || 720)};width:${p(o.w, s.w || 1280)};height:${p(o.h, s.h || 720)}">`; }).join("")}</button>`;
@@ -10706,12 +10706,12 @@
   function xrInner() {
     const u = me(), have = (XR.list || []).map((r) => [r.id, longDate_(r.day)]), now = xrLocal() ? "" : btn("Today so far", () => xrLoad("now"), XR.id === "now" ? "on" : "");
     const pick = have.length ? `<select id="xr-day" aria-label="Day">${XR.id === "now" ? `<option value="now" selected>Today so far</option>` : ""}${have.map(([k, t]) => `<option value="${esc(k)}"${k === XR.id ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>` : "";
-    const kinds = `<div class="tabs xr-k" role="group">${[["d", "Full document"], ["p", "Presentation"]].map(([k, t]) => `<button type="button" class="tab${XR.kind === k ? " on" : ""}" data-xk="${k}" aria-pressed="${XR.kind === k}">${t}</button>`).join("")}</div>`;
-    const tools = kinds + `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? (XR.kind === "p" ? btn("Show as presentation", () => xrPresent(0), "primary") : "") + btn("Download PDF", xrPdf, XR.kind === "d" ? "primary" : "") + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") + (XR.id !== "now" || xrLocal() ? chatShareBtn("exec_reports", { id: "der-" + XR.rep.day }, "Daily executive report · " + GID_DAILY_SLIDES.longDate(XR.rep.day)) : "") : ""}${canManagePerms(u) ? btn("Choose what to show", () => { state.tab.settings = "daily"; go("admin"); }) : ""}</div>`;
+    const kinds = `<div class="tabs xr-k" role="group">${[["s", "Daily report"], ["d", "Full document"], ["p", "Presentation"]].map(([k, t]) => `<button type="button" class="tab${XR.kind === k ? " on" : ""}" data-xk="${k}" aria-pressed="${XR.kind === k}">${t}</button>`).join("")}</div>`;
+    const tools = kinds + `<div class="toolbar xr-t">${pick}${now}${XR.rep && !XR.busy ? (XR.kind === "p" ? btn("Show as presentation", () => xrPresent(0), "primary") : "") + btn("Download PDF", xrPdf, XR.kind !== "p" ? "primary" : "") + (!xrLocal() && XR.id !== "now" && hasTg(u) ? btn("Send to my Telegram", xrTg) : "") + (XR.id !== "now" || xrLocal() ? chatShareBtn("exec_reports", { id: "der-" + XR.rep.day }, "Daily executive report · " + GID_DAILY_SLIDES.longDate(XR.rep.day)) : "") : ""}${canManagePerms(u) ? btn("Choose what to show", () => { state.tab.settings = "daily"; go("admin"); }) : ""}</div>`;
     if (XR.busy) return tools + `<div class="card xr-m"><p>${XR.busy === "now" ? "Collecting today's information…" : "Opening the report…"}</p></div>`;
     if (XR.err) return tools + `<div class="card xr-m"><p class="late">${esc(XR.err)}</p>${btn("Try again", () => { XR.list = null; xrLoad(XR.id); })}</div>`;
     if (!XR.rep) return tools + empty("No report yet. The first one is made on the next working day at 18:30.");
-    return tools + `<div class="xr-l${XR.kind === "d" ? " doc" : ""} notr nonames">${XR.html}</div>`;
+    return tools + `<div class="xr-l${XR.kind !== "p" ? " doc" : ""} notr nonames">${XR.html}</div>`;
   }
   const longDate_ = (d) => wdShort(d) + " · " + fmtDate(d);
   SCREENS.exec = (u) => {
@@ -10746,10 +10746,10 @@
       await vecLibs(); const tools = { PDFLib: window.PDFLib, fontkit: window.fontkit, fonts: { k400: VEC_BYTES.k400, j400: VEC_BYTES.j400, j600: VEC_BYTES.j600, j700: VEC_BYTES.j700, j800: VEC_BYTES.j800 } };
       const files = {}, sizes = {}, raw = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error("logo"); return new Uint8Array(await r.arrayBuffer()); };
       files.logo = { bytes: await raw("img/logo-landscape.png") }; files.mark = { bytes: await raw("img/logo-mark.png") };
-      const refs = [...new Set(rep.photos.flatMap((g) => g.photos.map((p) => p.ref)))]; let k = 0;
+      const refs = [...new Set((kind === "s" ? GID_DAILY_SHORT.photos(rep) : rep.photos.flatMap((g) => g.photos)).map((p) => p.ref))]; let k = 0;
       await Promise.all([0, 1, 2, 3].map(async () => { while (k < refs.length) { const ref = refs[k++]; try { const p = await xrPhoto(await resolveRef(ref)); files[ref] = p; sizes[ref] = p.size; } catch (e) { /* the slide says that the photo was not found */ } } }));
       const kit = GID_DAILY_SLIDES.textKit(tools), bytes = await GID_DAILY_SLIDES.pdf(tools, xrPages(kind, rep, kit.measure, sizes), files, kit);
-      pdfDeliver(new Blob([bytes], { type: "application/pdf" }), "GID-Daily-Report-" + (kind === "d" ? "Full-Document-" : "Presentation-") + rep.day + ".pdf");
+      pdfDeliver(new Blob([bytes], { type: "application/pdf" }), "GID-Daily-Report-" + { s: "", d: "Full-Document-", p: "Presentation-" }[kind] + rep.day + ".pdf");
     } catch (e) { toast("Could not make the PDF: " + ((e && e.message) || e), true); } finally { xrPdf.busy = false; }
   }
   async function xrTg() {
@@ -10762,7 +10762,7 @@
   function dailyCard(u) {
     if (!canManagePerms(u)) return "";
     if (!window.GID_DAILY_PARTS) { AFTER.push(() => xrLib().then(() => { if (state.route === "admin") render(); }, () => toast("Could not load this page. Check the internet and try again.", true))); return `<section class="card"><h2>Daily report</h2><p class="muted">Loading…</p></section>`; }
-    const P = GID_DAILY_PARTS, saved = () => { const c = xrCfg(), parts = {}; P.list.forEach(([k]) => { parts[k] = { d: P.on(c, k, "d"), p: P.on(c, k, "p") }; }); return { parts, send: ["d", "p"].includes(c.send) ? c.send : "both", chat: c.chat !== false }; };
+    const P = GID_DAILY_PARTS, saved = () => { const c = xrCfg(), parts = {}; P.list.forEach(([k]) => { parts[k] = { s: P.on(c, k, "s"), d: P.on(c, k, "d"), p: P.on(c, k, "p") }; }); return { parts, send: ["both", "d", "p"].includes(c.send) ? c.send : "s", chat: c.chat !== false }; };
     const d = XR.pick || saved(), dirty = () => JSON.stringify(XR.pick || saved()) !== JSON.stringify(saved());
     AFTER.push(() => { const h = document.querySelector("#dr-set"); if (!h) return;
       const mark = () => { XR.pick = d; const b = h.querySelector("#dr-note"); if (b) b.hidden = !dirty(); };
@@ -10771,18 +10771,18 @@
       h.querySelectorAll('input[name="drsend"]').forEach((el) => el.addEventListener("change", () => { d.send = el.value; mark(); })); h.querySelector("#dr-chat").addEventListener("change", (e) => { d.chat = e.target.checked; mark(); }); });
     const save = async () => {
       if (save.busy) return; if (!canManagePerms(me())) return toast("Only the MD or the System Admin can change this", true);
-      const names = { d: "Full document", p: "Presentation" }, bare = ["d", "p"].find((f) => !P.list.some(([k]) => d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k)))); if (bare) return toast(names[bare] + ": tick at least one part", true);
-      save.busy = true; const off = (f) => P.list.filter(([k]) => !d.parts[k][f] && !(f === "p" && P.DOC_ONLY.includes(k))).map((x) => x[1]).join(", ") || "nothing";
-      try { await putSetting(XR_KEY, d, "Daily report changed. Hidden in the full document: " + off("d") + ". Hidden in the presentation: " + off("p") + ". Sent: " + (d.send === "both" ? "both files" : names[d.send]) + (d.chat ? ", also in GID Chat" : ", not in GID Chat")); XR.pick = null; toast("Saved"); render(); } catch (e) { toast((e && e.message) || String(e), true); } finally { save.busy = false; }
+      const names = { s: "Daily report", d: "Full document", p: "Presentation" }, bare = ["s", "d", "p"].find((f) => !P.list.some(([k]) => d.parts[k][f] && !(f !== "d" && P.DOC_ONLY.includes(k)))); if (bare) return toast(names[bare] + ": tick at least one part", true);
+      save.busy = true; const off = (f) => P.list.filter(([k]) => !d.parts[k][f] && !(f !== "d" && P.DOC_ONLY.includes(k))).map((x) => x[1]).join(", ") || "nothing";
+      try { await putSetting(XR_KEY, d, "Daily report changed. Hidden in the daily report: " + off("s") + ". Hidden in the full document: " + off("d") + ". Hidden in the presentation: " + off("p") + ". Sent: " + (d.send === "both" ? "both files" : names[d.send]) + (d.chat ? ", also in GID Chat" : ", not in GID Chat")); XR.pick = null; toast("Saved"); render(); } catch (e) { toast((e && e.message) || String(e), true); } finally { save.busy = false; }
     };
-    const tick = (k, f, t) => f === "p" && P.DOC_ONLY.includes(k) ? `<td class="muted" title="Only in the full document">–</td>` : `<td><label><input type="checkbox" data-dk="${k}" data-df="${f}" ${d.parts[k][f] ? "checked" : ""} aria-label="${esc(t)}"></label></td>`;
-    let grp = ""; const rows = P.list.map(([k, t, g]) => (g === grp ? "" : ((grp = g), `<tr class="dr-g"><th colspan="3">${g}</th></tr>`)) + `<tr><td>${t}</td>${tick(k, "d", t)}${tick(k, "p", t)}</tr>`).join("");
+    const tick = (k, f, t) => f !== "d" && P.DOC_ONLY.includes(k) ? `<td class="muted" title="Only in the full document">–</td>` : `<td><label><input type="checkbox" data-dk="${k}" data-df="${f}" ${d.parts[k][f] ? "checked" : ""} aria-label="${esc(t)}"></label></td>`;
+    let grp = ""; const rows = P.list.map(([k, t, g]) => (g === grp ? "" : ((grp = g), `<tr class="dr-g"><th colspan="4">${g}</th></tr>`)) + `<tr><td>${t}</td>${tick(k, "s", t)}${tick(k, "d", t)}${tick(k, "p", t)}</tr>`).join("");
     return `<section class="card" id="dr-set"><h2>Daily report</h2><p class="muted">Tick what each file shows. The report is made every working day at 18:30 and is the same for the MD, QS and project managers.</p>
-      <table class="dr-t"><thead><tr><th>Part</th><th>Full document<button type="button" class="btn small" data-da="d">All / none</button></th><th>Presentation<button type="button" class="btn small" data-da="p">All / none</button></th></tr></thead><tbody>${rows}</tbody></table>
-      <h3>Send by Telegram</h3>${[["both", "Both files"], ["d", "Only the full document"], ["p", "Only the presentation"]].map(([v, t]) => `<label class="chk"><input type="radio" name="drsend" value="${v}" ${d.send === v ? "checked" : ""}> ${t}</label>`).join("")}
+      <table class="dr-t"><thead><tr><th>Part</th><th>Daily report<button type="button" class="btn small" data-da="s">All / none</button></th><th>Full document<button type="button" class="btn small" data-da="d">All / none</button></th><th>Presentation<button type="button" class="btn small" data-da="p">All / none</button></th></tr></thead><tbody>${rows}</tbody></table>
+      <h3>Send by Telegram</h3>${[["s", "The daily report (about 3 pages)"], ["both", "The full document and the presentation"], ["d", "Only the full document"], ["p", "Only the presentation"]].map(([v, t]) => `<label class="chk"><input type="radio" name="drsend" value="${v}" ${d.send === v ? "checked" : ""}> ${t}</label>`).join("")}
       <h3>Send in GID Chat</h3><label class="chk"><input type="checkbox" id="dr-chat" ${d.chat ? "checked" : ""}> Post it in the group Daily executive report</label>
-      <p class="muted small">The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report with both files.</p>
-      <p class="muted small">Both files can always be opened and downloaded in Executive report. A part that is off in both files is not kept, so it stays empty for that day also when you tick it again later. When a money part is off, its figures also leave the summary, the problems and the plan.</p>
+      <p class="muted small">The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report.</p>
+      <p class="muted small">All three files can always be opened and downloaded in Executive report. A part that is off in all files is not kept, so it stays empty for that day also when you tick it again later. When a money part is off, its figures also leave the summary, the problems and the plan.</p>
       <p class="dr-n" id="dr-note" ${dirty() ? "" : "hidden"}>Not saved yet</p><div class="toolbar">${btn("Save", save, "primary")}${btn("Open the report", () => go("exec"))}</div></section>`;
   }
 

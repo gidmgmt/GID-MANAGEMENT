@@ -4,10 +4,10 @@
 // No new secrets: Google Drive sign-in and the bot key are the ones of gid-files.
 //
 //   POST /run            18:30: collects the day, keeps it in exec_reports, puts a card in GID Chat, then calls /send (a second call, so each part has its own computing time)
-//   POST /send { n }     makes PDF number n (full document, then presentation) once, sends it to everybody who has not got it yet, then calls itself for
+//   POST /send { n }     makes PDF number n (v145: normally only one, the daily report of about 3 pages; or full document, then presentation) once, sends it to everybody who has not got it yet, then calls itself for
 //                        the next one; people who did not get the first PDF have an alert in the app
 //   POST /now            today so far, for the screen only (nothing is kept or sent)
-//   POST /mine { id, file }  "Send to my Telegram": file "d" = full document, "p" = presentation
+//   POST /mine { id, file }  "Send to my Telegram": file "s" = daily report, "d" = full document, "p" = presentation
 // What each file shows and which files are sent: app_settings "daily_report" (Settings → Daily report). A part that is off in both files is not kept at all.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -21,8 +21,9 @@ import "./parts.js";
 import "./facts.js";
 import "./slides.js";
 import "./document.js";
+import "./short.js";
 
-const G = globalThis as any, FACTS = G.GID_DAILY_FACTS, SLIDES = G.GID_DAILY_SLIDES, DOC = G.GID_DAILY_DOCUMENT, PARTS = G.GID_DAILY_PARTS;
+const G = globalThis as any, FACTS = G.GID_DAILY_FACTS, SLIDES = G.GID_DAILY_SLIDES, DOC = G.GID_DAILY_DOCUMENT, SHORT = G.GID_DAILY_SHORT, PARTS = G.GID_DAILY_PARTS;
 const SB = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, ""), KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const APP_URL = Deno.env.get("GID_APP_URL") ?? "https://gidmgmt.github.io/GID-MANAGEMENT/", ORIGIN = new URL(APP_URL).origin;
 const db = createClient(SB, KEY, { auth: { persistSession: false } });
@@ -81,31 +82,35 @@ async function collect(active: string[]) {
 }
 // what the MD or the System Admin ticked in Settings → Daily report (nothing saved = everything)
 async function choice() { const { data, error } = await db.from("app_settings").select("value").eq("key", "daily_report").limit(1).maybeSingle(); if (error) throw new Error("app_settings: " + error.message); return (data && (data as any).value) || {}; }
-const NAME: Record<string, string> = { d: "Full-Document", p: "Presentation" };
+const NAME: Record<string, string> = { s: "", d: "Full-Document-", p: "Presentation-" };
 
 // ---------- the PDF ----------
 async function makePdf(all: any, kind: string) {
   const rep = PARTS.pick(all, await choice(), kind);
   const get = async (p: string) => { const r = await fetch(APP_URL + p, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(p + " " + r.status); return new Uint8Array(await r.arrayBuffer()); };
   const [k400, j400, j600, j700, j800, logo, mark] = await Promise.all(["fonts/krasar-400.ttf", "fonts/plus-jakarta-sans-400.woff", "fonts/plus-jakarta-sans-600.woff", "fonts/plus-jakarta-sans-700.woff", "fonts/plus-jakarta-sans-800.woff", "img/logo-landscape.png", "img/logo-mark.png"].map(get));
-  const files: any = { logo: { bytes: logo }, mark: { bytes: mark } }, list = rep.photos.flatMap((g: any) => g.photos); let at = 0, total = 0, lost = 0;
+  const files: any = { logo: { bytes: logo }, mark: { bytes: mark } }, list = kind === "s" ? SHORT.photos(rep) : rep.photos.flatMap((g: any) => g.photos); let at = 0, total = 0, lost = 0;
   await Promise.all(Array.from({ length: 6 }, async () => { while (at < list.length) { const p = list[at++]; let b = null; for (let i = 0; i < 2 && !b; i++) b = await photo(p.ref).catch(() => null);
     const s = SLIDES.sizeOf(b); if (b && s && total + b.length < MAX) { total += b.length; files[p.ref] = { bytes: b }; p.s = s; } else lost++; } }));
-  const tools = { PDFLib, fontkit: (fontkit as any).default || fontkit, fonts: { k400, j400, j600, j700, j800 } }, kit = SLIDES.textKit(tools), pages = kind === "d" ? DOC(rep, kit.measure) : SLIDES.build(rep, kit.measure);
+  const tools = { PDFLib, fontkit: (fontkit as any).default || fontkit, fonts: { k400, j400, j600, j700, j800 } }, kit = SLIDES.textKit(tools), pages = kind === "s" ? SHORT(rep, kit.measure) : kind === "d" ? DOC(rep, kit.measure) : SLIDES.build(rep, kit.measure);
   return { pdf: await SLIDES.pdf(tools, pages, files, kit), lost, rep };
 }
 
 // ---------- Telegram ----------
 const h = (t: unknown) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 function caption(rep: any, kind: string, summary: boolean) {
-  let t = "📊 <b>Daily executive report · " + (kind === "d" ? "full document" : "presentation") + "</b>\n" + h(SLIDES.longDate(rep.day)) + "\n";
+  let t = "📊 <b>Daily report" + (kind === "s" ? "" : kind === "d" ? " · full document" : " · presentation") + "</b>\n" + h(SLIDES.longDate(rep.day)) + "\n";
+  if (kind === "s") { // the day in one line, then who has to do what
+    if (!rep.off?.short) t += "\n<b>" + h(SHORT.headline(rep)) + "</b>\n";
+    SHORT.actions(rep).slice(0, 5).forEach((a: any, i: number) => { const l = "\n" + (i + 1) + ". " + h(a.t) + (a.who ? " (" + h(a.who) + ")" : ""); if ((t + l).length <= 980) t += l; }); return t;
+  }
   if (summary) for (const s of rep.short) { const l = "\n• " + h(s.t); if ((t + l).length > 980) break; t += l; } // Telegram allows 1024 characters
   return t;
 }
 async function sendDoc(bot: string, chat: string, rep: any, file: Uint8Array | string, kind: string, summary: boolean) {
   const f = new FormData(); f.set("chat_id", chat); f.set("caption", caption(rep, kind, summary)); f.set("parse_mode", "HTML");
   f.set("reply_markup", JSON.stringify({ inline_keyboard: [[{ text: "Open in GID", url: APP_URL + "#open=exec_reports:der-" + rep.day }]] }));
-  if (typeof file === "string") f.set("document", file); else f.set("document", new Blob([file], { type: "application/pdf" }), "GID-Daily-Report-" + NAME[kind] + "-" + rep.day + ".pdf");
+  if (typeof file === "string") f.set("document", file); else f.set("document", new Blob([file], { type: "application/pdf" }), "GID-Daily-Report-" + NAME[kind] + rep.day + ".pdf");
   const r = await fetch("https://api.telegram.org/bot" + bot + "/sendDocument", { method: "POST", body: f, signal: AbortSignal.timeout(90000) }), j = await r.json().catch(() => ({}));
   if (!j.ok) throw new Error(String(j.description || r.status));
   return String(j.result?.document?.file_id || "");
@@ -166,7 +171,7 @@ Deno.serve(async (req) => {
     if (route === "/now" || route === "/mine") {
       const me = await rpc("gid_exec_me", { p_token: req.headers.get("x-gid-session") || "", p_send: false, p_file: "" }); if (!me?.ok) return json({ ok: false, message: "You do not have access to this page." }, 403);
       if (route === "/now") return json({ ok: true, report: await collect(me.active) });
-      const ask = await req.json().catch(() => ({})), id = String(ask.id || ""), kind = ask.file === "d" ? "d" : "p"; if (!/^der-\d{4}-\d\d-\d\d$/.test(id) || !(await saved(id))) return json({ ok: false, message: "This report was not found." }, 404);
+      const ask = await req.json().catch(() => ({})), id = String(ask.id || ""), kind = ["s", "d"].includes(ask.file) ? ask.file : "p"; if (!/^der-\d{4}-\d\d-\d\d$/.test(id) || !(await saved(id))) return json({ ok: false, message: "This report was not found." }, 404);
       if (!me.chat) return json({ ok: false, message: "Link your Telegram first: Alerts → Settings." }, 409);
       if ((await rpc("gid_exec_me", { p_token: req.headers.get("x-gid-session") || "", p_send: true, p_file: kind })).wait) return json({ ok: false, message: "This report was sent to your Telegram a moment ago." }, 429);
       later(sendMine(id, me, kind)); return json({ ok: true });

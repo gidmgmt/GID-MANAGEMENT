@@ -168,6 +168,11 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 145
+- **Daily report, about 3 pages** (asked by Jack: the two long files were too much to read): page 1 = what needs action and by whom, the projects against the plan, money and the day in numbers; page 2 = every site with the work done, tomorrow, problems and up to 4 photos; page 3 = design team, drawings, requests, orders, claims, invoices, leave, stock, quality and new business. On a busy day the lists get shorter ("and 3 more in GID") and it can be 4 pages. The Telegram message names the first five actions.
+- Only this file is sent at 18:30. The full document and the presentation, with all photos, stay in the menu **Executive report**. Settings → Daily report has a column of ticks for each of the three files and the choice of what is sent.
+- Order: run `supabase/update-v145.sql`, deploy the Edge Function `gid-daily` again (new file `short.js`), then version 145 online. To go back: `supabase/undo-v145.sql`.
+
 ## Version 144
 - **Daily executive report** (asked by Jack): every working day at 18:30 the system collects the whole day (projects, team, design, requests, money, claims, invoices, stock, leave, problems, quality, new business) and makes two PDFs with all photos of the team's reports: the **full document** (A4, with every site and design report word for word) and the **presentation** (slides). The MD, the System Admin, every QS and every project manager get the same report in Telegram. Who has no Telegram linked gets an alert in the app.
 - **Settings → Daily report** (MD and System Admin): tick what the full document shows and what the presentation shows, and which files are sent.
