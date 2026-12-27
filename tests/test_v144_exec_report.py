@@ -24,12 +24,18 @@ async def main():
         for s, sees in (("s01", 1), ("s31", 1), ("s02", 1), ("s03", 1), ("s33", 1), ("s13", 0), ("s18", 0), ("s34", 0), ("s35", 0), ("s39", 0), ("s30", 0)):
             await login(pg, s, "exec"); nav = await pg.locator('.rail a[href="#exec"]').count()
             if sees:
-                await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(1200)
+                await pg.wait_for_selector(".xr-l.doc .xr-s"); await pg.wait_for_timeout(600); short = await pg.evaluate("[...document.querySelectorAll('.xr-l svg')].map(x=>x.textContent).join('|')")
+                if s == "s01": check("What needs action" in short and "On site" in short and "Design and office" in short and await pg.locator(".xr-l .xr-s").count() <= 4, "v145: the page opens with the short daily report")
+                await pg.click('[data-xk="p"]'); await pg.wait_for_selector(".xr-l:not(.doc) .xr-s"); await pg.wait_for_timeout(1200)
                 same[s] = await pg.evaluate("[...document.querySelectorAll('.xr-l svg')].map(x=>x.textContent).join('|')")
             else: await pg.wait_for_timeout(300)
             check(nav == sees and await pg.locator("#xr").count() == sees, "%s %s the page" % (s, "sees" if sees else "does not see"), nav)
         check(len(set(same.values())) == 1, "MD, QS and PMs get the same report", {k: len(v) for k, v in same.items()})
-        await login(pg, "s02", "exec"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(1500); n = await pg.locator(".xr-l .xr-s").count(); txt = same["s01"]
+        await login(pg, "s02", "exec"); await pg.wait_for_selector(".xr-l .xr-s")
+        if os.path.isdir(os.path.join(os.path.dirname(__file__), ".libs/node_modules/pdf-lib")):
+            async with pg.expect_download() as d: await pg.click("text=Download PDF")
+            f = await (await d.value).path(); check(open(f, "rb").read(5) == b"%PDF-" and (await d.value).suggested_filename.startswith("GID-Daily-Report-2"), "v145: the daily report PDF downloads"); await login(pg, "s02", "exec"); await pg.wait_for_selector(".xr-l .xr-s")
+        await pg.click('[data-xk="p"]'); await pg.wait_for_timeout(1500); n = await pg.locator(".xr-l .xr-s").count(); txt = same["s01"]
         for w in ("Waiting for a decision", "Progress and work today", "Money and requests", "Budget by project", "Claims to clients", "next 14 days", "Stock and deliveries", "Problems to watch", "Leave, today", "Design team today", "Quality and safety", "ALL PHOTOS"): check(w in txt, "slide: " + w)
         pics = await pg.evaluate("[...document.querySelectorAll('.xr-l img.rd')].map(i=>{i.loading='eager';return i.getAttribute('src')}).length"); reps = await pg.evaluate("(()=>{const d=JSON.parse(localStorage.getItem('gid-demo-v6')),t=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Phnom_Penh'});return d.daily_reports.filter(r=>r.report_date===t).reduce((n,r)=>n+(r.photos||[]).length,0)})()")
         check(pics >= reps > 0, "every photo of today's reports is on a slide", (pics, reps))
@@ -54,13 +60,13 @@ async def main():
         # Settings → Daily report
         for s, sees in (("s33", 1), ("s30", 0)): await login(pg, s, "admin"); check(await pg.locator(".st-tabs .tab", has_text="Daily report").count() == sees, "%s %s the setting" % (s, "sees" if sees else "does not see"))
         await login(pg, "s01", "exec"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(1000); await pg.click("text=Choose what to show"); await pg.wait_for_selector("#dr-set [data-dk]")
-        check(await pg.locator("#dr-set [data-dk]").count() == 39 and await pg.locator("#dr-set [data-dk]:not(:checked)").count() == 0, "20 parts, everything ticked at the start")
+        check(await pg.locator("#dr-set [data-dk]").count() == 58 and await pg.locator("#dr-set [data-dk]:not(:checked)").count() == 0, "20 parts, everything ticked at the start")
         await pg.click('#dr-set [data-da="p"]'); await pg.click("#dr-set .toolbar .btn.primary"); await pg.wait_for_timeout(300); check(await pg.locator("#dr-note").is_visible() and await pg.evaluate("!JSON.parse(localStorage.getItem('gid-demo-v6')).app_settings.some(x=>x.key==='daily_report')"), "a file with nothing in it is not saved")
         await pg.click('#dr-set [data-da="p"]'); await pg.uncheck('[data-dk="money"][data-df="p"]'); await pg.uncheck('[data-dk="budget"][data-df="p"]'); await pg.check('input[name="drsend"][value="p"]')
         await pg.evaluate("location.hash='projects'"); await pg.wait_for_timeout(400); await pg.evaluate("location.hash='admin'"); await pg.wait_for_selector("#dr-set"); check(not await pg.is_checked('[data-dk="money"][data-df="p"]') and await pg.locator("#dr-note").is_visible(), "ticks are not lost before Save")
         await pg.click("#dr-set .toolbar .btn.primary"); await pg.wait_for_timeout(600); check(not await pg.locator("#dr-note").is_visible() and await pg.is_checked('input[name="drsend"][value="p"]'), "saved")
-        heads = "[...document.querySelectorAll('.xr-l .xr-s')].map(x=>x.textContent).join('|')"; await pg.click("text=Open the report"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.wait_for_timeout(600); t = await pg.evaluate(heads)
-        check("Budget by project" not in t and "Money and requests" not in t and "Clients owe us" not in t.split("Claims")[0] and "Progress and work today" in t, "money is off in the presentation"); await pg.click('[data-xk="d"]'); await pg.wait_for_timeout(300); t = await pg.evaluate(heads); check("Budget by project" in t and "Money and requests" in t, "and still in the full document")
+        heads = "[...document.querySelectorAll('.xr-l .xr-s')].map(x=>x.textContent).join('|')"; await pg.click("text=Open the report"); await pg.wait_for_selector(".xr-l .xr-s"); await pg.click('[data-xk="p"]'); await pg.wait_for_timeout(600); t = await pg.evaluate(heads)
+        check("Budget by project" not in t and "Money and requests" not in t and "Clients owe us" not in t.split("Claims")[0] and "Progress and work today" in t, "money is off in the presentation"); await pg.click('[data-xk="s"]'); await pg.wait_for_timeout(300); check("We owe suppliers" in await pg.evaluate(heads), "and still in the daily report"); await pg.click('[data-xk="d"]'); await pg.wait_for_timeout(300); t = await pg.evaluate(heads); check("Budget by project" in t and "Money and requests" in t, "and still in the full document")
         ph = await new_context(b, phone=True); await ph.add_init_script(NOW); m = await ph.new_page(); m.on("pageerror", lambda e: errs.append(str(e))); await login(m, "s01", "exec")
         await m.evaluate("localStorage.setItem('gid-ui', JSON.stringify({theme:'dark',lang:'km'}))"); await m.reload(); await m.wait_for_selector(".xr-l .xr-s"); await m.wait_for_timeout(800)
         check(await m.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "phone: nothing is wider than the screen"); t = await m.locator(".main").inner_text() if await m.locator(".main").count() else await m.locator("body").inner_text()
