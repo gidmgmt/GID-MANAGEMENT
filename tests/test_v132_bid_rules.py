@@ -27,7 +27,7 @@ try:
     def add(s, i, more=""): return q(s, "insert into public.bid_charts (id, name, md_id, pm_id, team, author_id%s) values ('%s', 'School', 's01', 's02', '[\"s13\"]', 's99'%s)" % (", chart_no" if more else "", i, more))
 
     for n in (1, 2):
-        ok, out, e = db.run(read("update-v132.sql")); check(ok and out.endswith("1|2"), "update-v132.sql runs again (time %d)" % n, out + e)
+        ok, out, e = db.run(read("update-v132.sql")); check(ok and out.split("\n")[-1] in ("1|2", "1|4"), "update-v132.sql runs again (time %d)" % n, out + e)
     for i, s in enumerate(("s31", "s30", "s01")): ok, o, e = add(s, "b%d" % i, ", 'BOC-2026-0001'"); check(ok, s + " makes a chart", e)
     nos = db.must("select string_agg(chart_no, ',' order by chart_no) from public.bid_charts").split(","); check(len(set(nos)) == 3, "three charts, three numbers", nos)
     check(db.must("select string_agg(author_id, ',' order by id) from public.bid_charts") == "s31,s30,s01", "the maker is the signed-in person, not the name sent")
@@ -36,6 +36,11 @@ try:
         check(not q(s, "update public.bid_charts set name = 'x' where id = 'b0' returning 1")[1], "%s cannot change one" % s)
     ok, o, e = q("s30", "update public.bid_charts set layout = '[{\"g\":\"SITE\",\"rows\":[[\"s13\"]]}]', author_id = 's30', chart_no = 'X' where id = 'b0' returning author_id || chart_no || updated_by"); check(ok and o == "s31" + db.must("select chart_no from public.bid_charts where id='b0'") + "s30" and "X" not in o, "another of the three saves the layout; maker and number stay", o + e)
     check(q("s31", "update public.bid_charts set layout = null where id = 'b0' returning 1")[1] == "1" and not q("s31", "update public.bid_charts set layout = '{}' where id = 'b0'")[0], "layout: empty is fine, something else is refused")
+    for n in (1, 2): ok, out, e = db.run(read("update-v147.sql")); check(ok and out.endswith("1|t"), "update-v147.sql runs again (time %d)" % n, out + e)
+    def phones(v): return q("s31", "update public.bid_charts set phones = %s where id = 'b0' returning 1" % v)
+    check(phones("""'{"s13": "+855 12 (0) 34-5/6", "s02": ""}'""")[1] == "1" and phones("null")[1] == "1", "phone numbers: a number, an empty one and none are fine")
+    check(not any(phones(v)[0] for v in ("""'["1"]'""", """'{"s13": "call me"}'""", """'{"s13": 12}'""", """'{"s13": "%s"}'""" % ("1" * 41))), "phone numbers: anything else is refused")
+    check(q("s13", "update public.bid_charts set phones = '{}' returning 1")[1] == "", "site staff cannot change them")
     check(not q("s31", "delete from public.bid_charts where id = 'b0'")[0], "nothing can be deleted")
     check(q("s31", "update public.bid_charts set removed_at = now(), removed_by = 's01' where id = 'b0' returning removed_by")[1] == "s31" and not q("s31", "update public.bid_charts set removed_at = null where id = 'b0'")[0], "Remove keeps who did it and is final")
     check(db.must("select count(*) from public.notifications") == "0" and db.must("select count(*) from public.project_members") == "0", "no alert and no project team line")

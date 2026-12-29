@@ -11192,6 +11192,12 @@
   const liveBid = () => (db.bid_charts || []).filter((c) => !c.removed_at);
   const bidStaff = (id) => { const s = byId("staff", id); return s && !s.left_on ? s : null; };
   const bidTeam = (c) => [...new Set(c.team || [])].filter((id) => id !== c.pm_id && id !== c.md_id).map(bidStaff).filter(Boolean);
+  // v147 (Jack): the phone number stands under the position. It is the staff list number, unless this chart has its own in c.phones ("" = not shown)
+  const bidOwn = (c, id) => !!c.phones && Object.prototype.hasOwnProperty.call(c.phones, id);
+  // the made-up start numbers (data.js) still in the live staff list must never reach a client: there they count as "no number"
+  const bidListed = (s) => { const t = String((s && s.phone) || "").trim(); return Store.mode !== "local" && /^012 555 \d{3}$/.test(t) ? "" : t; };
+  const bidPhone = (c, s) => String(bidOwn(c, s.id) ? c.phones[s.id] : bidListed(s)).trim();
+  const bidNoPhone = (c) => [c.md_id, c.pm_id].map(bidStaff).filter(Boolean).concat(bidTeam(c)).filter((s) => !bidOwn(c, s.id) && !bidPhone(c, s)).map((s) => s.name);
   const bidGone = (c) => [...new Set([c.md_id, c.pm_id].concat(c.team || []))].filter((id) => id && !bidStaff(id)).map((id) => staffName(id) || "?");
   function nextBidNo() {
     const re = new RegExp("^BOC-" + today().slice(0, 4) + "-(\\d+)$");
@@ -11210,16 +11216,16 @@
     parts.forEach((p) => { if (o[o.length - 1].trim() && p.trim() && bidWide(wt, z, o[o.length - 1] + p) > w) o.push(p); else o[o.length - 1] += p; });
     return o.map((x) => x.trim());
   }
-  const bidCell = (s, r, km) => { const a = bidWrap(km && s.name_km ? s.name_km : String(s.name || "").toUpperCase(), 800, 14, BP.N - 8), b = bidWrap(km ? kmText(s.title || "") : s.title || "", 400, 13, BP.N - 8); return { a, b, r, h: r + 10 + a.length * 18 + b.length * 17 }; };
+  const bidCell = (c, s, r, km) => { const a = bidWrap(km && s.name_km ? s.name_km : String(s.name || "").toUpperCase(), 800, 14, BP.N - 8), b = bidWrap(km ? kmText(s.title || "") : s.title || "", 400, 13, BP.N - 8), t = bidPhone(c, s), p = t ? bidWrap(t, 700, 13, BP.N - 8) : []; return { a, b, p, r, h: r + 10 + a.length * 18 + (b.length + p.length) * 17 }; };
   // where everything sits; z = how big the chart can be on the page
   function bidGeom(c, layout, km) {
     const nodes = [], labels = [], lines = [], line = (x, y, w, h) => lines.push([x, y, w, h]), md = bidStaff(c.md_id), pm = bidStaff(c.pm_id);
-    const put = (s, cx, y, r, more) => { const k = bidCell(s, r, km); nodes.push(Object.assign({ s, id: s.id, cx, y }, k, more)); return k.h; };
+    const put = (s, cx, y, r, more) => { const k = bidCell(c, s, r, km); nodes.push(Object.assign({ s, id: s.id, cx, y }, k, more)); return k.h; };
     let y = 0;
     if (md) { y += put(md, 0, y, BP.MD); if (pm) { line(-1, y + 2, 2, 24); y += 30; } }
     if (pm) y += put(pm, 0, y, BP.PIC);
     const br = layout.map((t) => {
-      const text = km ? kmText(bidLabel(t.g)) : bidLabel(t.g).toUpperCase(), lw = bidWide(700, 14, text) + 32, hs = t.rows.map((r) => Math.max(...r.map((id) => bidCell(bidStaff(id), BP.PIC, km).h)));
+      const text = km ? kmText(bidLabel(t.g)) : bidLabel(t.g).toUpperCase(), lw = bidWide(700, 14, text) + 32, hs = t.rows.map((r) => Math.max(...r.map((id) => bidCell(c, bidStaff(id), BP.PIC, km).h)));
       return { t, text, lw, hs, w: Math.max(lw + 24, 210, Math.max(...t.rows.map((r) => r.length)) * BP.N + 24), h: 62 + hs.reduce((a, b) => a + b + 14, 0) };
     });
     const sum = br.reduce((a, b) => a + b.w, 0), all = Math.max(1, y + (br.length ? 30 + Math.max(...br.map((b) => b.h)) : 0)), room = BP.H - BP.FOOT - BP.TOP;
@@ -11260,7 +11266,7 @@
   function bidPage(c, G, edit) {
     return `<div class="bp-box notr nonames"><div class="bp"><img class="bp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="bp-co">Structure · Architecture · MEP · ELV</small>
       <div class="bp-t"><strong>Project Organization Chart</strong><b>${esc(c.name || "")}</b><span>${esc([c.client, c.location].filter(Boolean).join(" · "))}</span></div>
-      <div class="bp-in" style="transform:translate(${G.tx}px,${G.ty}px) scale(${G.z})"><div class="bp-lines">${bidLines(G, edit)}</div>${G.nodes.map((n) => `<div class="bp-n${edit && n.g ? " mv" : ""}"${edit && n.g ? ` tabindex="0" role="button" aria-label="${esc(n.s.name + ". Drag, or use the arrow keys, to move.")}"` : ""} data-id="${esc(n.id)}" style="left:${n.cx - BP.N / 2}px;top:${n.y}px;width:${BP.N}px;--pic:${n.r}px">${avatar(n.s, "bp-p").replace(' loading="lazy"', ' draggable="false"')}<b>${n.a.map(esc).join("<br>")}</b><i>${n.b.map(esc).join("<br>")}</i></div>`).join("")}</div>
+      <div class="bp-in" style="transform:translate(${G.tx}px,${G.ty}px) scale(${G.z})"><div class="bp-lines">${bidLines(G, edit)}</div>${G.nodes.map((n) => `<div class="bp-n${edit && n.g ? " mv" : ""}"${edit && n.g ? ` tabindex="0" role="button" aria-label="${esc(n.s.name + ". Drag, or use the arrow keys, to move.")}"` : ""} data-id="${esc(n.id)}" style="left:${n.cx - BP.N / 2}px;top:${n.y}px;width:${BP.N}px;--pic:${n.r}px">${avatar(n.s, "bp-p").replace(' loading="lazy"', ' draggable="false"')}<b>${n.a.map(esc).join("<br>")}</b><i>${n.b.map(esc).join("<br>")}</i>${n.p.length ? `<em>${n.p.map(esc).join("<br>")}</em>` : ""}</div>`).join("")}</div>
       <div class="bp-f">${BP.FOOT_TEXT}</div></div></div>`;
   }
   const bidFit = (box) => { const k = box.clientWidth / BP.W; if (k > 0) { box.style.height = BP.H * k + "px"; box.firstElementChild.style.transform = `scale(${k})`; } };
@@ -11289,6 +11295,7 @@
       if (im) { const q = Math.min(im.width, im.height); x.drawImage(im, (im.width - q) / 2, 0, q, q, n.cx - R, n.y, n.r, n.r); } else { x.fillStyle = "#1f4d2b"; font(700, 26); x.fillText(initialsOf(n.s), n.cx, n.y + R + 9); }
       x.restore(); ring(); x.lineWidth = 2; x.strokeStyle = "#33443a"; x.stroke();
       let t = n.y + n.r + 20; x.fillStyle = "#1d2a21"; font(800, 14); n.a.forEach((l) => { x.fillText(l, n.cx, t); t += 18; }); x.fillStyle = "#5c6b60"; font(400, 13); n.b.forEach((l) => { x.fillText(l, n.cx, t); t += 17; });
+      x.fillStyle = "#2f6b1c"; font(700, 13); n.p.forEach((l) => { x.fillText(l, n.cx, t); t += 17; });
     });
     return e;
   }
@@ -11314,11 +11321,34 @@
   };
   function openBid(id) {
     const c = byId("bid_charts", id); if (!c || c.removed_at || !canBid(me())) return;
-    const now = () => byId("bid_charts", id) || c, gone = bidGone(c);
-    openModal("Org chart · " + c.chart_no, `${gone.length ? `<p class="late small">${esc("Left GID, not shown: " + gone.join(", "))}</p>` : ""}<div id="bid-page">${bidPage(c, bidGeom(c, bidLayout(c)))}</div>
-      <div class="form-actions">${btn("Remove", () => bidRemove(now()), "danger")}${btn("Edit", () => bidEditor(me(), now()))}${btn("Arrange layout", () => bidArrange(now()))}${btn("Copy for another bid", () => bidEditor(me(), null, { md_id: now().md_id, pm_id: now().pm_id, team: now().team, layout: now().layout || null }))}${btn("PDF English", () => bidPdf(now(), "en"), "primary")}${btn("PDF ខ្មែរ", () => bidPdf(now(), "km"), "primary")}</div>`, (m) => {
+    const now = () => byId("bid_charts", id) || c, gone = bidGone(c), blank = bidNoPhone(c);
+    openModal("Org chart · " + c.chart_no, `${gone.length ? `<p class="late small">${esc("Left GID, not shown: " + gone.join(", "))}</p>` : ""}${blank.length ? `<p class="late small">${esc("No phone number yet: " + blank.join(", "))}</p>` : ""}<p class="muted small">Tap a person to correct the phone number.</p><div id="bid-page">${bidPage(c, bidGeom(c, bidLayout(c)))}</div>
+      <div class="form-actions">${btn("Remove", () => bidRemove(now()), "danger")}${btn("Edit", () => bidEditor(me(), now()))}${btn("Phone numbers", () => bidPhones(now()))}${btn("Arrange layout", () => bidArrange(now()))}${btn("Copy for another bid", () => bidEditor(me(), null, { md_id: now().md_id, pm_id: now().pm_id, team: now().team, layout: now().layout || null, phones: now().phones || null }))}${btn("PDF English", () => bidPdf(now(), "en"), "primary")}${btn("PDF ខ្មែរ", () => bidPdf(now(), "km"), "primary")}</div>`, (m) => {
       m.querySelector(".modal").classList.add("bid-modal"); const show = () => { m.querySelector("#bid-page").innerHTML = bidPage(c, bidGeom(c, bidLayout(c))); bidMount(m); };
       bidMount(m); bidFonts().then(() => { if (m.isConnected) show(); });
+      m.querySelector("#bid-page").addEventListener("click", (e) => { const n = e.target.closest(".bp-n"); if (n) bidPhones(now(), n.dataset.id); });
+    });
+  }
+  // the phone numbers of one chart. Only the numbers that differ from the staff list are kept, so a new number in the staff list shows by itself
+  function bidPhones(c, first) {
+    if (!canBid(me())) return toast(RULE_MSG.notYours, true);
+    const ppl = [bidStaff(c.md_id), bidStaff(c.pm_id)].filter(Boolean).concat(bidLayout(c).flatMap((t) => t.rows.flat()).map(bidStaff));
+    openModal("Phone numbers · " + c.chart_no, `<form id="bidph" data-keep><p class="muted">Correct a number for this chart. The staff list stays the same. Leave it empty to show no number.</p>
+      ${ppl.map((s) => `<label class="bph"><span class="notr">${avatar(s, "av sm")}</span><span><b>${esc(s.name)}</b><small>${esc(s.title)}</small></span><input type="tel" name="${esc(s.id)}" maxlength="40" autocomplete="off" aria-label="${esc(s.name)}" value="${esc(bidPhone(c, s))}"><button type="button" class="btn small" data-back="${esc(s.id)}">Use staff list number</button></label>`).join("")}
+      <div class="form-actions"><button type="button" class="btn" data-act="${act(modalBack)}">Cancel</button><button type="submit" class="btn primary">Save phone numbers</button></div></form>`, (m) => {
+      const f = m.querySelector("#bidph"), list = (id) => bidListed(bidStaff(id));
+      const paint = () => f.querySelectorAll("[data-back]").forEach((b) => { b.hidden = f.elements[b.dataset.back].value.trim() === list(b.dataset.back); });
+      f.addEventListener("input", paint); f.addEventListener("click", (e) => { const b = e.target.closest("[data-back]"); if (b) { e.preventDefault(); f.elements[b.dataset.back].value = list(b.dataset.back); m._dirty = true; paint(); } });
+      paint(); const go = first && f.elements[first]; if (go) setTimeout(() => { go.scrollIntoView({ block: "center" }); go.focus(); go.select(); }, 60);
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault(); const cur = byId("bid_charts", c.id); if (!canBid(me())) return toast(RULE_MSG.notYours, true); if (!cur || cur.removed_at) return toast("This org chart was removed.", true);
+        const own = {}; // numbers kept for somebody not on the page now stay as they were
+        Object.keys(cur.phones || {}).forEach((id) => { if (!ppl.some((s) => s.id === id)) own[id] = cur.phones[id]; });
+        for (const s of ppl) { const v = f.elements[s.id].value.trim(); if (/[^\d\s+()./,-]/.test(v)) { f.elements[s.id].focus(); return toast("A phone number has only digits, spaces and + ( ) - / signs.", true); } if (v !== list(s.id)) own[s.id] = v; }
+        const b = f.querySelector('[type="submit"]'); b.disabled = true;
+        try { await patch("bid_charts", c.id, { phones: Object.keys(own).length ? own : null, updated_by: me().id, updated_at: nowIso() }, c.chart_no + " phone numbers changed"); m._dirty = false; closeAllModals(); render(); toast("Phone numbers saved."); setTimeout(() => openBid(c.id), 0); }
+        catch (err) { b.disabled = false; toast((err && err.message) || String(err), true); }
+      });
     });
   }
   // ---- Arrange layout: drag a person beside someone (one row) or below (under), inside their own team; drag a team name to move the team ----
@@ -11417,6 +11447,7 @@
     const dr = start ? null : DRAFT.get(u, dn), d = {};
     ["name", "client", "location", "site_visit_id", "md_id", "pm_id", "team"].forEach((k) => { const v = dr && dr.v[k] != null ? dr.v[k] : base[k]; d[k] = k === "team" ? [...new Set(v || [])].filter(bidStaff) : v || ""; });
     d.layout = isNew ? base.layout || (dr && dr.v.layout) || null : base.layout || null; // a copied chart keeps its arrangement
+    d.phones = base.phones || null;
     if (!mds.some((s) => s.id === d.md_id)) d.md_id = (mds[0] || {}).id || ""; if (!pms.some((s) => s.id === d.pm_id)) d.pm_id = "";
     const visits = svrAccess(u) ? db.site_visits.filter((v) => ["Lead", "Quoted"].includes(v.status) || v.id === d.site_visit_id).sort((a, b) => String(b.svr_no).localeCompare(String(a.svr_no))) : [];
     const opts = (l, cur) => l.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)} · ${esc(s.title)}</option>`).join("");
@@ -11456,7 +11487,7 @@
         const b = f.querySelector("button[type=submit]"); f.dataset.busy = "1"; b.disabled = true;
         const row = { name: d.name.trim(), client: d.client.trim(), location: d.location.trim(), site_visit_id: d.site_visit_id, md_id: d.md_id, pm_id: d.pm_id, team: d.team, updated_by: u.id, updated_at: nowIso() };
         try {
-          const r = isNew ? await save("bid_charts", Object.assign(row, { layout: d.layout, chart_no: nextBidNo(), author_id: u.id }), (x) => x.chart_no + " bidding org chart made") : await patch("bid_charts", chart.id, row, chart.chart_no + " bidding org chart changed");
+          const r = isNew ? await save("bid_charts", Object.assign(row, { layout: d.layout, phones: d.phones, chart_no: nextBidNo(), author_id: u.id }), (x) => x.chart_no + " bidding org chart made") : await patch("bid_charts", chart.id, row, chart.chart_no + " bidding org chart changed");
           DRAFT.drop(u, dn); closeAllModals(); render(); toast("Saved. Nobody was alerted."); const id = (r && r.id) || (chart && chart.id); if (id) setTimeout(() => openBid(id), 0);
         } catch (err) { delete f.dataset.busy; b.disabled = false; toast((err && err.message) || String(err), true); }
       });

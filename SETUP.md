@@ -176,6 +176,11 @@ Each note describes the app on the day of that version, so a newer note can repl
 - Alerts go to the next person. A late paper is reminded every 3 days. Procurement sees a warning when a material of the project has an RFA that is not approved yet (it does not block the order).
 - Khmer lines in all PDFs now keep the same width as on the screen.
 - Order: run `supabase/update-v148.sql`, deploy the Edge Function `gid-daily` again (the daily report also lists forms that wait), then version 148 online. To go back: `supabase/undo-v148.sql`.
+## Version 147
+- **Bidding org charts show a phone number under each position**, on the screen and in the English and Khmer PDF.
+- The number comes from the staff list. If one is wrong, tap the person on the chart, or press **Phone numbers**, and correct it. The change is for that chart only; the staff list stays the same (HR corrects that one in **People**).
+- An empty box shows no number. The made-up start numbers (012 555 ...) are never shown on a chart; the page says who has no number yet.
+- Database: run `supabase/update-v147.sql` first (undo: `undo-v147.sql`).
 
 ## Version 145
 - **Daily report, about 3 pages** (asked by Jack: the two long files were too much to read): page 1 = what needs action and by whom, the projects against the plan, money and the day in numbers; page 2 = every site with the work done, tomorrow, problems and up to 4 photos; page 3 = design team, drawings, requests, orders, claims, invoices, leave, stock, quality and new business. On a busy day the lists get shorter ("and 3 more in GID") and it can be 4 pages. The Telegram message names the first five actions.
