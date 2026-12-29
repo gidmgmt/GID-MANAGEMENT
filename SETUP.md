@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 153
+- **Site mobilization plan for a bidding project** (asked by Jack). In **New plan**, the project list now starts with **Bidding project (not awarded yet)**. Pick a site visit, or type the name, and choose who checks the plan (a PM or the MD).
+- The bid team (QS) can draw these plans too. On plans of awarded projects QS still only looks.
+- After the check, the A3 paper says "Plan for the tender" and is ready to print. A bidding plan has no paper trips and nothing to tick on site.
+- When GID wins, tap **GID won: move to the project**. The plan keeps its number and drawing, and the PM of that project checks it again. If GID does not win, cancel the plan with a reason.
+- Order: run `supabase/update-v153.sql`, then version 153 online. No Edge Function changes. To go back: `supabase/undo-v153.sql`.
+
 ## Version 152
 - **Site mobilization plan** (asked by Jack). New menu item **Site mobilization**, also a tab on each project page. Put in the site layout (PDF or picture, or a drawing already in Documents), and GID places the site facilities on it: gate and guard house, site office, toilets, stores, steel yard, crane, truck road and more.
 - How it goes: open the layout, measure one known length, mark the site edge, the building and the gate, say how many workers, and tap Arrange. GID gives three ways to choose from. Everything can be moved, turned, resized or removed by hand, and a list says what is wrong (blocked road, too close, outside the site).

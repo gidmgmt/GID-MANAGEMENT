@@ -2527,6 +2527,30 @@ window.GID_KM_PATTERNS.push(
 
 // v152 Site mobilization plan
 Object.assign(window.GID_KM, {
+  // v153 bidding projects
+  "Bidding project (not awarded yet)": "គម្រោងកំពុងដេញថ្លៃ (មិនទាន់ឈ្នះ)",
+  "Bidding project": "គម្រោងកំពុងដេញថ្លៃ",
+  "Bidding": "កំពុងដេញថ្លៃ",
+  "Name of the bidding project": "ឈ្មោះគម្រោងដែលកំពុងដេញថ្លៃ",
+  "Who checks the plan": "អ្នកណាពិនិត្យផែនការ",
+  "Write the name of the bidding project.": "សូមសរសេរឈ្មោះគម្រោងដែលកំពុងដេញថ្លៃ។",
+  "Choose who checks the plan.": "សូមជ្រើសរើសអ្នកពិនិត្យផែនការ។",
+  "Site, design, PM or QS": "ការដ្ឋាន រចនា PM ឬ QS",
+  "Ready for the tender": "រួចរាល់សម្រាប់ការដេញថ្លៃ",
+  "GID wins": "GID ឈ្នះ",
+  "move to the project": "ផ្លាស់ទៅគម្រោង",
+  "Tender result": "លទ្ធផលដេញថ្លៃ",
+  "Bid details": "ព័ត៌មានការដេញថ្លៃ",
+  "GID won: move to the project": "GID ឈ្នះ៖ ផ្លាស់ទៅគម្រោង",
+  "Move the plan": "ផ្លាស់ផែនការ",
+  "The plan is in the project now": "ផែនការនៅក្នុងគម្រោងហើយ",
+  "Make the project first, then move the plan to it.": "សូមបង្កើតគម្រោងសិន រួចផ្លាស់ផែនការទៅវា។",
+  "The project must be in GID already. The plan keeps its number and its drawing. The project's PM checks it again.": "គម្រោងត្រូវមានក្នុង GID រួចហើយ។ ផែនការរក្សាលេខ និងគំនូររបស់វា។ PM របស់គម្រោងពិនិត្យវាម្តងទៀត។",
+  "Checked. Print the A3 paper below and put it in the tender. When GID wins, move the plan to the project.": "បានពិនិត្យហើយ។ សូមបោះពុម្ពក្រដាស A3 ខាងក្រោម ហើយដាក់ក្នុងឯកសារដេញថ្លៃ។ ពេល GID ឈ្នះ សូមផ្លាស់ផែនការទៅគម្រោង។",
+  "Plan for the tender": "ផែនការសម្រាប់ការដេញថ្លៃ",
+  "The final plan is made when the project is awarded.": "ផែនការចុងក្រោយធ្វើនៅពេលឈ្នះគម្រោង។",
+  "Move the plan to the project first.": "សូមផ្លាស់ផែនការទៅគម្រោងសិន។",
+  "Open the site layout you have. GID arranges the site office, stores, toilets, crane and truck road on it, and makes one A3 paper for the client to sign. It also works for a project GID is still bidding for.": "បើកប្លង់ការដ្ឋានដែលអ្នកមាន។ GID រៀបចំការិយាល័យការដ្ឋាន ឃ្លាំង បង្គន់ ស្ទូច និងផ្លូវឡាននៅលើវា ហើយធ្វើក្រដាស A3 មួយសន្លឹកឱ្យម្ចាស់គម្រោងចុះហត្ថលេខា។ វាក៏ប្រើបានសម្រាប់គម្រោងដែល GID កំពុងដេញថ្លៃដែរ។",
   "Site mobilization plan": "ផែនការរៀបចំការដ្ឋាន",
   "Site mobilization": "ការរៀបចំការដ្ឋាន",
   "Site plan": "ផែនការការដ្ឋាន",
@@ -2744,5 +2768,5 @@ window.GID_KM_PATTERNS.push(
   [/^Paper for (.+) \((Client|Consultant|Contractor)\), back by (.+)\.$/, (m, tr) => "ក្រដាសសម្រាប់ " + m[1] + " (" + (tr(m[2]) || m[2]) + ") ត្រឡប់មកត្រឹម " + (tr(m[3]) || m[3]) + "។"],
   [/^(Hand over the paper|The paper is back|Check the hand-over|Check the answer|New revision|Give back to correct|Cancel this plan) · (MOB-.+)$/, (m, tr) => (tr(m[1]) || ({ "Check the hand-over": "ពិនិត្យការប្រគល់", "Check the answer": "ពិនិត្យចម្លើយ" })[m[1]] || m[1]) + " · " + m[2]],
   [/^(Signed paper|Paper) · (MOB-\S+) · trip (\d+)$/, (m) => (m[1] === "Paper" ? "ក្រដាស" : "ក្រដាសដែលបានចុះហត្ថលេខា") + " · " + m[2] + " · ដំណើរទី " + m[3]],
-  [/^(MOB-\S+(?: rev \d+)?) · (Site mobilization plan)$/, (m, tr) => m[1] + " · " + tr(m[2])], [/^(MOB-\S+): paper handed over$/, (m) => m[1] + "៖ បានប្រគល់ក្រដាស"], [/^(MOB-\S+): (Approved|Approved with comments|Correct and send again)$/, (m, tr) => m[1] + "៖ " + (tr(m[2]) || m[2])]
+  [/^(MOB-\S+(?: rev \d+)?) · (Site mobilization plan)$/, (m, tr) => m[1] + " · " + tr(m[2])], [/^(Bid details|GID won: move to the project) · (MOB-.+)$/, (m, tr) => tr(m[1]) + " · " + m[2]], [/^Moved to project (.+)$/, (m) => "បានផ្លាស់ទៅគម្រោង " + m[1]], [/^Bid: (.+)$/, (m) => "ការដេញថ្លៃ៖ " + m[1]], [/^(MOB-\S+): paper handed over$/, (m) => m[1] + "៖ បានប្រគល់ក្រដាស"], [/^(MOB-\S+): (Approved|Approved with comments|Correct and send again)$/, (m, tr) => m[1] + "៖ " + (tr(m[2]) || m[2])]
 );

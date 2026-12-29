@@ -93,7 +93,7 @@ async def desktop(br):
     # another PM does not see it, Finance has no menu
     await login(pg, "s04", "mob"); check(await pg.locator("table.list tbody tr", has_text="MOB-101-002").count() == 0, "a PM of another project does not see it")
     await login(pg, "s34", "mob"); check(await pg.locator(".main .btn", has_text="New plan").count() == 0 and await pg.locator(".rail a[href='#mob']").count() == 0, "Finance has no site plans")
-    await login(pg, "s31", "mob"); check(await pg.locator("h1", has_text="Site mobilization plan").count() == 1 and await pg.locator(".main .btn", has_text="New plan").count() == 0, "QS can only look")
+    await login(pg, "s31", "mob"); check(await pg.locator("h1", has_text="Site mobilization plan").count() == 1 and await pg.locator(".main table.list tbody tr", has_text="MOB-101-001").count() == 1, "QS sees the plans")
     # PM: My work, checks, paper out
     await login(pg, "s03", "home"); check(await pg.locator(".main", has_text="Check site plan").count() > 0, "My work of the PM shows it"); await login(pg, "s03", "mob"); await pg.locator("table.list tbody tr", has_text="MOB-101-002").click(); await pg.wait_for_selector("#modal .mp-paper svg"); await b(pg, "Checked, make the paper"); await pg.wait_for_timeout(600)
     r = await rec(pg, "MOB-101-002"); check(r["status"] == "Ready to hand over" and r["checked_by"] == "s03", "the PM checks it")
