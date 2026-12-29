@@ -168,6 +168,13 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 149
+- **Team composition and schedule on the Bidding org charts, only when you want it.** After saving a new chart, GID asks: **Org chart only**, or **Org chart and team schedule**. The button **Add team schedule** on the chart adds it later, and **Take the schedule off** removes the page again (the months are kept).
+- Pick the start month and the project length (up to 24 months). GID fills in each person from the position: site team full time, PM 3 days a week, MD on call, and so on. Change how often somebody is at site, tap a month to switch it on or off, or drag along the row with a mouse.
+- It prints as a second A3 page in the English and Khmer PDF, with the people at site each month and the man-months (a full month = 6 working days a week). More than 24 people go on to a next page.
+- It is only a page for the tender. Nobody gets an alert and nothing goes to the calendar.
+- Database: run `supabase/update-v149.sql` first (undo: `undo-v149.sql`).
+
 ## Version 147
 - **Bidding org charts show a phone number under each position**, on the screen and in the English and Khmer PDF.
 - The number comes from the staff list. If one is wrong, tap the person on the chart, or press **Phone numbers**, and correct it. The change is for that chart only; the staff list stays the same (HR corrects that one in **People**).

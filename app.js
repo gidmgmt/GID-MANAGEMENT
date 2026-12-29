@@ -10867,30 +10867,36 @@
   const bidLines = (G, edit) => G.lines.map((l) => `<u style="left:${l[0]}px;top:${l[1]}px;width:${l[2]}px;height:${l[3]}px"></u>`).join("")
     + G.labels.map((l) => `<${edit ? 'button type="button"' : "span"} class="bp-l" data-g="${l.g}" style="left:${l.cx - l.w / 2}px;top:${l.y}px;width:${l.w}px">${esc(l.text)}</${edit ? "button" : "span"}>`).join("");
   // notr: the page is the English copy for the client, also when the app is in Khmer
-  function bidPage(c, G, edit) {
-    return `<div class="bp-box notr nonames"><div class="bp"><img class="bp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="bp-co">Structure · Architecture · MEP · ELV</small>
-      <div class="bp-t"><strong>Project Organization Chart</strong><b>${esc(c.name || "")}</b><span>${esc([c.client, c.location].filter(Boolean).join(" · "))}</span></div>
-      <div class="bp-in" style="transform:translate(${G.tx}px,${G.ty}px) scale(${G.z})"><div class="bp-lines">${bidLines(G, edit)}</div>${G.nodes.map((n) => `<div class="bp-n${edit && n.g ? " mv" : ""}"${edit && n.g ? ` tabindex="0" role="button" aria-label="${esc(n.s.name + ". Drag, or use the arrow keys, to move.")}"` : ""} data-id="${esc(n.id)}" style="left:${n.cx - BP.N / 2}px;top:${n.y}px;width:${BP.N}px;--pic:${n.r}px">${avatar(n.s, "bp-p").replace(' loading="lazy"', ' draggable="false"')}<b>${n.a.map(esc).join("<br>")}</b><i>${n.b.map(esc).join("<br>")}</i>${n.p.length ? `<em>${n.p.map(esc).join("<br>")}</em>` : ""}</div>`).join("")}</div>
+  const bidSheet = (c, title, inner) => `<div class="bp-box notr nonames"><div class="bp"><img class="bp-logo" src="${LOGO_DATA || "img/logo-landscape.png"}" alt="Green In Design"><small class="bp-co">Structure · Architecture · MEP · ELV</small>
+      <div class="bp-t"><strong>${title}</strong><b>${esc(c.name || "")}</b><span>${esc([c.client, c.location].filter(Boolean).join(" · "))}</span></div>
+      ${inner}
       <div class="bp-f">${BP.FOOT_TEXT}</div></div></div>`;
+  function bidPage(c, G, edit) {
+    return bidSheet(c, "Project Organization Chart", `<div class="bp-in" style="transform:translate(${G.tx}px,${G.ty}px) scale(${G.z})"><div class="bp-lines">${bidLines(G, edit)}</div>${G.nodes.map((n) => `<div class="bp-n${edit && n.g ? " mv" : ""}"${edit && n.g ? ` tabindex="0" role="button" aria-label="${esc(n.s.name + ". Drag, or use the arrow keys, to move.")}"` : ""} data-id="${esc(n.id)}" style="left:${n.cx - BP.N / 2}px;top:${n.y}px;width:${BP.N}px;--pic:${n.r}px">${avatar(n.s, "bp-p").replace(' loading="lazy"', ' draggable="false"')}<b>${n.a.map(esc).join("<br>")}</b><i>${n.b.map(esc).join("<br>")}</i>${n.p.length ? `<em>${n.p.map(esc).join("<br>")}</em>` : ""}</div>`).join("")}</div>`);
   }
   const bidFit = (box) => { const k = box.clientWidth / BP.W; if (k > 0) { box.style.height = BP.H * k + "px"; box.firstElementChild.style.transform = `scale(${k})`; } };
   let bidWatch = null;
   const bidMount = (root) => root.querySelectorAll(".bp-box").forEach((b) => { bidFit(b); if (window.ResizeObserver) { bidWatch = bidWatch || new ResizeObserver((l) => l.forEach((x) => bidFit(x.target))); bidWatch.observe(b); } });
   // the PDF page: drawn once on a canvas, so it looks the same on every phone and computer
-  async function bidCanvas(c, km) {
-    const { W, H } = BP, K = isIOS() ? 2 : 2.5, G = bidGeom(c, bidLayout(c), km), host = document.createElement("div"), e = document.createElement("canvas");
-    host.innerHTML = pdfLogo() + G.nodes.map((n) => `<p>${avatar(n.s, "x").replace(' loading="lazy"', "")}</p>`).join("");
-    await resolveRefsIn(host); await pdfLocalizeImgs(host);
-    const pic = (im) => im ? Promise.race([new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = im.getAttribute("src"); }), new Promise((r) => setTimeout(() => r(null), 8000))]) : null;
-    const [logo, ...pics] = await Promise.all([pic(host.querySelector(".rp-logo"))].concat([...host.querySelectorAll("p")].map((p) => pic(p.querySelector("img")))));
-    e.width = W * K; e.height = H * K; const x = e.getContext("2d"), font = (w, s) => { x.font = `${w} ${s}px ${RP_FONT}`; };
+  function bidHead(e, K, c, km, logo, title) {
+    const { W, H } = BP; e.width = W * K; e.height = H * K; const x = e.getContext("2d"), font = (w, s) => { x.font = `${w} ${s}px ${RP_FONT}`; };
     x.scale(K, K); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
     if (logo) x.drawImage(logo, 40, 34, logo.width * 54 / logo.height, 54);
     font(400, 13); x.fillStyle = "#5c6b60"; x.fillText("Structure · Architecture · MEP · ELV", 40, 108);
-    x.textAlign = "right"; x.fillStyle = "#1f4d2b"; font(700, km ? 25 : 28); x.fillText(km ? "តារាងរចនាសម្ព័ន្ធគម្រោង" : "Project Organization Chart", W - 40, km ? 56 : 64, 900);
+    x.textAlign = "right"; x.fillStyle = "#1f4d2b"; font(700, km ? 25 : 28); x.fillText(title, W - 40, km ? 56 : 64, 900);
     x.fillStyle = "#3c4a40"; font(700, 16); x.fillText(c.name || "", W - 40, 90, 900); font(400, 14); x.fillText([c.client, c.location].filter(Boolean).join(" · "), W - 40, 110, 900);
     x.fillStyle = "#7cbf3f"; x.fillRect(40, 122, W - 80, 3); x.fillStyle = "#dfe9e1"; x.fillRect(40, H - 44, W - 80, 1); font(400, 12); x.fillStyle = "#6b7a6f";
     x.textAlign = "left"; x.fillText(BP.FOOT_TEXT, 40, H - 24);
+    return x;
+  }
+  const bidPic = (src) => src ? Promise.race([new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; }), new Promise((r) => setTimeout(() => r(null), 8000))]) : null;
+  async function bidCanvas(c, km) {
+    const K = isIOS() ? 2 : 2.5, G = bidGeom(c, bidLayout(c), km), host = document.createElement("div"), e = document.createElement("canvas");
+    host.innerHTML = pdfLogo() + G.nodes.map((n) => `<p>${avatar(n.s, "x").replace(' loading="lazy"', "")}</p>`).join("");
+    await resolveRefsIn(host); await pdfLocalizeImgs(host);
+    const pic = (im) => im && bidPic(im.getAttribute("src"));
+    const [logo, ...pics] = await Promise.all([pic(host.querySelector(".rp-logo"))].concat([...host.querySelectorAll("p")].map((p) => pic(p.querySelector("img")))));
+    const x = bidHead(e, K, c, km, logo, km ? "តារាងរចនាសម្ព័ន្ធគម្រោង" : "Project Organization Chart"), font = (w, s) => { x.font = `${w} ${s}px ${RP_FONT}`; };
     x.translate(G.tx, G.ty); x.scale(G.z, G.z); x.textAlign = "center";
     x.fillStyle = "#9fb8a5"; G.lines.forEach((l) => x.fillRect(l[0], l[1], l[2], l[3]));
     G.labels.forEach((l) => { x.fillStyle = "#3f7d20"; x.fillRect(l.cx - l.w / 2, l.y, l.w, 30); x.fillStyle = "#fff"; font(700, 14); x.fillText(l.text, l.cx, l.y + 20); });
@@ -10903,13 +10909,129 @@
     });
     return e;
   }
+  // ---- v149 (Jack): team composition and schedule, only when the maker wants it. c.plan = { on, start: "2027-03", n: months, people: { "staff id": { m: how often at site, on: "1100…" one sign for each month } } } ----
+  // Somebody without a line of their own gets the starting line of the position; days = working days at site in a 6-day week (man-months)
+  const BID_MODES = [["full", "Full time", "#2e7d3a", 6], ["d5", "5 days a week", "#a9d67b", 5], ["d4", "4 days a week", "#a9d67b", 4], ["d3", "3 days a week", "#a9d67b", 3], ["d2", "2 days a week", "#a9d67b", 2], ["d1", "1 day a week", "#a9d67b", 1], ["call", "On call", "#f3b23c", 0]];
+  const bidMode = (k) => BID_MODES.find((m) => m[0] === k) || BID_MODES[6];
+  const bidPlanOn = (c) => !!(c.plan && c.plan.on), bidMark = (m) => m === "full" ? "" : m === "call" ? "call" : bidMode(m)[3] + "d";
+  const bidFirst = (c, s, n) => { // [how often, share of the project]
+    const g = bidGroup(s), [m, to] = s.id === c.md_id ? ["call", 1] : s.id === c.pm_id ? ["d3", 1] : hasTag(s, "QAQC") ? ["d3", 1] : { SITE: ["full", 1], QS: ["d1", 1], DESIGN: ["d1", .5], ENG: ["d2", .7], ADMIN: ["d1", 1] }[g] || ["call", 1];
+    return { m, on: "1".repeat(Math.ceil(to * n)).padEnd(n, "0") };
+  };
+  // the plan with one line for everybody on the chart now, in the order of the chart
+  function bidPlan(c) {
+    const p = c.plan || {}, n = Math.min(24, Math.max(1, Math.round(Number(p.n)) || 12)), t = today(), next = Number(t.slice(5, 7)) % 12 + 1;
+    const start = /^\d{4}-(0[1-9]|1[0-2])$/.test(p.start || "") ? p.start : (Number(t.slice(0, 4)) + (next === 1 ? 1 : 0)) + "-" + String(next).padStart(2, "0");
+    const rows = [bidStaff(c.md_id), bidStaff(c.pm_id)].filter(Boolean).concat(bidLayout(c).flatMap((x) => x.rows.flat()).map(bidStaff)).map((s) => {
+      const o = p.people && p.people[s.id], f = bidFirst(c, s, n); return Object.assign({ s }, o && BID_MODES.some((m) => m[0] === o.m) ? { m: o.m, on: String(o.on || "").replace(/[^1]/g, "0").slice(0, n).padEnd(n, "0") } : f);
+    });
+    return { start, n, rows };
+  }
+  const bidMonths = (P) => Array.from({ length: P.n }, (_, i) => { const m = Number(P.start.slice(5)) - 1 + i; return [m % 12, String(Number(P.start.slice(0, 4)) + Math.floor(m / 12)).slice(2)]; });
+  const BID_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], BID_MON_KM = ["មករា", "កុម្ភៈ", "មីនា", "មេសា", "ឧសភា", "មិថុនា", "កក្កដា", "សីហា", "កញ្ញា", "តុលា", "វិច្ឆិកា", "ធ្នូ"];
+  const bidMM = (r) => bidMode(r.m)[3] / 6 * r.on.split("1").slice(1).length, bidMMText = (x) => x ? (Math.round(x * 10) / 10).toFixed(1) : "–";
+  const bidAtSite = (P, i) => P.rows.filter((r) => r.on[i] === "1" && r.m !== "call").length;
+  // the schedule pages as a list of boxes and words, so the screen (SVG) and the PDF (canvas) are the same: [x, y, w, h, colour, corner] or { t, x, y, z: size, w: weight, c: colour, a: side }
+  function bidPlanPages(c, km) {
+    if (!bidPlanOn(c)) return [];
+    const P = bidPlan(c), MAX = 24, L = 40, W = BP.W - 80, tr = (t) => km ? kmText(t) : t, pages = [], mon = bidMonths(P), team = {};
+    P.rows.forEach((r) => { const k = r.s.id === c.md_id || r.s.id === c.pm_id ? "Management" : bidLabel(bidLayout(c).find((t) => t.rows.some((x) => x.includes(r.s.id))).g); team[k] = (team[k] || 0) + 1; });
+    const cols = [44, 176, 196, 128, 120], left = cols.reduce((a, b) => a + b, 0), cw = (W - left - 70) / P.n, at = (i) => L + cols.slice(0, i).reduce((a, b) => a + b, 0);
+    for (let from = 0; from < Math.max(1, P.rows.length); from += MAX) {
+      const o = [], part = P.rows.slice(from, from + MAX), last = from + MAX >= P.rows.length;
+      const say = (t, x, y, z, w, col, a, room) => { t = String(t); if (room) { while (z > 9 && bidWide(w, z, t) > room) z -= .5; while (t.length > 2 && bidWide(w, z, t) > room) t = t.replace(/.…?$/u, "…"); } if (t) o.push({ t, x, y, z, w, c: col, a }); };
+      const boxes = [["people in the team", P.rows.length]].concat(Object.entries(team)), bw = (W - 12 * (boxes.length - 1)) / boxes.length;
+      boxes.forEach(([k, v], i) => { const x = L + i * (bw + 12); o.push([x, 144, bw, 66, i ? "#eef6ef" : "#1f4d2b", 8]); say(v, x + 14, 174, 24, 700, i ? "#1f4d2b" : "#fff", "l"); say(tr(k), x + 14, 197, 14, 400, i ? "#4c5b50" : "#fff", "l", bw - 24); });
+      let y = 228; o.push([L, y, W, 42, "#3f7d20", 0]);
+      [["No.", "m"], ["Name", "l"], ["Position", "l"], ["Phone", "l"], ["At site", "l"]].forEach(([t, a], i) => say(tr(t), a === "m" ? at(i) + 22 : at(i) + 6, y + 26, 13, 700, "#fff", a, cols[i] - 10));
+      mon.forEach(([m, yr], i) => { const x = L + left + cw * (i + .5); say(!km ? BID_MON[m] : P.n > 14 ? m + 1 : BID_MON_KM[m], x, y + 18, 12.5, 700, "#fff", "m", cw - 1); say(yr, x, y + 34, 12, 700, "#fff", "m"); });
+      say(tr("Man-months"), L + W - 35, y + 26, 12, 700, "#fff", "m", 66); y += 42;
+      const rh = Math.min(48, (last ? 582 : 620) / Math.max(1, part.length));
+      part.forEach((r, i) => {
+        const mid = y + rh / 2, base = mid + 5, bar = Math.min(24, rh - 5), st = bidMode(r.m); o.push([L, y + rh - 1, W, 1, "#dfe9e1", 0]);
+        say(from + i + 1, at(0) + 22, base, 14, 400, "#1d2a21", "m"); say(km && r.s.name_km ? r.s.name_km : r.s.name, at(1) + 6, base, 14, 700, "#1d2a21", "l", cols[1] - 10); say(tr(r.s.title || ""), at(2) + 6, base, 14, 400, "#1d2a21", "l", cols[2] - 10);
+        say(bidPhone(c, r.s), at(3) + 6, base, 14, 400, "#1d2a21", "l", cols[3] - 10); say(tr(st[1]), at(4) + 6, base, 14, 400, "#1d2a21", "l", cols[4] - 10);
+        for (let j = 0; j < P.n; j++) if (r.on[j] === "1") { o.push([L + left + cw * j + 1, mid - bar / 2, cw - 2, bar, st[2], 4]); say(km && /d$/.test(bidMark(r.m)) ? bidMark(r.m)[0] : tr(bidMark(r.m)), L + left + cw * (j + .5), mid + 4, 11.5, 700, r.m === "call" ? "#4a3000" : "#1d3a12", "m", cw - 3); }
+        say(bidMMText(bidMM(r)), L + W - 35, base, 14, 700, "#1d2a21", "m"); y += rh;
+      });
+      if (last) { o.push([L, y, W, 38, "#eef6ef", 0]); say(tr("People at site each month"), at(1) + 6, y + 24, 14, 700, "#1d2a21", "l"); mon.forEach((_, j) => say(bidAtSite(P, j), L + left + cw * (j + .5), y + 24, 14, 700, "#1d2a21", "m")); say(bidMMText(P.rows.reduce((a, r) => a + bidMM(r), 0)), L + W - 35, y + 24, 14, 700, "#1d2a21", "m"); }
+      let x = L; [["#2e7d3a", "Full time at site"], ["#a9d67b", "At site some days a week (3d = 3 days)"], ["#f3b23c", "On call, comes when needed"]].forEach(([col, t]) => { o.push([x, 919, 26, 13, col, 4]); say(tr(t), x + 34, 931, 13.5, 400, "#3c4a40", "l"); x += 34 + bidWide(400, 13.5, tr(t)) + 28; });
+      pages.push(o);
+    }
+    return pages;
+  }
+  const bidPlanHtml = (c) => bidPlanPages(c).map((o) => bidSheet(c, "Team Composition and Schedule", `<svg class="bp-s" viewBox="0 0 ${BP.W} ${BP.H}" role="img" aria-label="Team Composition and Schedule">${o.map((k) => Array.isArray(k) ? `<rect x="${k[0]}" y="${k[1]}" width="${k[2]}" height="${k[3]}" rx="${k[5]}" fill="${k[4]}"/>`
+    : `<text x="${k.x}" y="${k.y}" font-size="${k.z}" font-weight="${k.w}" fill="${k.c}"${k.a === "m" ? ' text-anchor="middle"' : ""}>${esc(k.t)}</text>`).join("")}</svg>`)).join("");
+  async function bidPlanCanvas(c, km, o) {
+    const host = document.createElement("div"); host.innerHTML = pdfLogo(); await pdfLocalizeImgs(host); const im = host.querySelector("img"), e = document.createElement("canvas");
+    const x = bidHead(e, isIOS() ? 2 : 2.5, c, km, await bidPic(im && im.getAttribute("src")), km ? kmText("Team Composition and Schedule") : "Team Composition and Schedule");
+    o.forEach((k) => {
+      if (Array.isArray(k)) { x.fillStyle = k[4]; x.beginPath(); if (k[5] && x.roundRect) x.roundRect(k[0], k[1], k[2], k[3], k[5]); else x.rect(k[0], k[1], k[2], k[3]); x.fill(); }
+      else { x.font = `${k.w} ${k.z}px ${RP_FONT}`; x.fillStyle = k.c; x.textAlign = k.a === "m" ? "center" : "left"; x.fillText(k.t, k.x, k.y); }
+    });
+    return e;
+  }
+  // asked once, after a new chart is saved
+  function bidAsk(id) {
+    const c = byId("bid_charts", id); if (!c || !canBid(me())) return;
+    openModal("Org chart saved", `<p class="muted">Do you also want a team composition and schedule for this bid? You can change this at any time.</p>
+      <div class="bs-ask"><button type="button" data-ask="no"><b>Org chart only</b><span>The PDF has 1 page.</span></button><button type="button" data-ask="yes"><b>Org chart and team schedule</b><span>One more A3 page shows who is on the team and when each member stands by at site.</span></button></div>`, (m) => {
+      m.addEventListener("click", (e) => { const b = e.target.closest("[data-ask]"); if (!b) return; closeAllModals(); setTimeout(() => { openBid(id); if (b.dataset.ask === "yes") setTimeout(() => bidSchedule(byId("bid_charts", id)), 0); }, 0); });
+    });
+  }
+  function bidSchedule(c) {
+    if (!canBid(me())) return toast(RULE_MSG.notYours, true);
+    const P = bidPlan(c), had = bidPlanOn(c), y0 = Math.min(Number(today().slice(0, 4)), Number(P.start.slice(0, 4))), R = P.rows; let hold = null;
+    const o = (v, t, on) => `<option value="${v}" ${on ? "selected" : ""}>${esc(t)}</option>`;
+    openModal("Team schedule · " + c.chart_no, `<div id="bsf" data-keep><p class="muted">GID fills this in from each person's position. Change what is different for this bid: tap a month to switch it on or off. With a mouse you can also drag along the row.</p>
+      <div class="bs-set"><label class="field"><span>Start month</span><select id="bs-m">${BID_MON.map((m, i) => o(i + 1, m, i + 1 === Number(P.start.slice(5)))).join("")}</select></label><label class="field"><span>Year</span><select id="bs-y">${Array.from({ length: 7 }, (_, i) => o(y0 + i, String(y0 + i), y0 + i === Number(P.start.slice(0, 4)))).join("")}</select></label>
+        <label class="field"><span>Project length</span><select id="bs-n">${Array.from({ length: 24 }, (_, i) => o(i + 1, i ? i + 1 + " months" : "1 month", i + 1 === P.n)).join("")}</select></label></div>
+      <div class="bs-scr"><div id="bs-g"></div></div>
+      <div class="form-actions">${had ? '<button type="button" class="btn danger" data-bs="off">Take the schedule off</button>' : ""}<button type="button" class="btn" data-bs="cancel">Cancel</button><button type="button" class="btn primary" data-bs="save">Save schedule</button></div></div>`, (m) => {
+      m.querySelector(".modal").classList.add("bid-modal"); const G = m.querySelector("#bs-g"), $m = (s) => m.querySelector(s);
+      const cell = (r, j) => { const on = r.on[j] === "1"; return `<i style="${on ? `background:${bidMode(r.m)[2]};color:${r.m === "call" ? "#4a3000" : "#1d3a12"}` : ""}">${on ? esc(bidMark(r.m)) : ""}</i>`; };
+      const sums = () => { R.forEach((r, i) => { $m(`[data-t="${i}"]`).textContent = bidMMText(bidMM(r)); }); $m('[data-t="all"]').textContent = bidMMText(R.reduce((a, r) => a + bidMM(r), 0)); for (let j = 0; j < P.n; j++) $m(`[data-p="${j}"]`).textContent = bidAtSite(P, j); };
+      const paint = () => {
+        const mon = bidMonths(P); G.style.gridTemplateColumns = `var(--bs-n) 150px repeat(${P.n}, minmax(38px, 1fr)) 64px`;
+        G.innerHTML = `<div class="h bsw">Team member</div><div class="h l">At site</div>${mon.map(([k, y]) => `<div class="h"><span>${BID_MON[k]}</span><span>${y}</span></div>`).join("")}<div class="h">Man-months</div>`
+          + R.map((r, i) => `<div class="bsw">${avatar(r.s, "av sm")}<span><b>${esc(r.s.name)}</b><small>${esc(r.s.title)}</small></span></div><div><select data-m="${i}" aria-label="${esc(r.s.name)}">${BID_MODES.map((k) => o(k[0], k[1], k[0] === r.m)).join("")}</select></div>${mon.map(([k, y], j) => `<button type="button" class="c" data-r="${i}" data-c="${j}" aria-pressed="${r.on[j] === "1"}" aria-label="${esc(r.s.name + ", " + BID_MON[k] + " " + y)}">${cell(r, j)}</button>`).join("")}<div class="s" data-t="${i}"></div>`).join("")
+          + `<div class="bsw"><b>People at site</b></div><div></div>${mon.map((_, j) => `<div class="s" data-p="${j}"></div>`).join("")}<div class="s" data-t="all"></div>`; sums();
+      };
+      const set = (i, j, v) => { const r = R[i]; if ((r.on[j] === "1") === v) return; r.on = r.on.slice(0, j) + (v ? "1" : "0") + r.on.slice(j + 1); const b = $m(`[data-r="${i}"][data-c="${j}"]`); b.setAttribute("aria-pressed", v); b.innerHTML = cell(r, j); m._dirty = true; sums(); };
+      m.addEventListener("change", (e) => {
+        const t = e.target; if (t.tagName !== "SELECT") return; m._dirty = true;
+        if (t.dataset.m) R[t.dataset.m].m = t.value;
+        else if (t.id === "bs-n") { const n = Number(t.value); R.forEach((r) => { r.on = r.on.slice(0, n).padEnd(n, r.on.slice(-1)); }); P.n = n; } // somebody who is there in the last month stays until the new end
+        else P.start = $m("#bs-y").value + "-" + String($m("#bs-m").value).padStart(2, "0");
+        const at = G.parentElement.scrollLeft; paint(); G.parentElement.scrollLeft = at; if (t.dataset.m) $m(`[data-m="${t.dataset.m}"]`).focus();
+      });
+      // a mouse can paint along the row; a finger taps, so it can still scroll the table
+      G.addEventListener("pointerdown", (e) => {
+        const b = e.target.closest(".c"); if (!b || e.button || e.pointerType !== "mouse") return; const i = Number(b.dataset.r), j = Number(b.dataset.c), off = new AbortController(); hold = { i, j, v: R[i].on[j] !== "1" }; set(i, j, hold.v); hold.at = Date.now();
+        window.addEventListener("pointermove", (p) => { const el = document.elementFromPoint(p.clientX, p.clientY), k = el && m.contains(el) && el.closest(".c"); if (!k) return; const to = Number(k.dataset.c); for (let q = Math.min(to, hold.j); q <= Math.max(to, hold.j); q++) set(hold.i, q, hold.v); hold.j = to; }, { signal: off.signal });
+        ["pointerup", "pointercancel"].forEach((k) => window.addEventListener(k, () => { off.abort(); setTimeout(() => { hold = null; }, 0); }, { signal: off.signal }));
+      });
+      m.addEventListener("click", async (e) => {
+        const b = e.target.closest(".c"), a = e.target.closest("[data-bs]"), k = a && a.dataset.bs; if (b) { if (!hold) set(Number(b.dataset.r), Number(b.dataset.c), R[b.dataset.r].on[b.dataset.c] !== "1"); return; }
+        if (k === "cancel") { m._dirty = false; return modalBack(); } if (!k) return;
+        const cur = byId("bid_charts", c.id); if (!canBid(me())) return toast(RULE_MSG.notYours, true); if (!cur || cur.removed_at) return toast("This org chart was removed.", true);
+        const plan = k === "off" ? Object.assign({}, cur.plan, { on: false }) : { on: true, start: P.start, n: P.n, people: Object.fromEntries(R.map((r) => [r.s.id, { m: r.m, on: r.on }])) };
+        a.disabled = true;
+        try { await patch("bid_charts", c.id, { plan, updated_by: me().id, updated_at: nowIso() }, c.chart_no + (k === "off" ? " team schedule taken off" : " team schedule changed")); m._dirty = false; closeAllModals(); render(); toast(k === "off" ? "The PDF has only the org chart now." : "Schedule saved."); setTimeout(() => openBid(c.id), 0); }
+        catch (err) { a.disabled = false; toast((err && err.message) || String(err), true); }
+      });
+      paint();
+    });
+  }
   async function bidPdf(c, lang) {
     const km = lang === "km"; if (bidPdf.busy) return; bidPdf.busy = true;
     toast(km ? "កំពុងបង្កើត PDF…" : "Making the PDF…");
     try {
       await Promise.all([loadScript(PDF_LIBS[1]), bidFonts()]);
-      const cv = await bidCanvas(c, km), pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a3", orientation: "landscape", compress: true });
-      pdf.addImage(cv.toDataURL("image/jpeg", .92), "JPEG", 0, 0, 420, 297); cv.width = 1;
+      const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a3", orientation: "landscape", compress: true });
+      const put = (cv) => { pdf.addImage(cv.toDataURL("image/jpeg", .92), "JPEG", 0, 0, 420, 297); cv.width = 1; };
+      put(await bidCanvas(c, km));
+      for (const pg of bidPlanPages(c, km)) { pdf.addPage("a3", "landscape"); put(await bidPlanCanvas(c, km, pg)); }
       pdfDeliver(pdf.output("blob"), c.chart_no + "-OrgChart-" + (km ? "KH" : "EN") + ".pdf");
     } catch (err) { toast(err.message || String(err), true); } finally { bidPdf.busy = false; }
   }
@@ -10926,9 +11048,9 @@
   function openBid(id) {
     const c = byId("bid_charts", id); if (!c || c.removed_at || !canBid(me())) return;
     const now = () => byId("bid_charts", id) || c, gone = bidGone(c), blank = bidNoPhone(c);
-    openModal("Org chart · " + c.chart_no, `${gone.length ? `<p class="late small">${esc("Left GID, not shown: " + gone.join(", "))}</p>` : ""}${blank.length ? `<p class="late small">${esc("No phone number yet: " + blank.join(", "))}</p>` : ""}<p class="muted small">Tap a person to correct the phone number.</p><div id="bid-page">${bidPage(c, bidGeom(c, bidLayout(c)))}</div>
-      <div class="form-actions">${btn("Remove", () => bidRemove(now()), "danger")}${btn("Edit", () => bidEditor(me(), now()))}${btn("Phone numbers", () => bidPhones(now()))}${btn("Arrange layout", () => bidArrange(now()))}${btn("Copy for another bid", () => bidEditor(me(), null, { md_id: now().md_id, pm_id: now().pm_id, team: now().team, layout: now().layout || null, phones: now().phones || null }))}${btn("PDF English", () => bidPdf(now(), "en"), "primary")}${btn("PDF ខ្មែរ", () => bidPdf(now(), "km"), "primary")}</div>`, (m) => {
-      m.querySelector(".modal").classList.add("bid-modal"); const show = () => { m.querySelector("#bid-page").innerHTML = bidPage(c, bidGeom(c, bidLayout(c))); bidMount(m); };
+    openModal("Org chart · " + c.chart_no, `${gone.length ? `<p class="late small">${esc("Left GID, not shown: " + gone.join(", "))}</p>` : ""}${blank.length ? `<p class="late small">${esc("No phone number yet: " + blank.join(", "))}</p>` : ""}<p class="muted small">Tap a person to correct the phone number.</p><div id="bid-page">${bidPage(c, bidGeom(c, bidLayout(c)))}${bidPlanHtml(c)}</div>
+      <div class="form-actions">${btn("Remove", () => bidRemove(now()), "danger")}${btn("Edit", () => bidEditor(me(), now()))}${btn("Phone numbers", () => bidPhones(now()))}${btn("Arrange layout", () => bidArrange(now()))}${btn(bidPlanOn(c) ? "Team schedule" : "Add team schedule", () => bidSchedule(now()))}${btn("Copy for another bid", () => bidEditor(me(), null, { md_id: now().md_id, pm_id: now().pm_id, team: now().team, layout: now().layout || null, phones: now().phones || null, plan: now().plan || null }))}${btn("PDF English", () => bidPdf(now(), "en"), "primary")}${btn("PDF ខ្មែរ", () => bidPdf(now(), "km"), "primary")}</div>`, (m) => {
+      m.querySelector(".modal").classList.add("bid-modal"); const show = () => { m.querySelector("#bid-page").innerHTML = bidPage(c, bidGeom(c, bidLayout(c))) + bidPlanHtml(c); bidMount(m); };
       bidMount(m); bidFonts().then(() => { if (m.isConnected) show(); });
       m.querySelector("#bid-page").addEventListener("click", (e) => { const n = e.target.closest(".bp-n"); if (n) bidPhones(now(), n.dataset.id); });
     });
@@ -11051,7 +11173,7 @@
     const dr = start ? null : DRAFT.get(u, dn), d = {};
     ["name", "client", "location", "site_visit_id", "md_id", "pm_id", "team"].forEach((k) => { const v = dr && dr.v[k] != null ? dr.v[k] : base[k]; d[k] = k === "team" ? [...new Set(v || [])].filter(bidStaff) : v || ""; });
     d.layout = isNew ? base.layout || (dr && dr.v.layout) || null : base.layout || null; // a copied chart keeps its arrangement
-    d.phones = base.phones || null;
+    d.phones = base.phones || null; d.plan = base.plan || null;
     if (!mds.some((s) => s.id === d.md_id)) d.md_id = (mds[0] || {}).id || ""; if (!pms.some((s) => s.id === d.pm_id)) d.pm_id = "";
     const visits = svrAccess(u) ? db.site_visits.filter((v) => ["Lead", "Quoted"].includes(v.status) || v.id === d.site_visit_id).sort((a, b) => String(b.svr_no).localeCompare(String(a.svr_no))) : [];
     const opts = (l, cur) => l.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)} · ${esc(s.title)}</option>`).join("");
@@ -11091,8 +11213,8 @@
         const b = f.querySelector("button[type=submit]"); f.dataset.busy = "1"; b.disabled = true;
         const row = { name: d.name.trim(), client: d.client.trim(), location: d.location.trim(), site_visit_id: d.site_visit_id, md_id: d.md_id, pm_id: d.pm_id, team: d.team, updated_by: u.id, updated_at: nowIso() };
         try {
-          const r = isNew ? await save("bid_charts", Object.assign(row, { layout: d.layout, phones: d.phones, chart_no: nextBidNo(), author_id: u.id }), (x) => x.chart_no + " bidding org chart made") : await patch("bid_charts", chart.id, row, chart.chart_no + " bidding org chart changed");
-          DRAFT.drop(u, dn); closeAllModals(); render(); toast("Saved. Nobody was alerted."); const id = (r && r.id) || (chart && chart.id); if (id) setTimeout(() => openBid(id), 0);
+          const r = isNew ? await save("bid_charts", Object.assign(row, { layout: d.layout, phones: d.phones, plan: d.plan, chart_no: nextBidNo(), author_id: u.id }), (x) => x.chart_no + " bidding org chart made") : await patch("bid_charts", chart.id, row, chart.chart_no + " bidding org chart changed");
+          DRAFT.drop(u, dn); closeAllModals(); render(); toast("Saved. Nobody was alerted."); const id = (r && r.id) || (chart && chart.id); if (id) setTimeout(() => (isNew && !d.plan ? bidAsk : openBid)(id), 0);
         } catch (err) { delete f.dataset.busy; b.disabled = false; toast((err && err.message) || String(err), true); }
       });
       paint(); bidFonts().then(paint);
