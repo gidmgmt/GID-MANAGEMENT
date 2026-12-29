@@ -3526,7 +3526,10 @@ html.anim .cm-voice.loading .cm-play { animation: cmVoiceWait .6s ease-in-out in
 .bp-l { position: absolute; height: 30px; border: 0; border-radius: 0; padding: 0; background: #3f7d20; color: #fff; font: 700 14px/30px "GID Jakarta", "Plus Jakarta Sans", "GID Khmer", Arial, sans-serif; text-align: center; white-space: nowrap; }
 .bp-n { position: absolute; text-align: center; white-space: nowrap; }
 .bp-p { display: grid; place-items: center; width: var(--pic); height: var(--pic); box-sizing: border-box; margin: 0 auto 7px; border-radius: 50%; border: 2px solid #33443a; background: #e5efe7; color: #1f4d2b; font-weight: 700; font-size: 26px; object-fit: cover; object-position: top; }
-.bp-n b { display: block; font-size: 14px; font-weight: 800; line-height: 18px; color: #1d2a21; } .bp-n i { display: block; font-style: normal; font-size: 13px; line-height: 17px; color: #5c6b60; }
+.bp-n b { display: block; font-size: 14px; font-weight: 800; line-height: 18px; color: #1d2a21; } .bp-n i { display: block; font-style: normal; font-size: 13px; line-height: 17px; color: #5c6b60; } .bp-n em { display: block; font-style: normal; font-weight: 700; font-size: 13px; line-height: 17px; color: #2f6b1c; }
+#bid-page .bp-n { cursor: pointer; } #bid-page .bp-n:hover .bp-p { box-shadow: 0 0 0 5px #b9e58b; }
+.bph { display: grid; grid-template-columns: 38px minmax(0, 1fr) 210px; gap: 6px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); } .bph b, .bph small { display: block; } .bph input { font-size: 16px; min-height: 44px; } .bph .btn { grid-column: 3; min-height: 40px; } .bph .btn[hidden] { display: none; }
+@media (max-width: 640px) { .bph { grid-template-columns: 38px minmax(0, 1fr); } .bph input, .bph .btn { grid-column: 1 / -1; } }
 /* Arrange layout */
 @media (min-width: 641px) { .modal-wrap:has(> .ba-modal) { padding: 32px 12px; } }
 .modal.ba-modal { width: calc(100vw - 32px); max-width: 1500px; height: calc(100vh - 64px); height: calc(100dvh - 64px); display: flex; flex-direction: column; overflow: hidden; }

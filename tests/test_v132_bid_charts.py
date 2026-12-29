@@ -55,6 +55,17 @@ async def flow(b):
     row = await pg.evaluate(DB + ".bid_charts[0]")
     check(re.fullmatch(r"BOC-\d{4}-0001", row["chart_no"]) and row["author_id"] == "s31" and not row.get("layout"), "saved with a number, arranged by the app", row)
 
+    # v147: phone numbers
+    ph = lambda i: pg.locator(f'#modal .bp-n[data-id="{i}"] em')
+    check(await ph("s31").inner_text() == "012 555 131" and await pg.locator("#modal .bp-n em").count() == 10, "everyone has the staff list number under the position")
+    await pg.locator('#modal .bp-n[data-id="s31"] .bp-p').click(); await pg.wait_for_selector("#bidph"); await pg.wait_for_timeout(200)
+    check(await pg.evaluate("document.activeElement.name") == "s31", "a tap on a person opens that number")
+    await pg.fill('#bidph [name="s31"]', "abc"); await btn(pg, "Save phone numbers").click(); await pg.wait_for_timeout(200); check(await pg.locator("#bidph").count() == 1, "letters are refused")
+    await pg.fill('#bidph [name="s31"]', "+855 12 888 999"); await pg.fill('#bidph [name="s20"]', ""); await shot(pg, "phones"); await btn(pg, "Save phone numbers").click(); await btn(pg, "Arrange layout").wait_for(); await pg.wait_for_timeout(300); await shot(pg, "phoned")
+    d = await pg.evaluate(DB); check(d["bid_charts"][0]["phones"] == {"s31": "+855 12 888 999", "s20": ""}, "only the changed numbers are kept on the chart", d["bid_charts"][0].get("phones"))
+    check(next(s for s in d["staff"] if s["id"] == "s31")["phone"] == "012 555 131", "the staff list keeps its number")
+    check(await ph("s31").inner_text() == "+855 12 888 999" and await ph("s20").count() == 0, "the chart shows the corrected number; an empty one is hidden")
+
     await btn(pg, "Arrange layout").click(); await pg.wait_for_selector("#ba-view"); await pg.wait_for_timeout(400); await shot(pg, "arrange")
     p = await places(pg); check(p["s22"][1] > p["s18"][1] or p["s20"][1] > p["s18"][1], "design team starts under each other")
     check(await btn(pg, "Undo").is_disabled(), "nothing to undo yet")
@@ -80,6 +91,7 @@ async def flow(b):
         box = [round(float(v)) for v in re.search(rb"/MediaBox \[([\d. ]+)\]", data).group(1).split()]
         check(box == [0, 0, 1191, 842] and data.count(b"/Type /Page\n") == 1, f"PDF {lang}: one A3 landscape page", box)
         check("Green In Design Management System" in txt and not re.search(r"enerated|BOC-|\b20\d\d\b", " ".join(txt)), f"PDF {lang}: no date and no number", txt)
+        check("+855 12 888 999" in txt and "012 555 106" in txt and "012 555 120" not in txt, f"PDF {lang}: phone numbers", txt)
         check((d and (await d.value).suggested_filename) == row["chart_no"] + f"-OrgChart-{lang}.pdf", f"PDF {lang}: file name")
         if SHOTS: open(f"{SHOTS}/{lang}.pdf", "wb").write(data)
         await pg.locator("#modal .mback").click(); await btn(pg, "Arrange layout").wait_for()
@@ -87,7 +99,7 @@ async def flow(b):
     await btn(pg, "Save org chart").click(); await btn(pg, "Arrange layout").wait_for(); await pg.wait_for_timeout(300); r2 = await places(pg)
     check("s28" not in r2 and "s12" in r2 and r2["s08"][1] < r2["s12"][1], "changing people keeps the layout; a new person gets a new line")
     await btn(pg, "Copy for another bid").click(); await pg.fill('#bidf [name="name"]', "Second bid"); await btn(pg, "Save org chart").click(); await btn(pg, "Arrange layout").wait_for(); await pg.wait_for_timeout(300)
-    rows = await pg.evaluate(DB + ".bid_charts"); check(len(rows) == 2 and {x["chart_no"][-4:] for x in rows} == {"0001", "0002"} and all(x.get("layout") for x in rows), "a copy keeps the layout and gets its own number")
+    rows = await pg.evaluate(DB + ".bid_charts"); check(len(rows) == 2 and {x["chart_no"][-4:] for x in rows} == {"0001", "0002"} and all(x.get("layout") and x["phones"]["s31"] == "+855 12 888 999" for x in rows), "a copy keeps the layout, the phone numbers and gets its own number")
     await btn(pg, "Remove").click(); await pg.fill('#modal [name="reason"]', "test"); await pg.locator("#modal .btn.danger, #modal .btn.primary").last.click(); await pg.wait_for_timeout(500)
     rows = await pg.evaluate(DB + ".bid_charts"); check(len(rows) == 2 and sum(1 for x in rows if x.get("removed_at")) == 1 and await pg.locator("main tbody tr").count() == 1, "Remove hides the chart and keeps the row")
     after = await pg.evaluate("(() => { const d = %s; return [d.notifications.length, d.project_members.length, (d.chat_rooms || []).length]; })()" % DB)

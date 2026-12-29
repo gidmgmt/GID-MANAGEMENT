@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 147
+- **Bidding org charts show a phone number under each position**, on the screen and in the English and Khmer PDF.
+- The number comes from the staff list. If one is wrong, tap the person on the chart, or press **Phone numbers**, and correct it. The change is for that chart only; the staff list stays the same (HR corrects that one in **People**).
+- An empty box shows no number. The made-up start numbers (012 555 ...) are never shown on a chart; the page says who has no number yet.
+- Database: run `supabase/update-v147.sql` first (undo: `undo-v147.sql`).
+
 ## Version 145
 - **Daily report, about 3 pages** (asked by Jack: the two long files were too much to read): page 1 = what needs action and by whom, the projects against the plan, money and the day in numbers; page 2 = every site with the work done, tomorrow, problems and up to 4 photos; page 3 = design team, drawings, requests, orders, claims, invoices, leave, stock, quality and new business. On a busy day the lists get shorter ("and 3 more in GID") and it can be 4 pages. The Telegram message names the first five actions.
 - Only this file is sent at 18:30. The full document and the presentation, with all photos, stay in the menu **Executive report**. Settings → Daily report has a column of ticks for each of the three files and the choice of what is sent.
