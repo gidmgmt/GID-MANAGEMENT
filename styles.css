@@ -3680,3 +3680,7 @@ html:not([data-theme="dark"]) :is(.b-a-approved, .b-b-approved-with-comments) { 
 
 /* v153: the long word fits beside the round buttons on a phone */
 @media (max-width: 640px) { .mp-h1 { display: block; font-size: 17px; line-height: 1.2; } }
+
+/* ===== v154 piles in the site mobilization plan ===== */
+.mob-seg { margin-bottom: 12px; } .mob-seg button { flex: 1; min-height: 44px; font-size: 14px; } .mp-paper svg + svg, .mob-paper svg + svg { margin-top: 14px; }
+.mob-mv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 14px; } .mob-mv input { width: 100%; height: 40px; accent-color: #a3264f; } .mob-mv > span { grid-column: 1 / -1; font-size: 14px; min-height: 42px; }
