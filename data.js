@@ -62,6 +62,11 @@
       decision: "text", est_value: "numeric", proposed_team: "text", actions: "jsonb", quote_due: "date", quote_value: "numeric", lost_reason: "text",
       project_id: "text", author_id: "text", approved_by: "text", approved_at: "timestamptz", deck: "jsonb" },
     // Variation orders: changes to the contract. Raised → QS price → PM check → MD approves the price → sent to client → client approves → added to an IPC claim
+    // v148 Site forms: RFI (question) and RFA (material, sample, method statement). The paper goes out, is filled in by hand and comes back;
+    // rounds = every trip of the paper: [{ n, rev, to, name, how, out_on, out_by, back_by, proof, snap, back_on, saved_by, res, answer, signer, position, cost, time, files }]
+    site_forms: { form_type: "text", form_no: "text", project_id: "text", subject: "text", body: "text", discipline: "text", area: "text", ref_docs: "text", details: "jsonb", evidence: "jsonb",
+      due_date: "date", status: "text", rev: "int", answer_code: "text", answer: "text", answered_by: "text", answered_on: "date", rounds: "jsonb", history: "jsonb",
+      raised_by: "text", checked_by: "text", checked_at: "timestamptz", reminded_at: "date", closed_by: "text", closed_at: "timestamptz" },
     variations: { vo_no: "text", project_id: "text", title: "text", reason: "text", asked_by: "text", asked_date: "date", time_days: "int", lines: "jsonb", markup_pct: "numeric",
       amount: "numeric", status: "text", evidence: "jsonb", client_evidence: "jsonb", client_ref: "text", claim_id: "text", raised_by: "text", history: "jsonb" },
     // Subcontractors, their contracts per project (retention is optional) and their payment certificates (QS → PM → Finance)
@@ -146,6 +151,8 @@
     safety:      { EXEC: "view", PM: "approve", SITE: "edit", DESIGN: "none", ENG: "view", QS: "none", FIN: "none", ADMIN: "view" },
     vo:          { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "view", ENG: "view", QS: "approve", FIN: "view", ADMIN: "none" },
     subs:        { EXEC: "approve", PM: "approve", SITE: "view", DESIGN: "none", ENG: "none", QS: "approve", FIN: "approve", ADMIN: "view" },
+    // Site forms (v148): site, design and technical staff make them, the PM checks; the Document Controller (tag DOC) has full control, procurement (tag PROC) can make an RFA
+    forms:       { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     handover:    { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     svr:         { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "edit", FIN: "none", ADMIN: "view" },
     dashboard:   { EXEC: "admin", PM: "view", SITE: "none", DESIGN: "none", ENG: "none", QS: "admin", FIN: "view", ADMIN: "view" },
@@ -722,9 +729,24 @@
       if (last) { p.scopes.forEach((x) => { const q = last.packages.find((y) => y.scope === x.scope); if (q) x.progress = q.progress; }); p.progress = Math.round(Number(last.actual) * 10) / 10; }
     });
 
+    // v148 Site forms demo: one of each stage, on the demo projects
+    const site_forms = [];
+    {
+      const code = (pid) => String((projects.find((p) => p.id === pid) || {}).code || "").replace(/^[A-Z]+-/, ""), H = (d, by, action, note) => ({ at: ahead(d) + "T02:00:00.000Z", by, action, note: note || "" });
+      const F = (id, form_type, n, pid, by, subject, body, status, due, x) => { x = x || {}; site_forms.push(Object.assign({ id, created_at: ahead(x.d || -3) + "T01:00:00.000Z", form_type, form_no: form_type + "-" + code(pid) + "-" + String(n).padStart(3, "0"), project_id: pid,
+        subject, body, discipline: "", area: "", ref_docs: "", details: {}, evidence: [], due_date: ahead(due), status, rev: 0, answer_code: "", answer: "", answered_by: "", answered_on: null, rounds: [], history: [H(x.d || -3, by, "Sent to the PM")],
+        raised_by: by, checked_by: "", checked_at: null, reminded_at: null, closed_by: "", closed_at: null }, x.f)); };
+      const trip = (n, rev, out, to, name, snap, back) => Object.assign({ n, rev, to, name, how: "By hand", out_on: ahead(out), out_by: "s30", back_by: ahead(out + 7), proof: [], snap }, back || {});
+      F("sf1", "RFI", 1, "p1", "s12", "Chiller base size is different on two drawings", "M-201 shows a base of 2.4 x 1.2 m. S-110 shows 2.0 x 1.0 m.\nWhich size do we build?", "PM to check", 5, { d: -1, f: { discipline: "Mechanical", area: "Roof, grid B-3", ref_docs: "M-201, S-110", details: { suggest: "Build 2.4 x 1.2 m, as the chiller supplier asks." } } });
+      const q2 = { subject: "Height of cable tray in the corridor", body: "The ceiling is lower than on the drawing. Can the tray go to 2.55 m?", area: "Level 3 corridor", discipline: "Electrical", ref_docs: "E-301", details: {}, evidence: [], due_date: ahead(-2) };
+      F("sf2", "RFI", 2, "p1", "s12", q2.subject, q2.body, "Paper outside", -2, { d: -10, f: Object.assign({}, q2, { checked_by: "s03", rounds: [trip(1, 0, -9, "Consultant", "MEP consultant", q2)], history: [H(-10, "s12", "Sent to the PM"), H(-9, "s03", "Checked by the PM"), H(-9, "s30", "Paper handed over", "Consultant, MEP consultant")] }) });
+      const q3 = { subject: "Ceiling tile 600 x 600, mineral fibre", body: "For all offices on level 3. The sample board is handed over with this paper.", area: "Level 3 offices", discipline: "Interior", ref_docs: "ID-120", details: { kind: "Sample", brand: "Mineral fibre, white, square edge", supplier: "", origin: "Thailand", qty: "850 m2", spec: "" }, evidence: [], due_date: ahead(6) };
+      F("sf3", "RFA", 1, "p1", "s12", q3.subject, q3.body, "Ready to hand over", 12, { d: -2, f: Object.assign({}, q3, { due_date: ahead(12), checked_by: "s03", history: [H(-2, "s12", "Sent to the PM"), H(-1, "s03", "Checked by the PM")] }) });
+    }
+
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], bid_charts: [], site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], bid_charts: [], site_forms, site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
       chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [], push_subscriptions: [] };
     // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
     {

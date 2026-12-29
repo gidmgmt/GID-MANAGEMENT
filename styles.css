@@ -3587,3 +3587,27 @@ html.anim .cm-voice.loading .cm-play { animation: cmVoiceWait .6s ease-in-out in
 .dr-t th:nth-child(n+2), .dr-t td:nth-child(n+2) { width: 130px; text-align: center; } .dr-t thead th { padding: 8px; vertical-align: top; } .dr-t thead .btn { display: block; margin: 6px auto 0; }
 .dr-t td label { display: flex; align-items: center; justify-content: center; min-height: 44px; cursor: pointer; } .dr-t td input { width: 20px; height: 20px; margin: 0; accent-color: #2f8a4f; } #dr-set h3 { margin: 22px 0 6px; } #dr-set .chk { display: flex; padding: 6px 0; } .dr-t .dr-g th { padding: 16px 8px 6px; color: var(--muted); font-size: 13px; } .dr-n { color: #9a6a00; font-weight: 700; } html[data-theme="dark"] .dr-n { color: #f0c36a; }
 @media (max-width: 640px) { .dr-t th:nth-child(n+2), .dr-t td:nth-child(n+2) { width: 92px; } .dr-t thead th { font-size: 12px; padding: 8px 4px; } }
+
+/* v148 Site forms (RFI, RFA): the A4 paper inside a window, the check before each step, the paper trips */
+.modal.modal-wide.fx-modal { max-width: 900px; }
+.modal.fx-form { max-width: 640px; }
+.fx-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.fx-turn { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; line-height: 1.5; }
+.fx-turn.on { background: var(--warn-l); border-color: transparent; }
+.fx-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.fx-rv { background: var(--warn-l); border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; line-height: 1.45; } .fx-rv b { display: block; }
+.fx-bar { position: sticky; bottom: 0; z-index: 3; background: var(--card); padding: 10px 0; }
+.fx-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } .fx-tools .grow { flex: 1; }
+.fx-paper { background: #cfd8d1; border-radius: 10px; padding: 10px; overflow: auto; -webkit-overflow-scrolling: touch; color-scheme: light; }
+html[data-theme="dark"] .fx-paper { background: #0c140f; }
+.fx-sheet { overflow: hidden; margin: 0 auto 10px; box-shadow: 0 2px 12px rgba(0, 0, 0, .25); background: #fff; } .fx-sheet:last-child { margin-bottom: 0; }
+.fx-sheet > .rp-page { transform-origin: 0 0; }
+.fx-trips { display: grid; gap: 8px; margin-bottom: 12px; }
+.fx-trip { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; display: grid; grid-template-columns: 90px 1fr 1fr; gap: 6px 14px; line-height: 1.45; } .fx-trip p { margin: 0; overflow-wrap: anywhere; } .fx-trip > .btn { justify-self: start; grid-column: 2 / -1; } .fx-trip > .gallery { grid-column: 2 / -1; }
+.fx-keep { display: flex; flex-wrap: wrap; gap: 10px; } .fx-keep label { display: inline-flex; align-items: center; gap: 6px; } .fx-keep img { width: 72px; height: 54px; object-fit: cover; border-radius: 8px; }
+.fx-warn { display: block; margin-bottom: 10px; } .fx-warn ul { margin: 6px 0; padding-left: 18px; }
+.b-pm-to-check, .b-ready-to-hand-over, .b-with-design-team, .b-paper-outside, .b-answered { background: var(--warn-l); color: var(--warn); }
+.b-a-approved, .b-b-approved-with-comments { background: var(--good-l); color: var(--good); }
+html:not([data-theme="dark"]) :is(.b-a-approved, .b-b-approved-with-comments) { color: #156b37; }
+.b-to-correct, .b-d-rejected { background: var(--bad-l); color: var(--bad); }
+@media (max-width: 640px) { .fx-trip { grid-template-columns: 1fr; } .fx-trip > .btn, .fx-trip > .gallery { grid-column: 1; } .fx-acts .btn { flex: 1 1 100%; justify-content: center; text-align: center; } .fx-paper { padding: 6px; } .fx-bar .btn { flex: 1; } }
