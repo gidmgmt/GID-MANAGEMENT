@@ -1975,11 +1975,16 @@ Object.assign(window.GID_KM, {
   "Site visit (optional)": "ការចុះពិនិត្យការដ្ឋាន (មិនចាំបាច់)", "None, I type it myself": "គ្មាន ខ្ញុំវាយបញ្ចូលខ្លួនឯង", "Picking one fills in the boxes below.": "ការជ្រើសរើសមួយនឹងបំពេញប្រអប់ខាងក្រោម។",
   "Bid or project name *": "ឈ្មោះការដេញថ្លៃ ឬគម្រោង *", "Type the bid or project name.": "សូមវាយឈ្មោះការដេញថ្លៃ ឬគម្រោង។",
   "1. Managing Director": "១. នាយកគ្រប់គ្រង", "Managing Director *": "នាយកគ្រប់គ្រង *", "2. Project Manager": "២. អ្នកគ្រប់គ្រងគម្រោង", "3. Other teams": "៣. ក្រុមផ្សេងទៀត",
-  "Save org chart": "រក្សាទុកតារាង", "Saved. Nobody was alerted.": "បានរក្សាទុក។ គ្មាននរណាទទួលបានការជូនដំណឹងទេ។", "This org chart was removed.": "តារាងរចនាសម្ព័ន្ធនេះត្រូវបានលុប។"
+  "Save org chart": "រក្សាទុកតារាង", "Saved. Nobody was alerted.": "បានរក្សាទុក។ គ្មាននរណាទទួលបានការជូនដំណឹងទេ។", "This org chart was removed.": "តារាងរចនាសម្ព័ន្ធនេះត្រូវបានលុប។",
+  "Phone numbers": "លេខទូរស័ព្ទ", "Save phone numbers": "រក្សាទុកលេខទូរស័ព្ទ", "Phone numbers saved.": "បានរក្សាទុកលេខទូរស័ព្ទ។", "Use staff list number": "ប្រើលេខក្នុងបញ្ជីបុគ្គលិក",
+  "Tap a person to correct the phone number.": "ចុចលើមនុស្សម្នាក់ ដើម្បីកែលេខទូរស័ព្ទ។",
+  "Correct a number for this chart. The staff list stays the same. Leave it empty to show no number.": "កែលេខសម្រាប់តារាងនេះ។ បញ្ជីបុគ្គលិកមិនផ្លាស់ប្តូរទេ។ ទុកឱ្យទទេ ដើម្បីកុំបង្ហាញលេខ។",
+  "A phone number has only digits, spaces and + ( ) - / signs.": "លេខទូរស័ព្ទមានតែលេខ ដកឃ្លា និងសញ្ញា + ( ) - / ប៉ុណ្ណោះ។"
 });
 window.GID_KM_PATTERNS.unshift(
   [/^(\d+) (?:person|people)\. Nobody gets an alert\.$/, (m) => m[1] + " នាក់។ គ្មាននរណាទទួលបានការជូនដំណឹងទេ។"],
   [/^Left GID, not shown: (.+)$/, (m) => "បានចាកចេញពី GID មិនបង្ហាញ៖ " + m[1]],
+  [/^No phone number yet: (.+)$/, (m) => "មិនទាន់មានលេខទូរស័ព្ទ៖ " + m[1]], [/^Phone numbers · (BOC-\S+)$/, (m) => "លេខទូរស័ព្ទ · " + m[1]],
   [/^Arrange layout · (BOC-\S+)$/, (m) => "រៀបចំប្លង់ · " + m[1]], [/^Edit · (BOC-\S+)$/, (m) => "កែប្រែ · " + m[1]], [/^Remove (BOC-\S+)\?$/, (m) => "លុប " + m[1] + "?"], [/^(BOC-\S+) removed$/, (m) => "បានលុប " + m[1]]
 );
 

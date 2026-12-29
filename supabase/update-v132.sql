@@ -5,6 +5,7 @@
 -- layout = who sits beside or under whom on the A3 page (empty = the app arranges the people itself).
 -- Nothing is ever deleted: Remove only marks the chart. The database keeps who made it and who changed it last.
 -- Needs update-v29.sql (numbers) and update-v123.sql (roles). Run it BEFORE version 132 of the app goes online. Safe to run twice.
+-- After running this file again, run update-v147.sql too (phone numbers).
 -- To go back: supabase/undo-v132.sql.
 do $$
 begin
