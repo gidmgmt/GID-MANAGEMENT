@@ -90,7 +90,7 @@ async def big(b):  # everybody in the office on one chart, the longest project
 async def phone(b):
     ctx = await new_context(b, phone=True, has_touch=True, is_mobile=True); pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.set_default_timeout(8000)
     await login(pg, "s30", "bid"); await seed(pg, TEAM, {"theme": "dark", "lang": "km"}); await pg.locator("#modal .btn", has_text="បន្ថែមកាលវិភាគក្រុម").tap(); await pg.wait_for_selector("#bs-g .c"); await pg.wait_for_timeout(500); await shot(pg, "ph")
-    eng = await pg.evaluate("[...document.querySelectorAll('#modal *')].filter(e => !e.closest('.notr') && e.children.length === 0 && /[A-Za-z]{3}/.test(e.textContent.replace(/BOC-|GID|Mach Sophanith/g, ""))).map(e => e.textContent)")
+    eng = await pg.evaluate("[...document.querySelectorAll('#modal *')].filter(e => !e.closest('.notr') && e.children.length === 0).map(e => e.textContent).filter(t => /[A-Za-z]{3}/.test(t.replace(/BOC-|GID|Mach Sophanith/g, '')))")
     check(not eng, "phone Khmer: every word is translated", eng)
     await pg.locator("#bs-g [data-r='2'][data-c='1']").tap(); await pg.wait_for_timeout(100); check((await row(pg, 2))[:3] == "101", "phone: a tap switches one month", await row(pg, 2))
     check(await pg.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.bs-scr').scrollWidth > innerWidth"), "phone: only the table scrolls sideways")
