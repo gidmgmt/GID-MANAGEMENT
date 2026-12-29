@@ -56,7 +56,7 @@ async function photo(ref: string): Promise<Uint8Array | null> {
 // ---------- the facts ----------
 // every table the report reads, page by page (the server gives at most 1000 rows at a time); old site reports are not needed
 const TABLES = ["staff", "projects", "project_members", "holidays", "requests", "daily_reports", "plan_versions", "variations", "sub_contracts", "subcontractors", "sub_payments", "documents", "claims", "invoices",
-  "purchase_orders", "suppliers", "cost_lines", "stock_items", "stores", "stock_moves", "tasks", "defects", "inspections", "safety", "site_visits", "events"];
+  "purchase_orders", "suppliers", "cost_lines", "stock_items", "stores", "stock_moves", "tasks", "defects", "inspections", "safety", "site_visits", "events", "site_forms"];
 async function rows(t: string, now: string) {
   const out: any[] = [];
   for (let at = 0; at < 50000; at += 1000) {

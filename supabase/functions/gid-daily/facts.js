@@ -141,6 +141,11 @@
       wait("Subcontractor payment · " + ((subs.get(k.sub_id) || {}).name || ""), k.project_id, num(x.certified) || num(x.claimed), lastAt(x), role, role === "PM" ? names(pmOf(k.project_id)) : role === "QS" ? who.QS : "", x.pc_no); });
     const docs = t("documents");
     docs.filter((d) => d.status === "In review").forEach((d) => wait("Drawing to approve · " + (d.title || d.doc_no), d.project_id, 0, d.updated_at || d.created_at, "PM", names(pmOf(d.project_id)), d.doc_no));
+    // v150 site forms: waiting for the PM, for the design team, or a paper that is late with the client / consultant / contractor
+    t("site_forms").forEach((f) => { const last = list(f.rounds).slice(-1)[0] || {}, name = f.form_type + " · " + (f.subject || "");
+      if (f.status === "PM to check") wait(name, f.project_id, 0, lastAt(f), "PM", names(pmOf(f.project_id)), f.form_no);
+      if (f.status === "With design team") wait(name, f.project_id, 0, lastAt(f), "Design team", "", f.form_no);
+      if (f.status === "Paper outside" && f.due_date && day10(f.due_date) < day) wait(name + " (paper is late)", f.project_id, 0, last.out_on ? last.out_on + "T05:00:00Z" : lastAt(f), last.to || "Client", last.name || "", f.form_no); });
     const claimName = (c) => (c.claim_type === "Milestone" ? "Milestone " : "IPC ") + (c.ipc_no || "");
     const claims = t("claims"), toInvoice = ["Sent to Finance", "QS checked", "PM verified", "MD approved"];
     claims.filter((c) => toInvoice.includes(c.status)).forEach((c) => wait("Client claim " + claimName(c) + " to invoice", c.project_id, c.claimed, lastAt(c), "Finance", ""));
