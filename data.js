@@ -62,7 +62,7 @@
       decision: "text", est_value: "numeric", proposed_team: "text", actions: "jsonb", quote_due: "date", quote_value: "numeric", lost_reason: "text",
       project_id: "text", author_id: "text", approved_by: "text", approved_at: "timestamptz", deck: "jsonb" },
     // Variation orders: changes to the contract. Raised → QS price → PM check → MD approves the price → sent to client → client approves → added to an IPC claim
-    // v148 Site forms: RFI (question) and RFA (material, sample, method statement). The paper goes out, is filled in by hand and comes back;
+    // v150 Site forms: RFI (question) and RFA (material, sample, method statement). The paper goes out, is filled in by hand and comes back;
     // rounds = every trip of the paper: [{ n, rev, to, name, how, out_on, out_by, back_by, proof, snap, back_on, saved_by, res, answer, signer, position, cost, time, files }]
     site_forms: { form_type: "text", form_no: "text", project_id: "text", subject: "text", body: "text", discipline: "text", area: "text", ref_docs: "text", details: "jsonb", evidence: "jsonb",
       due_date: "date", status: "text", rev: "int", answer_code: "text", answer: "text", answered_by: "text", answered_on: "date", rounds: "jsonb", history: "jsonb",
@@ -96,7 +96,7 @@
       lat: "numeric", lng: "numeric", site_visit_id: "text", items: "jsonb", extra: "jsonb", signoff: "jsonb", levels: "jsonb", scopes: "jsonb", author_id: "text", checked_by: "text", checked_at: "timestamptz",
       removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     // v132 org charts for tenders: seen by QS, the Document Controller and the MD only; never linked to projects, teams, alerts or chat
-    bid_charts: { chart_no: "text", name: "text", client: "text", location: "text", site_visit_id: "text", md_id: "text", pm_id: "text", team: "jsonb", layout: "jsonb", phones: "jsonb", author_id: "text",
+    bid_charts: { chart_no: "text", name: "text", client: "text", location: "text", site_visit_id: "text", md_id: "text", pm_id: "text", team: "jsonb", layout: "jsonb", phones: "jsonb", plan: "jsonb", author_id: "text",
       updated_by: "text", updated_at: "timestamptz", removed_at: "timestamptz", removed_by: "text", removed_reason: "text" },
     weekly_reports: { project_id: "text", week_start: "date", week_no: "int", status: "text", summary: "text", works: "text", lookahead: "text", issues: "jsonb", packages: "jsonb",
       planned: "numeric", actual: "numeric", safety: "jsonb", photos: "jsonb", prepared_by: "text", prepared_at: "timestamptz", md_reviewed_by: "text", md_reviewed_at: "timestamptz", sent_at: "timestamptz",
@@ -151,7 +151,7 @@
     safety:      { EXEC: "view", PM: "approve", SITE: "edit", DESIGN: "none", ENG: "view", QS: "none", FIN: "none", ADMIN: "view" },
     vo:          { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "view", ENG: "view", QS: "approve", FIN: "view", ADMIN: "none" },
     subs:        { EXEC: "approve", PM: "approve", SITE: "view", DESIGN: "none", ENG: "none", QS: "approve", FIN: "approve", ADMIN: "view" },
-    // Site forms (v148): site, design and technical staff make them, the PM checks; the Document Controller (tag DOC) has full control, procurement (tag PROC) can make an RFA
+    // Site forms (v150): site, design and technical staff make them, the PM checks; the Document Controller (tag DOC) has full control, procurement (tag PROC) can make an RFA
     forms:       { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     handover:    { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     svr:         { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "edit", FIN: "none", ADMIN: "view" },
@@ -729,7 +729,7 @@
       if (last) { p.scopes.forEach((x) => { const q = last.packages.find((y) => y.scope === x.scope); if (q) x.progress = q.progress; }); p.progress = Math.round(Number(last.actual) * 10) / 10; }
     });
 
-    // v148 Site forms demo: one of each stage, on the demo projects
+    // v150 Site forms demo: one of each stage, on the demo projects
     const site_forms = [];
     {
       const code = (pid) => String((projects.find((p) => p.id === pid) || {}).code || "").replace(/^[A-Z]+-/, ""), H = (d, by, action, note) => ({ at: ahead(d) + "T02:00:00.000Z", by, action, note: note || "" });

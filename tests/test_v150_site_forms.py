@@ -1,5 +1,5 @@
-"""v148: Site forms RFI and RFA: the A4 page on the screen and in the PDF, the check before each step, the paper out and back, alerts, Khmer (demo data, local mode).
-Run from the repo root:  python3 tests/test_v148_site_forms.py   (exit code 1 if anything fails; GID_SHOTS=folder keeps pictures and PDFs)"""
+"""v150: Site forms RFI and RFA: the A4 page on the screen and in the PDF, the check before each step, the paper out and back, alerts, Khmer (demo data, local mode).
+Run from the repo root:  python3 tests/test_v150_site_forms.py   (exit code 1 if anything fails; GID_SHOTS=folder keeps pictures and PDFs)"""
 import asyncio, os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from playwright.async_api import async_playwright

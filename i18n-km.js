@@ -1976,6 +1976,14 @@ Object.assign(window.GID_KM, {
   "Bid or project name *": "ឈ្មោះការដេញថ្លៃ ឬគម្រោង *", "Type the bid or project name.": "សូមវាយឈ្មោះការដេញថ្លៃ ឬគម្រោង។",
   "1. Managing Director": "១. នាយកគ្រប់គ្រង", "Managing Director *": "នាយកគ្រប់គ្រង *", "2. Project Manager": "២. អ្នកគ្រប់គ្រងគម្រោង", "3. Other teams": "៣. ក្រុមផ្សេងទៀត",
   "Save org chart": "រក្សាទុកតារាង", "Saved. Nobody was alerted.": "បានរក្សាទុក។ គ្មាននរណាទទួលបានការជូនដំណឹងទេ។", "This org chart was removed.": "តារាងរចនាសម្ព័ន្ធនេះត្រូវបានលុប។",
+  "Org chart saved": "បានរក្សាទុកតារាង", "Do you also want a team composition and schedule for this bid? You can change this at any time.": "តើអ្នកចង់បានសមាសភាពក្រុម និងកាលវិភាគសម្រាប់ការដេញថ្លៃនេះដែរទេ? អ្នកអាចប្តូរបានគ្រប់ពេល។",
+  "Org chart only": "តែតារាងរចនាសម្ព័ន្ធ", "The PDF has 1 page.": "PDF មាន 1 ទំព័រ។", "Org chart and team schedule": "តារាងរចនាសម្ព័ន្ធ និងកាលវិភាគក្រុម", "One more A3 page shows who is on the team and when each member stands by at site.": "ទំព័រ A3 មួយទៀតបង្ហាញសមាជិកក្រុម និងពេលដែលម្នាក់ៗប្រចាំការនៅការដ្ឋាន។",
+  "Team schedule": "កាលវិភាគក្រុម", "Add team schedule": "បន្ថែមកាលវិភាគក្រុម", "Save schedule": "រក្សាទុកកាលវិភាគ", "Schedule saved.": "បានរក្សាទុកកាលវិភាគ។", "Take the schedule off": "ដកកាលវិភាគចេញ", "The PDF has only the org chart now.": "ឥឡូវ PDF មានតែតារាងរចនាសម្ព័ន្ធ។",
+  "GID fills this in from each person's position. Change what is different for this bid: tap a month to switch it on or off. With a mouse you can also drag along the row.": "GID បំពេញតាមមុខតំណែងរបស់ម្នាក់ៗ។ សូមកែអ្វីដែលខុសសម្រាប់ការដេញថ្លៃនេះ៖ ចុចលើខែ ដើម្បីបើក ឬបិទ។ បើប្រើម៉ៅស៍ អ្នកក៏អាចអូសតាមជួរបានដែរ។",
+  "Year": "ឆ្នាំ", "Jan": "មករា", "Feb": "កុម្ភៈ", "Mar": "មីនា", "Apr": "មេសា", "May": "ឧសភា", "Jun": "មិថុនា", "Jul": "កក្កដា", "Aug": "សីហា", "Sep": "កញ្ញា", "Oct": "តុលា", "Nov": "វិច្ឆិកា", "Dec": "ធ្នូ",
+  "Start month": "ខែចាប់ផ្តើម", "Project length": "រយៈពេលគម្រោង", "Team member": "សមាជិកក្រុម", "At site": "នៅការដ្ឋាន", "Man-months": "មនុស្ស-ខែ", "People at site": "អ្នកនៅការដ្ឋាន", "People at site each month": "ចំនួនអ្នកនៅការដ្ឋានក្នុងមួយខែ",
+  "Team Composition and Schedule": "សមាសភាពក្រុម និងកាលវិភាគ", "people in the team": "នាក់ក្នុងក្រុម", "Management": "ថ្នាក់ដឹកនាំ", "Full time": "ពេញម៉ោង", "On call": "មកពេលហៅ", "call": "ហៅ", "1 day a week": "1 ថ្ងៃក្នុងមួយសប្តាហ៍",
+  "Full time at site": "ប្រចាំការដ្ឋានពេញម៉ោង", "At site some days a week (3d = 3 days)": "នៅការដ្ឋានប៉ុន្មានថ្ងៃក្នុងមួយសប្តាហ៍ (3 = 3 ថ្ងៃ)", "On call, comes when needed": "មកពេលត្រូវការ",
   "Phone numbers": "លេខទូរស័ព្ទ", "Save phone numbers": "រក្សាទុកលេខទូរស័ព្ទ", "Phone numbers saved.": "បានរក្សាទុកលេខទូរស័ព្ទ។", "Use staff list number": "ប្រើលេខក្នុងបញ្ជីបុគ្គលិក",
   "Tap a person to correct the phone number.": "ចុចលើមនុស្សម្នាក់ ដើម្បីកែលេខទូរស័ព្ទ។",
   "Correct a number for this chart. The staff list stays the same. Leave it empty to show no number.": "កែលេខសម្រាប់តារាងនេះ។ បញ្ជីបុគ្គលិកមិនផ្លាស់ប្តូរទេ។ ទុកឱ្យទទេ ដើម្បីកុំបង្ហាញលេខ។",
@@ -1984,6 +1992,7 @@ Object.assign(window.GID_KM, {
 window.GID_KM_PATTERNS.unshift(
   [/^(\d+) (?:person|people)\. Nobody gets an alert\.$/, (m) => m[1] + " នាក់។ គ្មាននរណាទទួលបានការជូនដំណឹងទេ។"],
   [/^Left GID, not shown: (.+)$/, (m) => "បានចាកចេញពី GID មិនបង្ហាញ៖ " + m[1]],
+  [/^Team schedule · (BOC-\S+)$/, (m) => "កាលវិភាគក្រុម · " + m[1]], [/^(\d+) months?$/, (m) => m[1] + " ខែ"], [/^([2-5]) days a week$/, (m) => m[1] + " ថ្ងៃក្នុងមួយសប្តាហ៍"],
   [/^No phone number yet: (.+)$/, (m) => "មិនទាន់មានលេខទូរស័ព្ទ៖ " + m[1]], [/^Phone numbers · (BOC-\S+)$/, (m) => "លេខទូរស័ព្ទ · " + m[1]],
   [/^Arrange layout · (BOC-\S+)$/, (m) => "រៀបចំប្លង់ · " + m[1]], [/^Edit · (BOC-\S+)$/, (m) => "កែប្រែ · " + m[1]], [/^Remove (BOC-\S+)\?$/, (m) => "លុប " + m[1] + "?"], [/^(BOC-\S+) removed$/, (m) => "បានលុប " + m[1]]
 );
@@ -2093,7 +2102,7 @@ Object.assign(window.GID_KM, { "Send in GID Chat": "ផ្ញើក្នុង 
   "Post it in the group Daily executive report": "បង្ហោះក្នុងក្រុម Daily executive report",
   "The system makes this group: MD, System Admin, QS and project managers. The message has a button that opens the report.": "ប្រព័ន្ធបង្កើតក្រុមនេះដោយខ្លួនឯង៖ MD, System Admin, QS និងអ្នកគ្រប់គ្រងគម្រោង។ សារមានប៊ូតុងសម្រាប់បើករបាយការណ៍។",
   "Only the MD, System Admin, QS and project managers can open this report, also when other people are in the chat.": "មានតែ MD, System Admin, QS និងអ្នកគ្រប់គ្រងគម្រោងប៉ុណ្ណោះដែលអាចបើករបាយការណ៍នេះ ទោះបីមានអ្នកផ្សេងនៅក្នុងការជជែកក៏ដោយ។" });
-// v148 Site forms (RFI, RFA)
+// v150 Site forms (RFI, RFA)
 Object.assign(window.GID_KM, {
   "Site forms": "ទម្រង់ការដ្ឋាន", "Site forms (RFI, RFA)": "ទម្រង់ការដ្ឋាន (RFI, RFA)", "Site form": "ទម្រង់ការដ្ឋាន",
   "Questions and approvals on a real A4 paper: fill it in here, print it, hand it over, and save the signed paper when it comes back.": "សំណួរ និងការអនុម័តលើក្រដាស A4 ពិតប្រាកដ៖ បំពេញនៅទីនេះ បោះពុម្ព ប្រគល់ឱ្យគេ ហើយរក្សាទុកក្រដាសដែលបានចុះហត្ថលេខាពេលត្រឡប់មកវិញ។",

@@ -1,5 +1,5 @@
--- Takes update-v148.sql back: nobody can reach the Site forms (RFI, RFA) any more. The forms themselves stay in the database (nothing is lost);
--- running update-v148.sql again opens them again. Put version 147 of the app online first.
+-- Takes update-v150.sql back: nobody can reach the Site forms (RFI, RFA) any more. The forms themselves stay in the database (nothing is lost);
+-- running update-v150.sql again opens them again. Put version 149 of the app online first.
 do $$
 declare p record;
 begin

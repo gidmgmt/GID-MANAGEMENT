@@ -1,4 +1,4 @@
--- GID Management System - update for version 148: Site forms, RFI and RFA with the A4 paper (asked and approved by Jack, 29 Dec 2026).
+-- GID Management System - update for version 150: Site forms, RFI and RFA with the A4 paper (asked and approved by Jack, 29 Dec 2026).
 -- One new table, site_forms. The paper goes out to the client, consultant or contractor, is filled in by hand and comes back signed:
 -- rounds keeps every trip of the paper (who took it, when, what they answered, the photo of the signed paper). Nothing is ever deleted.
 -- Who: everybody who is signed in can read (like the other tables). Site, design, technical staff, PMs, the Document Controller,
@@ -6,8 +6,8 @@
 --   * only the PM of the project or the MD lets a form pass "PM to check";
 --   * a paper that comes back needs the photo or scan of the signed paper;
 --   * a trip that is finished, the number, the project and the person who asked never change; a finished form is closed for changes.
--- Needs update-v29.sql (numbers), update-v46.sql (close-out), update-v123.sql (roles) and update-v142.sql (counting). Run it BEFORE version 148
--- of the app goes online. Safe to run twice. To go back: supabase/undo-v148.sql.
+-- Needs update-v29.sql (numbers), update-v46.sql (close-out), update-v123.sql (roles) and update-v142.sql (counting). Run it BEFORE version 150
+-- of the app goes online. Safe to run twice. To go back: supabase/undo-v150.sql.
 do $$
 begin
   if to_regprocedure('public.gid_req_roles()') is null or to_regprocedure('private.gid_number()') is null or to_regprocedure('private.count_changes()') is null

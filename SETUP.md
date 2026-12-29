@@ -168,14 +168,22 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
-## Version 148
+## Version 150
 - **Site forms: RFI and RFA with a real A4 paper** (asked by Jack). New menu item **Site forms** with three lists: RFI (a question), RFA (approval of a material, sample or method) and **Papers outside** (every printed form that is not back yet, the most late first). The same lists are on each project page.
 - How it goes: site or design staff fill the form, read their own A4 page and confirm it. The project manager checks it. The A4 paper is printed, handed to the client, consultant or contractor, filled in by hand and signed. When it comes back, the answer is typed in and the **photo or scan of the signed paper is required**. "Revise" or "needs more" starts the next revision; every trip of the paper is kept.
 - The page on the screen and the PDF are the same A4 page, in English or Khmer. A long text gets smaller so the form stays on one page; photos and signed papers follow on their own pages.
 - An RFI can also be answered inside GID by the design team, without paper. An answer that changes the cost can start a variation with one tap.
 - Alerts go to the next person. A late paper is reminded every 3 days. Procurement sees a warning when a material of the project has an RFA that is not approved yet (it does not block the order).
 - Khmer lines in all PDFs now keep the same width as on the screen.
-- Order: run `supabase/update-v148.sql`, deploy the Edge Function `gid-daily` again (the daily report also lists forms that wait), then version 148 online. To go back: `supabase/undo-v148.sql`.
+- Order: run `supabase/update-v150.sql`, deploy the Edge Function `gid-daily` again (the daily report also lists forms that wait), then version 150 online. To go back: `supabase/undo-v150.sql`.
+
+## Version 149
+- **Team composition and schedule on the Bidding org charts, only when you want it.** After saving a new chart, GID asks: **Org chart only**, or **Org chart and team schedule**. The button **Add team schedule** on the chart adds it later, and **Take the schedule off** removes the page again (the months are kept).
+- Pick the start month and the project length (up to 24 months). GID fills in each person from the position: site team full time, PM 3 days a week, MD on call, and so on. Change how often somebody is at site, tap a month to switch it on or off, or drag along the row with a mouse.
+- It prints as a second A3 page in the English and Khmer PDF, with the people at site each month and the man-months (a full month = 6 working days a week). More than 24 people go on to a next page.
+- It is only a page for the tender. Nobody gets an alert and nothing goes to the calendar.
+- Database: run `supabase/update-v149.sql` first (undo: `undo-v149.sql`).
+
 ## Version 147
 - **Bidding org charts show a phone number under each position**, on the screen and in the English and Khmer PDF.
 - The number comes from the staff list. If one is wrong, tap the person on the chart, or press **Phone numbers**, and correct it. The change is for that chart only; the staff list stays the same (HR corrects that one in **People**).
