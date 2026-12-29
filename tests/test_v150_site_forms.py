@@ -84,7 +84,7 @@ async def run(br, phone):
     check(P["n"] == 3 and not P["over"] and P["lines"] >= 2, "a long question stays on one A4 page, photos on the next two pages", P)
     check(abs(P["ratio"] - 210 / 297) < .01 and P["side"] <= 1, "the page on the screen has the A4 shape, no sideways scroll", P)
     check("Beam and duct" in P["text"] and "please fill in by hand" in P["text"] and "Page 1 of 3" in P["text"], "it shows what was typed and the empty answer box")
-    check(len(await pg.evaluate(DB + ".site_forms")) == 3, "nothing is saved before the check")
+    check(len(await pg.evaluate(DB + ".site_forms")) == 7, "nothing is saved before the check")
     await pg.locator("#modal").click(position={"x": 3, "y": 3}); check(await pg.locator("#fx-go").count() == 1, "a tap outside does not close the check")
     await b(pg, "Back to edit"); check(await pg.input_value("#mform [name=body]") == LONG and await pg.locator("#mform .evlist .ph").count() == 7, "Back to edit keeps the text and the photos")
     await pg.click("#mform button[type=submit]"); await pg.wait_for_selector("#fx-go"); await go(pg)

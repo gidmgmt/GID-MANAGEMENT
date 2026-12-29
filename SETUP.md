@@ -168,6 +168,16 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 151
+- **Three more Site forms: INS, SI and EOT** (asked by Jack), with the same A4 paper steps as RFI and RFA. The menu **Site forms** now has RFI, RFA, INS, SI, EOT, Papers outside and Checklists.
+- **INS, inspection request:** choose the kind of work and the right checklist opens (18 lists). The QA/QC inspector or the PM checks each line on the phone: OK, Not OK, Not needed. Not OK needs a note and a photo, and goes back to site. When all is OK, the paper goes to the client or consultant with GID's column filled in and theirs empty. Site sees a red "Do not cover yet" until the signed paper is back, then a green "OK to cover". If the client fails it, only the wrong lines are checked again.
+- **SI, site instruction:** the client says something on site, by phone or in a meeting. Write it down, the PM says if it changes the cost or the time, and the client signs. One tap then starts a variation (signed paper attached) or an EOT.
+- **EOT, extension of time:** the PM or a QS records the delay. GID finds the proof by itself (rain and problems in the site reports, late answers, site instructions, variations). The QS counts the days and the cost, the MD approves, the client answers on the paper, and the PM moves the project finish date with one tap. The client must be told within 28 days; change this in **Project settings** if a contract says something else. From 7 days before, the PM, the QS and the MD get a warning.
+- **Checklists:** the QA/QC inspector, the MD and the System Admin can change a list, add one or stop using one. Up to 14 lines, so it fits on one A4 page.
+- Site and design staff do not see EOTs while prices are hidden for them, because the paper shows the cost.
+- QA/QC → Inspections now leads to INS. The old inspections stay there to read. INS also counts in the Schedule, the weekly report and the daily report.
+- Order: run `supabase/update-v151.sql`, deploy the Edge Function `gid-daily` again, then version 151 online. To go back: `supabase/undo-v151.sql`.
+
 ## Version 150
 - **Site forms: RFI and RFA with a real A4 paper** (asked by Jack). New menu item **Site forms** with three lists: RFI (a question), RFA (approval of a material, sample or method) and **Papers outside** (every printed form that is not back yet, the most late first). The same lists are on each project page.
 - How it goes: site or design staff fill the form, read their own A4 page and confirm it. The project manager checks it. The A4 paper is printed, handed to the client, consultant or contractor, filled in by hand and signed. When it comes back, the answer is typed in and the **photo or scan of the signed paper is required**. "Revise" or "needs more" starts the next revision; every trip of the paper is kept.

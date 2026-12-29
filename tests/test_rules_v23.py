@@ -200,7 +200,7 @@ async def main():
         f_st = lambda fid: data(f"return d.defects.find((x) => x.id === '{fid}').status")
         await as_user("s28", "qaqc")
         await pg.click(".tabs .tab >> text=Inspections"); await pg.wait_for_timeout(250)
-        check(await pg.locator(".main .btn", has_text="New inspection").count() == 1, "5 structural engineer can still raise an inspection")
+        check(await pg.locator(".main .btn", has_text="Open the inspections (INS)").count() == 1, "5 structural engineer goes to the INS forms (v151)")
         await pg.locator("table.list tbody tr", has_text="Banking hall").first.click(); await pg.wait_for_timeout(350)
         check(await has_btn("Passed") == 0 and await has_btn("Failed") == 0, "5 structural engineer cannot pass / fail an inspection")
         await as_user("s29", "qaqc"); await pg.click(".tabs .tab >> text=Inspections"); await pg.wait_for_timeout(250)

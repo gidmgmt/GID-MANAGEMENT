@@ -144,6 +144,11 @@
     // v150 site forms: waiting for the PM, for the design team, or a paper that is late with the client / consultant / contractor
     t("site_forms").forEach((f) => { const last = list(f.rounds).slice(-1)[0] || {}, name = f.form_type + " · " + (f.subject || "");
       if (f.status === "PM to check") wait(name, f.project_id, 0, lastAt(f), "PM", names(pmOf(f.project_id)), f.form_no);
+      // v151: INS waits for the QA/QC check, EOT for the QS, the MD, then the PM
+      if (f.status === "GID to check") wait(name, f.project_id, 0, lastAt(f), "QA/QC", "", f.form_no);
+      if (f.status === "QS to count") wait(name, f.project_id, 0, lastAt(f), "QS", who.QS, f.form_no);
+      if (f.status === "MD to approve") wait(name, f.project_id, 0, lastAt(f), "MD", who.MD, f.form_no);
+      if (f.status === "PM to confirm") wait(name + " (new finish date)", f.project_id, 0, lastAt(f), "PM", names(pmOf(f.project_id)), f.form_no);
       if (f.status === "With design team") wait(name, f.project_id, 0, lastAt(f), "Design team", "", f.form_no);
       if (f.status === "Paper outside" && f.due_date && day10(f.due_date) < day) wait(name + " (paper is late)", f.project_id, 0, last.out_on ? last.out_on + "T05:00:00Z" : lastAt(f), last.to || "Client", last.name || "", f.form_no); });
     const claimName = (c) => (c.claim_type === "Milestone" ? "Milestone " : "IPC ") + (c.ipc_no || "");
@@ -198,8 +203,10 @@
     const drawings = answered.map((d) => drawRow(d, "Client: " + (ANS[String(d.client_status).slice(0, 1)] || d.client_status), d.client_comment || "")).concat(sentOut.filter((d) => !answered.includes(d)).map((d) => drawRow(d, "Sent to client today", d.transmittal_no || "")))
       .concat(docs.filter((d) => d.status === "In review").map((d) => drawRow(d, "Waiting for approval", "PM, QS or MD"))).concat(withClient.filter((d) => idx(day) - idx(d.sent_at) >= 7).map((d) => drawRow(d, "With client " + (idx(day) - idx(d.sent_at)) + " days", "Remind the client")))
       .concat(docs.filter((d) => ["Draft", "In review"].includes(d.status) && d.due_date && day10(d.due_date) < day).map((d) => drawRow(d, "Late " + plural(idx(day) - idx(d.due_date), "day"), nm(d.owner_id))));
-    const defects = t("defects"), openDef = defects.filter((d) => !["Closed", "Cancelled"].includes(d.status)), insp = t("inspections"), safe = t("safety");
+    const defects = t("defects"), openDef = defects.filter((d) => !["Closed", "Cancelled"].includes(d.status)), safe = t("safety");
     const safeNew = safe.filter((s) => fresh(s.created_at, s.rec_date)), accident = (s) => ["Incident", "Near miss"].includes(s.rec_type);
+    // inspections: the old QA/QC records and the INS papers (v151)
+    const insp = t("inspections").concat(t("site_forms").filter((f) => f.form_type === "INS" && f.status !== "Cancelled").map((f) => { const back = f.answered_on && list(f.rounds).slice(-1)[0] || {}; return { insp_date: (f.details || {}).on || f.due_date, result: /^Passed/.test(f.status) ? "Passed" : f.status === "To correct" ? "Failed" : "Open", checked_at: back.back_on ? back.back_on + "T05:00:00Z" : "" }; }));
     const inspNow = insp.filter((i) => day10(i.insp_date) === day || fresh(i.checked_at, "") && i.checked_at);
     const quality = { inspections: inspNow.length, passed: inspNow.filter((i) => /pass/i.test(i.result || "")).length, failed: inspNow.filter((i) => /fail/i.test(i.result || "")).length, defectsNew: defects.filter((d) => fresh(d.created_at, "")).length, defectsClosed: defects.filter((d) => d.closed_at && fresh(d.closed_at, "")).length, defectsOpen: openDef.length, defectsLate: openDef.filter(late).length,
       toolbox: safeNew.filter((s) => s.rec_type === "Toolbox talk").length + new Set(site.filter((d) => d.session === "Morning" && today(d) && String(d.safety_note || "").trim() && !nothing(d.safety_note)).map((d) => d.project_id || d.id)).size,

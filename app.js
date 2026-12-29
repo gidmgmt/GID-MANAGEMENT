@@ -430,7 +430,7 @@
   const LEVELS = ["none", "view", "own", "edit", "approve", "admin"];
   const MODULE_NAMES = { requests: "Requests & Approvals", people: "People", projects: "Projects & Tasks", daily: "Daily reports", docs: "Document Control", cost: "Cost & Claims",
     procurement: "Procurement", finance: "Finance", qaqc: "QA/QC & Snags", safety: "Safety", dashboard: "Management Dashboard", stock: "Stock",
-    forms: "Site forms (RFI, RFA)", vo: "Variations", subs: "Subcontractors", handover: "Testing & Handover", svr: "Site visits (SVR)", schedule: "Schedule & Meetings" };
+    forms: "Site forms", vo: "Variations", subs: "Subcontractors", handover: "Testing & Handover", svr: "Site visits (SVR)", schedule: "Schedule & Meetings" };
   const LEVEL_HELP = { none: "Hidden: the module is not in the menu", view: "See all records (in their projects), change nothing", own: "Create and see only their own records",
     edit: "Create and update records", approve: "Edit, plus approve or reject", admin: "Full control, including settings and deleting" };
   const LEVEL_PLAIN = { none: "hidden", view: "see all", own: "own records only", edit: "edit", approve: "approve", admin: "full control" };
@@ -449,7 +449,7 @@
     if (mod === "people" && hasTag(u, "HR")) best = "admin";
     if (mod === "procurement" && (hasTag(u, "PROC") || groupsOf(u).includes("QS"))) best = "admin"; // v51: QS full procurement access
     if ((mod === "docs" || mod === "forms") && hasTag(u, "DOC")) best = "admin";
-    if (mod === "forms" && hasTag(u, "PROC") && LEVEL[best] < LEVEL.edit) best = "edit"; // v150: procurement prepares RFAs
+    if (mod === "forms" && (hasTag(u, "PROC") || hasTag(u, "QAQC") || groupsOf(u).includes("QS")) && LEVEL[best] < LEVEL.edit) best = "edit"; // v150: procurement prepares RFAs
     if (mod === "schedule" && (hasTag(u, "HR") || hasTag(u, "BACKUPADMIN") || hasTag(u, "MD"))) best = "admin";
     if (mod === "schedule" && LEVEL[best] < LEVEL.own) best = "own"; // everyone keeps their own diary, even if a group is set lower
     return best;
@@ -2046,7 +2046,7 @@
     const prev = liveWeekly().filter((w) => w.project_id === p.id && w.week_start < ws).sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))[0];
     const scopes = scopesOf(p);
     const sat = db.safety.filter((s) => s.project_id === p.id && s.rec_date >= ws && s.rec_date <= we);
-    const insp = db.inspections.filter((i) => i.project_id === p.id && i.insp_date >= ws && i.insp_date <= we);
+    const insp = insRows().filter((i) => i.project_id === p.id && i.insp_date >= ws && i.insp_date <= we);
     const inWeek = (iso) => { const d = iso ? dateInPP(iso) : ""; return d >= ws && d <= we; };
     // photos: the 6 newest photos of the week (end of day first, then the others), newest first
     const photos = [];
@@ -2649,7 +2649,12 @@
       case "staff": return [r.id].concat(ids("MD"), ids("SYSADMIN"));
       case "variations": { const st = r.status; return [r.raised_by, pm(pid)].concat(st === "Raised" ? grp("QS") : [], st === "PM checked" ? ids("MD") : [], VO_OK.includes(st) ? grp("QS").concat(ids("MD")) : []); }
       case "sub_payments": { const k = byId("sub_contracts", r.contract_id) || {}; return [pm(k.project_id)].concat(r.status === "Claimed" || r.status === "Paid" ? grp("QS") : [], r.status === "PM approved" ? grp("FIN") : [], ids("MD").filter(() => r.status === "PM approved")); }
-      case "site_forms": { const st = r.status, late = st === "Paper outside" && r.reminded_at, ok = st === "A Approved" || st === "B Approved with comments";
+      case "site_forms": if (["INS", "SI", "EOT"].includes(r.form_type)) { const st = r.status, T1 = r.form_type, pms = projectPMs(pid), who = [r.raised_by].concat(pms.length ? pms : ids("MD")), late = st === "Paper outside" && r.reminded_at;
+        if (T1 === "INS") who.push(...(st === "GID to check" ? ids("QAQC") : []), ...(FX_GOOD.includes(st) || st === "To correct" ? team(pid, "SITE") : []));
+        if (T1 === "SI") who.push(...(st === "Ready to hand over" || late ? ids("DOC") : []), ...(fxDone(r) ? team(pid, "SITE").concat(grp("QS")) : []));
+        if (T1 === "EOT") who.push(...grp("QS"), ...(st === "MD to approve" || r.reminded_at || FX_END.includes(st) ? ids("MD") : []), ...(st === "Ready to hand over" || late ? ids("DOC") : []));
+        return who.filter((x) => fxSee(byId("staff", x), T1)); }
+      { const st = r.status, late = st === "Paper outside" && r.reminded_at, ok = st === "A Approved" || st === "B Approved with comments";
         return [r.raised_by].concat(projectPMs(pid), projectPMs(pid).length ? [] : ids("MD"), st === "Ready to hand over" || late ? ids("DOC") : [], st === "With design team" ? fxDesigners(pid) : [], st === "Answered" || ok ? team(pid, "SITE") : [], ok || st === "D Rejected" ? ids("PROC") : []); }
       case "tests": return [r.tested_by, pm(pid)].concat(r.result === "Fail" ? ids("MD") : []);
       case "warranties": case "handover_items": return [pm(pid)];
@@ -2939,16 +2944,27 @@
       }
       case "site_forms": {
         const ref = fxNo(r), t = cut(r.subject, 160), last = fxLast(r) || {}, pms = projectPMs(r.project_id), raiser = (to) => to === r.raised_by, docs = ids_("DOC"), h = lastHist(r) || {}, note = h.note ? cut(h.note, 300) : "";
-        const due = r.due_date && !fxDone(r) ? (r.form_type === "RFI" ? "Answer needed by " : "Paper back by ") + dLong(r.due_date) : "", base = { ref, due, body: t };
+        const due = r.due_date && !fxDone(r) ? (r.form_type === "RFI" ? "Answer needed by " : r.form_type === "INS" && !fxOut(r) ? "Inspect on " : r.form_type === "EOT" && !(r.rounds || []).length ? "Tell the client by " : "Paper back by ") + dLong(r.due_date) : "", base = { ref, due, body: t };
         const is = (o) => M(Object.assign({}, base, o));
         if (!isNew && !changed(b, r, "status")) {
+          if (changed(b, r, "reminded_at") && r.reminded_at && !fxOut(r)) { const n = dayIdx(r.due_date) - dayIdx(today()); return pick(() => is({ kind: "action", title: `${ref} · ${n < 0 ? "The time to tell the client has passed" : n === 0 ? "Last day to tell the client" : fxDaysTxt(n) + " left to tell the client"}`, title_km: `${ref} · ${n < 0 ? "ហួសពេលជូនដំណឹងដល់ម្ចាស់គម្រោង" : n === 0 ? "ថ្ងៃចុងក្រោយដើម្បីជូនដំណឹងដល់ម្ចាស់គម្រោង" : "នៅសល់ " + n + " ថ្ងៃដើម្បីជូនដំណឹងដល់ម្ចាស់គម្រោង"}` })); }
           if (changed(b, r, "reminded_at") && r.reminded_at) { const n = fxDays(last); return pick(() => is({ kind: "action", title: `${ref} · The paper is late, ${fxDaysTxt(n)} outside: please chase it`, title_km: `${ref} · ក្រដាសយឺត បាន ${n} ថ្ងៃនៅខាងក្រៅ៖ សូមតាមដាន`, body: [t, "With " + (last.name || "") + " (" + (last.to || "") + ")"].join(" · ") })); }
           return null;
         }
-        const st = r.status;
+        const st = r.status, T1 = r.form_type, km1 = { INS: "ការត្រួតពិនិត្យ", SI: "ការណែនាំនៅការដ្ឋាន", EOT: "ការបន្ថែមពេលវេលា" }[T1], d1 = r.details || {}, qs1 = grp_("QS"), md1 = ids_("MD"), pm1 = (to) => pms.includes(to) || (!pms.length && md1.includes(to));
+        const act1 = (yes, a, ak, i, ik) => pick((to) => is(yes(to) ? { kind: "action", title: `${ref} · ${a}`, title_km: `${ref} · ${ak}`, body: [note, t].filter(Boolean).join(" · ") } : { title: `${ref} · ${i}`, title_km: `${ref} · ${ik}` }));
+        if (st === "GID to check") return act1((to) => ids_("QAQC").includes(to) || pm1(to), `Please check with the list, inspection on ${dLong(d1.on)} ${d1.at || ""}`, `សូមពិនិត្យតាមបញ្ជី ការត្រួតពិនិត្យនៅថ្ងៃ ${dLong(d1.on)} ${d1.at || ""}`, "Inspection asked by " + staffName(r.raised_by), "ការត្រួតពិនិត្យស្នើដោយ " + staffName(r.raised_by));
+        if (st === "PM to check" && T1 === "SI") return act1(pm1, "New site instruction: does it change the cost or the time?", "ការណែនាំថ្មី៖ តើប៉ះពាល់ដល់តម្លៃ ឬពេលវេលាទេ?", "New site instruction", "ការណែនាំថ្មីនៅការដ្ឋាន");
+        if (st === "QS to count") return act1((to) => qs1.includes(to), r.answer_code === "MP" ? "The client wants more proof" : "Please count the days and the cost", r.answer_code === "MP" ? "ម្ចាស់គម្រោងត្រូវការភស្តុតាងបន្ថែម" : "សូមគណនាចំនួនថ្ងៃ និងថ្លៃ", "Delay recorded", "បានកត់ត្រាការយឺតយ៉ាវ");
+        if (st === "MD to approve") return act1((to) => md1.includes(to), `Please approve: ${fxDaysTxt(d1.days || 0)} more time`, `សូមអនុម័ត៖ ពេលវេលាបន្ថែម ${d1.days || 0} ថ្ងៃ`, "Days and cost counted", "បានគណនាចំនួនថ្ងៃ និងថ្លៃ");
+        if (st === "PM to confirm") return act1(pm1, `The client granted ${fxDaysTxt(last.got || 0)}: move the finish date`, `ម្ចាស់គម្រោងឱ្យ ${last.got || 0} ថ្ងៃ៖ សូមប្តូរថ្ងៃបញ្ចប់`, `The client granted ${fxDaysTxt(last.got || 0)}`, `ម្ចាស់គម្រោងឱ្យ ${last.got || 0} ថ្ងៃ`);
+        if (st === "Ready to hand over" && T1 === "INS") return act1(raiser, "GID check passed: print the paper for the inspection", "GID បានពិនិត្យហើយ៖ សូមបោះពុម្ពក្រដាសសម្រាប់ការត្រួតពិនិត្យ", "GID check passed", "GID បានពិនិត្យហើយ");
+        if (st === "To correct" && T1 === "INS") return pick((to) => is({ kind: raiser(to) ? "rejected" : "info", title: `${ref} · ${r.answer_code === "F" ? "Failed" : "Not OK"}: correct it, do not cover`, title_km: `${ref} · ${r.answer_code === "F" ? "មិនឆ្លងកាត់" : "មិនទាន់ល្អ"}៖ សូមកែ កុំទាន់បិទបាំង`, body: [note, t].filter(Boolean).join(" · ") }));
+        if (km1 && fxDone(r) && st !== "Cancelled") { const ok1 = FX_GOOD.includes(st), w1 = T1 === "INS" ? ["OK to cover", "អាចបិទបាំងបាន"] : T1 === "SI" ? (ok1 ? ["you can do the work", "អាចធ្វើការបាន"] : ["do not do the work", "កុំធ្វើការងារនេះ"]) : ok1 ? ["finish date moved to " + dLong(d1.moved_to), "ថ្ងៃបញ្ចប់ថ្មី " + dLong(d1.moved_to)] : ["the finish date stays", "ថ្ងៃបញ្ចប់នៅដដែល"];
+          return pick((to) => is({ kind: raiser(to) ? (ok1 ? "approved" : "rejected") : "info", title: `${ref} · ${st}: ${w1[0]}`, title_km: `${ref} · ${KMW(st)}៖ ${w1[1]}`, body: [t, r.answer ? cut(r.answer, 300) : ""].filter(Boolean).join(" · ") })); }
         if (st === "PM to check") return pick((to) => pms.includes(to) || (!pms.length && ids_("MD").includes(to)) ? is({ kind: "action", title: `${ref} · Please check before the paper goes out`, title_km: `${ref} · សូមពិនិត្យមុនពេលក្រដាសចេញ` }) : is({ title: `${ref} · New ${r.form_type} from ${staffName(r.raised_by)}`, title_km: `${ref} · ${r.form_type} ថ្មីពី ${staffName(r.raised_by)}` }));
         if (st === "With design team") return pick((to) => fxDesigners(r.project_id).includes(to) && !raiser(to) ? is({ kind: "action", title: `${ref} · Site has a question for the design team`, title_km: `${ref} · ការដ្ឋានមានសំណួរសម្រាប់ក្រុមរចនា` }) : is({ title: `${ref} · Sent to the design team`, title_km: `${ref} · បានបញ្ជូនទៅក្រុមរចនា` }));
-        if (st === "Ready to hand over") return pick((to) => docs.includes(to) || (r.form_type === "RFI" && raiser(to)) ? is({ kind: "action", title: `${ref} · Checked: print the paper and hand it over`, title_km: `${ref} · បានពិនិត្យ៖ សូមបោះពុម្ពក្រដាស ហើយប្រគល់` }) : is({ kind: raiser(to) ? "approved" : "info", title: `${ref} · Checked, the paper can go out`, title_km: `${ref} · បានពិនិត្យ ក្រដាសអាចចេញបាន` }));
+        if (st === "Ready to hand over") return pick((to) => docs.includes(to) || (["RFI", "SI"].includes(T1) && raiser(to)) ? is({ kind: "action", title: `${ref} · Checked: print the paper and hand it over`, title_km: `${ref} · បានពិនិត្យ៖ សូមបោះពុម្ពក្រដាស ហើយប្រគល់` }) : is({ kind: raiser(to) ? "approved" : "info", title: `${ref} · Checked, the paper can go out`, title_km: `${ref} · បានពិនិត្យ ក្រដាសអាចចេញបាន` }));
         if (st === "Paper outside") return pick(() => is({ title: `${ref} · Paper handed over to ${last.name || ""} (${last.to || ""})`, title_km: `${ref} · បានប្រគល់ក្រដាសទៅ ${last.name || ""} (${KMW(last.to)})` }));
         if (st === "To correct") { const w = r.answer_code === "C" ? ["Came back with C: correct it and send again", "ត្រឡប់មកវិញជាមួយ C៖ សូមកែ ហើយដាក់ម្តងទៀត"] : r.answer_code === "More" ? ["They need more information", "គេត្រូវការព័ត៌មានបន្ថែម"] : r.answer_code === "Again" ? ["The question goes out again", "សំណួរនឹងចេញម្តងទៀត"] : ["Given back to correct", "ត្រូវបានបញ្ជូនមកវិញដើម្បីកែ"];
           return pick((to) => is({ kind: raiser(to) ? "rejected" : "info", title: `${ref} · ${w[0]}`, title_km: `${ref} · ${w[1]}`, body: [note, t].filter(Boolean).join(" · ") })); }
@@ -5487,7 +5503,7 @@
     db.purchase_orders.filter((p) => p.status === "Ordered" && groupsOf(u).includes("SITE") && inScope(u, p.project_id))
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u, d) && inScope(u, d.project_id)).forEach((d) => todo.push({ kind: "Approve document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
-    db.site_forms.filter((f) => fxTurn(u, f) && inScope(u, f.project_id)).forEach((f) => todo.push({ kind: { "PM to check": "Check " + f.form_type, "To correct": "Correct " + f.form_type, "With design team": "Answer RFI", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late", Answered: "Read the answer" }[f.status] || f.form_type, text: fxNo(f) + " " + f.subject, sub: projLabel(f.project_id) + (f.due_date ? " · " + fmtDate(f.due_date) : ""), go: () => openForm(f) }));
+    db.site_forms.filter((f) => fxTurn(u, f) && inScope(u, f.project_id)).forEach((f) => todo.push({ kind: { "PM to check": "Check " + f.form_type, "To correct": "Correct " + f.form_type, "With design team": "Answer RFI", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late", Answered: "Read the answer", "GID to check": "Check INS", "QS to count": "Count EOT", "MD to approve": "Approve EOT", "PM to confirm": "Confirm finish date" }[f.status] || f.form_type, text: fxNo(f) + " " + f.subject, sub: projLabel(f.project_id) + (f.due_date ? " · " + fmtDate(f.due_date) : ""), go: () => openForm(f) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "Client claim", text: `${projLabel(c.project_id)} ${claimRef(c)}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · Deadline " + fmtDate(i.due_date), go: () => openInvoice(i) }));
     db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · Deadline " + fmtDate(t.due_date), go: () => openTask(t) }));
@@ -6176,7 +6192,8 @@
       { name: "location", label: "City / province", value: p.location || "" }
     ].concat(pmF, [
       { name: "start_date", label: "Start", type: "date", value: p.start_date || "" }, { name: "end_date", label: "Finish", type: "date", value: p.end_date || "" },
-      { name: "contract_value", label: "Contract value (USD)", type: "number", value: p.contract_value == null ? "" : p.contract_value }
+      { name: "contract_value", label: "Contract value (USD)", type: "number", value: p.contract_value == null ? "" : p.contract_value },
+      { name: "eot_days", label: "Days to tell the client about a delay (EOT)", type: "number", value: p.eot_days || 28, help: "Look in the contract. 28 days is common." }
     ]), async (v) => {
       if (!canEditProject(me(), p)) throw new Error("Only the MD, QS, the System Admin or the project's PM can change the project settings.");
       // v48: correct the project code; only the name part changes, the number stays (a code without a GID number gets the next one)
@@ -6189,11 +6206,12 @@
       if (!canChangePM(me())) delete v.pm_id;
       if (v.end_date && v.start_date && v.end_date < v.start_date) throw new Error("The finish date is before the start date.");
       v.contract_value = v.contract_value === "" ? null : Number(v.contract_value);
+      v.eot_days = Number(v.eot_days) || 28; if (v.eot_days < 1 || v.eot_days > 365 || v.eot_days % 1) throw new Error("Write the days for a delay as a number from 1 to 365."); if (!p.eot_days && v.eot_days === 28) delete v.eot_days;
       const changes = Object.keys(v).filter((k) => String(v[k] == null ? "" : v[k]) !== String(p[k] == null ? "" : p[k]));
       const moved = hasSitePin(p) ? Math.round(distanceM({ lat: Number(p.lat), lng: Number(p.lng) }, ll)) : null;
       if (!hasSitePin(p) || moved > 0) changes.push("site location");
       if (!changes.length) { toast("Nothing changed"); return; }
-      const label = { code: "code " + p.code + " → " + v.code, name: "name", client: "client", location: "city", pm_id: "PM", start_date: "start", end_date: "finish", contract_value: "contract value" };
+      const label = { code: "code " + p.code + " → " + v.code, name: "name", client: "client", location: "city", pm_id: "PM", start_date: "start", end_date: "finish", contract_value: "contract value", eot_days: "days for a delay" };
       await patch("projects", p.id, Object.assign(v, ll), p.code + " project settings changed: " + changes.map((k) => label[k] || k).join(", "));
       toast(v.code !== p.code ? "Project code changed to " + v.code : "Project settings saved");
     }, "Save settings", { extraHtml: (canChangePM(u) ? "" : `<p class="muted small">Project Manager: <b>${esc(staffName(p.pm_id))}</b>. Only the MD or the System Admin can change the PM.</p>`)
@@ -8096,14 +8114,6 @@
       ps.addEventListener("change", fill); fill();
     } });
   }
-  function newInspection(u) {
-    formModal("New inspection", [
-      { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: state.project }, { name: "title", label: "What is inspected", required: true },
-      { name: "area", label: "Area" }, { name: "discipline", label: "Discipline", type: "select", options: QA_DISC },
-      { name: "insp_date", label: "Date", type: "date", value: today() }, { name: "notes", label: "Checklist notes", type: "textarea" },
-      { name: "evidence", label: "Photos or files", type: "evidence", required: true, requiredMsg: "Attach at least one photo, image or PDF (for example the checklist or drawing).", help: "Required. Photo of the work, the signed checklist or the drawing." }
-    ], async (v) => { v.evidence = await storeEvidence(v.evidence, "inspection"); await save("inspections", Object.assign(v, { inspector_id: u.id, result: "Open", result_evidence: [] }), "Inspection: " + v.title); }, "Send inspection");
-  }
   function inspectionResult(i, result) {
     formModal((result === "Passed" ? "Passed" : "Failed") + " · " + i.title, [
       { name: "result_note", label: result === "Passed" ? "What was checked" : "What failed", type: "textarea", required: true },
@@ -8222,7 +8232,7 @@
     const T = tabs("qaqc", [["defects", "Defects (snag list)"], ["insp", "Inspections"]]);
     if (T.cur === "insp") {
       const rows = db.inspections.filter((i) => inScope(u, i.project_id)).filter(byProjectFilter).filter((i) => matchSearch(i, ["title", "area"])).sort((a, b) => String(b.insp_date).localeCompare(String(a.insp_date)));
-      return `<h1>QA/QC & Snags</h1>${T.html}${toolbar(u, { buttons: canRaiseQA(u) ? btn("New inspection", () => newInspection(u), "primary") : "" })}
+      return `<h1>QA/QC & Snags</h1>${T.html}<div class="fx-turn"><span>Inspections are now asked for in Site forms, with a checklist and an A4 paper for the client.</span><div class="fx-acts">${can(u, "forms", "view") ? btn("Open the inspections (INS)", () => { state.tab.forms = "INS"; location.hash = "forms"; }, "primary") : ""}</div></div><p class="muted small">The inspections made before are kept here.</p>${toolbar(u, {})}
         ${table([{ label: "Date", get: (i) => fmtDate(i.insp_date) }, { label: "Inspection", get: (i) => `<small>${esc(inspNo(i))}</small> <b>${esc(i.title)}</b>` }, { label: "Project", get: (i) => esc(projLabel(i.project_id)) },
           { label: "Inspector", get: (i) => esc(staffName(i.inspector_id)) }, { label: "Result", get: (i) => badge(i.result) }], rows, openInspection)}`;
     }
@@ -9934,7 +9944,7 @@
       { name: "evidence", label: "Photos or files (optional)", type: "evidence", help: "Client email, marked-up drawing or site photos" }
     ], async (x) => {
       const p = byId("projects", x.project_id);
-      x.evidence = await storeEvidence(x.evidence || [], "vo");
+      x.evidence = (pre.files || []).concat(await storeEvidence(x.evidence || [], "vo"));
       await save("variations", Object.assign(x, { vo_no: nextCode(db.variations, "vo_no", "VO-" + projShort(p) + "-"), status: "Raised", lines: [], markup_pct: 5, amount: 0, time_days: 0, client_evidence: [], raised_by: u.id,
         history: [{ at: nowIso(), by: u.id, action: "Raised", note: "" }] }), (r) => r.vo_no + " raised: " + r.title);
     }, "Raise variation", pre.id ? { draftId: pre.id } : undefined);
@@ -10345,29 +10355,42 @@
     return `<h1>Handover & warranty</h1><p class="muted">Test sheets with pass/fail, the handover pack for the client, and warranties with alerts 60 and 14 days before they end.</p>${toolbar(u, {})}${handoverBody(u, pids, state.project || null)}`;
   };
 
-  // ================= v150 SITE FORMS: RFI and RFA with the A4 paper (asked and approved by Jack) =================
+  // ================= v150 / v151 SITE FORMS: RFI, RFA, INS (inspection with checklist), SI (site instruction) and EOT (extension of time) with the A4 paper (asked and approved by Jack) =================
   // Every form has a hard copy for the client, consultant or contractor. GID fills in its part, the PM checks it, the A4 paper is printed and
   // handed over, they fill in the green box by hand and sign, and the signed paper comes back as a photo or scan (required). Every trip is kept.
   // The same A4 page is shown in the system and printed (fxPages), always one page for the form, photos on the next pages.
   // Before a form is sent, and before each step where something is typed, the person sees that A4 page and checks it (fxReview).
   const FX = {
     RFI: { name: "Request for information", use: "A question to the client, consultant or contractor about a drawing or the work.", days: 7, due: "Answer needed by" },
-    RFA: { name: "Request for approval", use: "A material, sample or method statement that needs approval before GID uses it.", days: 14, due: "Paper back by" }
+    RFA: { name: "Request for approval", use: "A material, sample or method statement that needs approval before GID uses it.", days: 14, due: "Paper back by" },
+    INS: { name: "Inspection request", use: "Work is ready and must be checked before it is covered. GID checks first with the checklist, then the client or consultant.", days: 1, due: "Inspect on" },
+    SI: { name: "Site instruction", use: "The client or consultant asks for something on site. Write it down and get it signed, so nobody forgets who asked.", days: 2, due: "Paper back by" },
+    EOT: { name: "Extension of time", use: "Work is late for a reason that is not GID's fault, so GID asks the client for more days.", days: 28, due: "Tell the client by" }
   };
   const FX_FLOW = {
     RFI: [["To correct", "Asked", "Site, design or PM"], ["PM to check", "PM checks", "Project Manager"], ["Ready to hand over", "Paper goes out", "Site, DC or PM"], ["Paper outside", "Paper comes back", "signed copy"], ["Answered", "Closed", "the person who asked"]],
     RFI2: [["To correct", "Asked", "Site, design or PM"], ["PM to check", "PM checks", "Project Manager"], ["With design team", "Design team answers", "no paper"], ["Answered", "Closed", "the person who asked"]],
-    RFA: [["To correct", "Prepared", "Site, design or PM"], ["PM to check", "PM checks", "Project Manager"], ["Ready to hand over", "Paper goes out", "DC or PM"], ["Paper outside", "Paper comes back", "signed, A B C or D"]]
+    RFA: [["To correct", "Prepared", "Site, design or PM"], ["PM to check", "PM checks", "Project Manager"], ["Ready to hand over", "Paper goes out", "DC or PM"], ["Paper outside", "Paper comes back", "signed, A B C or D"]],
+    INS: [["To correct", "Asked", "Site or PM"], ["GID to check", "GID checks first", "QA/QC or PM"], ["Ready to hand over", "Paper goes out", "to the inspection"], ["Paper outside", "Paper comes back", "passed or failed"]],
+    SI: [["To correct", "Written down", "Site or PM"], ["PM to check", "PM checks", "cost and time"], ["Ready to hand over", "Paper goes out", "Site, DC or PM"], ["Paper outside", "Paper comes back", "signed copy"]],
+    EOT: [["To correct", "Delay recorded", "PM or QS"], ["QS to count", "Days and cost", "QS"], ["MD to approve", "MD approves", "MD"], ["Ready to hand over", "Paper goes out", "DC or PM"], ["Paper outside", "Paper comes back", "days granted"], ["PM to confirm", "New finish date", "PM"]]
   };
   const FX_KINDS = ["Material", "Sample", "Method statement", "Other"], FX_TO = ["Client", "Consultant", "Contractor"], FX_HOW = ["By hand", "Left at the office", "By email or Telegram, they print it"];
   // what they can tick: [code, words, next status]
   const FX_RES = {
     RFI: [["Answered", "Answered", "Answered"], ["More", "They need more information", "To correct"]],
-    RFA: [["A", "A Approved", "A Approved"], ["B", "B Approved with comments", "B Approved with comments"], ["C", "C Revise and send again", "To correct"], ["D", "D Rejected", "D Rejected"]]
+    RFA: [["A", "A Approved", "A Approved"], ["B", "B Approved with comments", "B Approved with comments"], ["C", "C Revise and send again", "To correct"], ["D", "D Rejected", "D Rejected"]],
+    INS: [["P", "Passed", "Passed"], ["PC", "Passed with comments", "Passed with comments"], ["F", "Failed, inspect again", "To correct"]],
+    SI: [["Y", "Yes, this is our instruction", "Confirmed"], ["YC", "Yes, with the changes below", "Confirmed with changes"], ["N", "No, this is not our instruction", "Not confirmed"]],
+    EOT: [["G", "Granted, all days", "PM to confirm"], ["GP", "Granted, fewer days", "PM to confirm"], ["MP", "Send more proof", "QS to count"], ["R", "Refused", "Refused"]]
   };
-  const FX_END = ["Closed", "A Approved", "B Approved with comments", "D Rejected", "Cancelled"], FX_INSIDE = "GID design team", FX_REMIND_DAYS = 3;
+  const FX_NOTE = (code) => !["A", "P", "Y", "G"].includes(code); // these need no written words
+  const FX_CAUSE = ["Client gave access late", "Answer to an RFI came late", "Extra work or site instruction", "Heavy rain or flood", "Client's materials came late", "Stopped by the authorities", "Other"];
+  const FX_SAID = ["Said on site", "By phone", "In a meeting", "By message"], FX_START = ["After the signed paper is back", "At once, because it is urgent"];
+  const FX_GOOD = ["A Approved", "B Approved with comments", "Passed", "Passed with comments", "Confirmed", "Confirmed with changes", "Granted", "Granted in part"];
+  const FX_END = ["Closed", "Cancelled", "D Rejected", "Not confirmed", "Refused"].concat(FX_GOOD), FX_INSIDE = "GID design team", FX_REMIND_DAYS = 3;
   const fxDone = (f) => FX_END.includes(f.status), fxLast = (f) => (f.rounds || [])[(f.rounds || []).length - 1] || null, fxOut = (f) => f.status === "Paper outside";
-  const fxLate = (f) => !fxDone(f) && !!f.due_date && f.due_date < today(), fxDays = (t) => Math.max(0, dayIdx(today()) - dayIdx(t.out_on));
+  const fxLate = (f) => !fxDone(f) && f.status !== "PM to confirm" && !!f.due_date && f.due_date < today(), fxDays = (t) => Math.max(0, dayIdx(today()) - dayIdx(t.out_on));
   const fxRevNext = (f) => { const t = fxLast(f); return t ? Number(t.rev) + 1 : 0; };
   const fxNo = (f) => f.form_no + (Number(f.rev) ? " rev " + f.rev : "");
   const fxResText = (type, code) => ((FX_RES[type] || []).find((x) => x[0] === code) || [])[1] || code || "";
@@ -10375,13 +10398,18 @@
   const fxDaysTxt = (n) => n + (n === 1 ? " day" : " days");
   // ----- who may do what -----
   const fxTech = (u) => groupsOf(u).some((g) => ["SITE", "DESIGN", "ENG", "PM"].includes(g)) || isDC(u);
-  const fxMaker = (u, type) => !!u && can(u, "forms", "edit") && (fxTech(u) || (type === "RFA" && hasTag(u, "PROC")));
+  const fxIn = (u, g) => groupsOf(u).some((x) => g.includes(x));
+  // v151: INS and SI are written by site and technical staff, an EOT by the PM or a QS
+  const fxMaker = (u, type) => !!u && can(u, "forms", "edit") && (type === "EOT" ? fxIn(u, ["PM", "QS"]) || boss(u) : type === "INS" ? fxIn(u, ["SITE", "ENG", "PM"]) || isDC(u) || hasTag(u, "QAQC") : type === "SI" ? fxIn(u, ["SITE", "ENG", "PM"]) || isDC(u) : fxTech(u) || (type === "RFA" && hasTag(u, "PROC")));
+  // an EOT carries money, also on the signed scan: people who do not see prices do not see EOTs (the database checks it too)
+  const fxSee = (u, type) => type !== "EOT" || !priceBlocked(u);
+  const fxQa = (u, f) => !!u && (hasTag(u, "QAQC") || fxPM(u, f)), fxQs = (u) => !!u && (fxIn(u, ["QS"]) || boss(u)); // who passes the GID check, who counts days and cost
   const fxPM = (u, f) => !!u && (isPMof(u, f.project_id) || boss(u));
   const fxMine = (u, f) => fxMaker(u, f.form_type) && inScope(u, f.project_id);
-  const fxRun = (u, f) => !!u && (fxPM(u, f) || isDC(u) || (f.form_type === "RFI" && fxMine(u, f) && (f.raised_by === u.id || groupsOf(u).includes("SITE")))); // the paper out and back
+  const fxRun = (u, f) => !!u && (fxPM(u, f) || isDC(u) || (f.form_type === "INS" && hasTag(u, "QAQC")) || (["RFI", "INS", "SI"].includes(f.form_type) && fxMine(u, f) && (f.raised_by === u.id || groupsOf(u).includes("SITE")))); // the paper out and back
   const fxDesigners = (pid) => db.project_members.filter((m) => m.project_id === pid && groupsOf(byId("staff", m.staff_id) || { groups: "" }).includes("DESIGN")).map((m) => m.staff_id).concat(inGroup("DESIGN").filter((s) => hasTag(s, "HEAD")).map((s) => s.id));
   const fxDesign = (u, f) => !!u && (fxPM(u, f) || (f.raised_by !== u.id && (fxDesigners(f.project_id).includes(u.id) || (groupsOf(u).includes("ENG") && fxMine(u, f)))));
-  const fxEditable = (u, f) => (f.status === "To correct" && (fxMine(u, f) || fxPM(u, f))) || (f.status === "PM to check" && (f.raised_by === u.id || fxPM(u, f))) || (f.status === "Ready to hand over" && fxPM(u, f));
+  const fxEditable = (u, f) => (f.status === "To correct" && (fxMine(u, f) || fxPM(u, f))) || (f.status === "PM to check" && (f.raised_by === u.id || fxPM(u, f))) || (f.status === "GID to check" && (f.raised_by === u.id || fxQa(u, f))) || (f.status === "QS to count" && (f.raised_by === u.id || fxPM(u, f) || fxQs(u))) || (f.status === "Ready to hand over" && ["RFI", "RFA", "SI"].includes(f.form_type) && fxPM(u, f));
   // whose turn it is: used for "Waiting for you" and the My work list (the MD and the DC can do more steps than the ones listed for them)
   function fxTurn(u, f) {
     if (fxDone(f) || !u) return false;
@@ -10389,20 +10417,28 @@
     if (f.status === "PM to check") return pms.length ? pms.includes(u.id) : boss(u);
     if (f.status === "To correct" || f.status === "Answered") return raiser;
     if (f.status === "With design team") return fxDesigners(f.project_id).includes(u.id) && !raiser;
-    if (f.status === "Ready to hand over") return dc || (f.form_type === "RFI" && raiser) || (raiser && pms.includes(u.id));
-    if (fxOut(f)) return fxLate(f) && (dc || pms.includes(u.id) || (f.form_type === "RFI" && raiser));
+    if (f.status === "GID to check") return hasTag(u, "QAQC") || pms.includes(u.id);
+    if (f.status === "QS to count") return fxIn(u, ["QS"]);
+    if (f.status === "MD to approve") return hasTag(u, "MD");
+    if (f.status === "PM to confirm") return pms.length ? pms.includes(u.id) : boss(u);
+    if (f.status === "Ready to hand over" && f.form_type === "INS") return raiser;
+    if (f.status === "Ready to hand over") return dc || (["RFI", "SI"].includes(f.form_type) && raiser) || (raiser && pms.includes(u.id));
+    if (fxOut(f)) return fxLate(f) && (dc || pms.includes(u.id) || (f.form_type !== "RFA" && raiser));
     return false;
   }
   function fxWaiting(f) {
     if (fxDone(f)) return "Finished";
     const t = fxLast(f);
-    if (f.status === "PM to check") return projectPMs(f.project_id).map(staffName).slice(0, 2).join(", ") || "MD";
+    if (f.status === "GID to check") return "QA/QC inspector or PM";
+    if (f.status === "QS to count") return "Quantity surveyor";
+    if (f.status === "MD to approve") return "Managing Director";
+    if (f.status === "PM to check" || f.status === "PM to confirm") return projectPMs(f.project_id).map(staffName).slice(0, 2).join(", ") || "MD";
     if (f.status === "To correct" || f.status === "Answered") return staffName(f.raised_by);
     if (f.status === "With design team") return "Design team";
-    if (f.status === "Ready to hand over") return f.form_type === "RFI" ? staffName(f.raised_by) : "Document Controller";
+    if (f.status === "Ready to hand over") return ["RFI", "INS", "SI"].includes(f.form_type) ? staffName(f.raised_by) : "Document Controller";
     return t ? t.to + " · " + t.name : "";
   }
-  const fxAll = (u, pid) => db.site_forms.filter((f) => inScope(u, f.project_id) && (!pid || f.project_id === pid));
+  const fxAll = (u, pid) => db.site_forms.filter((f) => fxSee(u, f.form_type) && inScope(u, f.project_id) && (!pid || f.project_id === pid));
   // RFAs of a project that are not approved yet: procurement sees them before ordering
   const fxNotApproved = (pid) => db.site_forms.filter((f) => f.form_type === "RFA" && f.project_id === pid && (!fxDone(f) || f.status === "D Rejected") && (f.details || {}).kind !== "Method statement");
   const FX_GONE = "This form changed meanwhile. Open it again to check.";
@@ -10414,18 +10450,58 @@
     return patch("site_forms", cur.id, Object.assign({ history: (cur.history || []).concat([{ at: nowIso(), by: u.id, action, note: note || "" }]) }, p), cur.form_no + ": " + action);
   }
 
+  // ----- the checklists (v151): 18 standard ones in data.js; the QA/QC inspector, the MD and the System Admin change them (app_settings "ins_lists": { key: list }) -----
+  const canLists = (u) => !!u && (hasTag(u, "QAQC") || hasTag(u, "MD") || isSysAdmin(u)), FX_LINES = 14, FX_LINE = 80;
+  const listSaved = () => ((db.app_settings || []).find((x) => x.key === "ins_lists") || {}).value || {};
+  function insLists(all) {
+    const S = listSaved(), std = (window.GID.INS_LISTS || []).map((l) => Object.assign({}, l, S[l.k] || {}, { k: l.k, std: true })), own = Object.keys(S).filter((k) => !std.some((l) => l.k === k)).map((k) => Object.assign({}, S[k], { k }));
+    return std.concat(own).filter((l) => l && l.kind && Array.isArray(l.items) && l.items.length && (all || !l.off));
+  }
+  const fxOk = () => `<span class="notr">${window.I18N && I18N.lang === "km" ? FXT.km.ok : "OK"}</span>`; // "OK" alone is the stock word in Khmer
+  const listLabel = (l) => l.kind + " · " + l.disc;
+  function editList(l) {
+    const u = me(), std = l && (window.GID.INS_LISTS || []).find((x) => x.k === l.k);
+    formModal(l ? "Change the checklist · " + l.kind : "New checklist", [
+      { name: "kind", label: "Kind of work", required: true, value: l ? l.kind : "", help: "Example: Waterproofing" },
+      { name: "disc", label: "Discipline", type: "select", options: Array.from(new Set(QA_DISC.concat(l ? [l.disc] : []))), required: true, value: l ? l.disc : "" },
+      { name: "before", label: "Before what?", required: true, value: l ? l.before : "", help: "Example: screed or tiles" },
+      { name: "items", label: "What to check, one line for each", type: "textarea", required: true, value: l ? l.items.join("\n") : "", help: "Up to 14 short lines, so it fits on the A4 paper." }
+    ], async (x) => {
+      if (!canLists(me())) throw new Error(RULE_MSG.notYours);
+      const items = x.items.split("\n").map((y) => y.trim()).filter(Boolean), kind = x.kind.trim(), before = x.before.trim();
+      if (!kind || !before || !items.length) throw new Error("Write the kind of work and at least one line to check.");
+      if (items.length > FX_LINES) throw new Error("Not more than 14 lines, so the paper stays one A4 page."); if (items.some((y) => y.length > FX_LINE)) throw new Error("One line is too long. Write not more than 80 letters.");
+      if (insLists(true).some((y) => (!l || y.k !== l.k) && y.kind.toLowerCase() === kind.toLowerCase())) throw new Error("There is already a checklist with this name.");
+      await putSetting("ins_lists", Object.assign({}, listSaved(), { [l ? l.k : "own-" + uid()]: { kind, disc: x.disc, before, items, off: !!(l && l.off) } }), "Checklist " + (l ? "changed: " : "added: ") + kind); toast("Saved");
+    }, "Save the checklist", { draftId: l ? l.k : "new", onReady: (m) => { m.querySelector('[name="kind"]').maxLength = 50; m.querySelector('[name="before"]').maxLength = 50; m.querySelector('[name="items"]').rows = 12; } });
+  }
+  async function listFlag(l, off) { if (!canLists(me())) return toast(RULE_MSG.notYours, true); const v = Object.assign({}, listSaved()); v[l.k] = { kind: l.kind, disc: l.disc, before: l.before, items: l.items, off }; await putSetting("ins_lists", v, "Checklist " + (off ? "not used any more: " : "used again: ") + l.kind); render(); toast("Saved"); }
+  const listsView = (u) => { const ed = canLists(u);
+    return `<p class="muted small">These lines are on the phone for the GID check, and on the A4 paper for the client. A change is for new inspections; the ones already asked keep their list.</p>${ed ? `<div class="toolbar"><span class="grow"></span>${btn("New checklist", () => editList(null), "primary")}</div>` : '<p class="muted small">The QA/QC inspector and the MD can change them.</p>'}
+      <div class="fx-lists">${insLists(ed).map((l) => `<section class="card${l.off ? " off" : ""}"><h3>${esc(l.kind)}</h3><p class="muted small"><span>${esc(l.disc)}</span> · <span>before ${esc(l.before)}</span>${l.off ? " · <b>Not used</b>" : ""}</p><ol>${l.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${ed ? `<div class="fx-acts">${l.off ? btn("Use it again", () => listFlag(l, false), "small") : btn("Change", () => editList(l), "small") + btn("Stop using it", () => listFlag(l, true), "small")}</div>` : ""}</section>`).join("")}</div>`; };
+  // inspections of both kinds in one shape: the old QA/QC records and the new INS papers (weekly report, schedule, record book)
+  const insRows = () => db.inspections.concat(db.site_forms.filter((f) => f.form_type === "INS" && f.status !== "Cancelled").map((f) => ({ form: f, id: f.id, project_id: f.project_id, title: f.subject, area: f.area, discipline: f.discipline, inspector_id: f.checked_by || f.raised_by, insp_date: (f.details || {}).on || f.due_date, result: f.status.startsWith("Passed") ? "Passed" : f.status === "To correct" ? "Failed" : "Open" })));
+
   // ----- the A4 paper -----
   const FXT = {
     en: { RFI: "Request for information", RFA: "Request for approval", no: "No.", rev: "Rev", s1: "1. Details", s2: { RFI: "2. The question", RFA: "2. What needs approval" }, s3: "3. Answer from the client, consultant or contractor", s3in: "3. Answer from the GID design team", hand: "please fill in by hand", s4: "4. Hand-over of this paper",
       project: "Project", to: "To", date: "Date", subject: "Subject", area: "Location", refs: "Drawing no.", disc: "Discipline", need: { RFI: "Answer needed by", RFA: "Reply needed by" }, by: "Prepared by", chk: "Checked by (PM)", kind: "Type", brand: "Brand / model", supplier: "Supplier", origin: "Made in", qty: "Quantity", spec: "Specification no.",
       suggest: "What GID suggests", att: "Attached", photos: (n) => n + (n === 1 ? " photo" : " photos") + " on the next page", files: "File, printed separately", none: "Nothing", comments: { RFI: "Answer:", RFA: "Comments:" }, name: "Name", pos: "Position", sign: "Signature and stamp", given: "Given by (GID)", got: "Received by", sigd: "Signature and date",
       cost: "Does it change the cost?", time: "Does it change the time?", yes: "Yes", nope: "No", back: (d) => "Please return the signed paper to Green In Design by " + d + ".", back0: "Please return the signed paper to Green In Design.", page: (a, b) => "Page " + a + " of " + b, copy: "Typed in the system from the signed paper", copyIn: "Answered in the system, no paper",
-      phT: "Photos", scT: "Signed paper", pdfScan: "This signed paper is a PDF file. Open it from the form in the system.", res: { Answered: "Answered", More: "We need more information", A: "A  Approved", B: "B  Approved with comments", C: "C  Revise and send again", D: "D  Rejected" }, kinds: {} },
+      phT: "Photos", scT: "Signed paper", pdfScan: "This signed paper is a PDF file. Open it from the form in the system.", res: { Answered: "Answered", More: "We need more information", A: "A  Approved", B: "B  Approved with comments", C: "C  Revise and send again", D: "D  Rejected", P: "Passed", PC: "Passed with comments", F: "Failed, inspect again", Y: "Yes, this is our instruction", YC: "Yes, with the changes below", N: "No, this is not our instruction", G: "Granted, all days", GP: "Granted, fewer days:", MP: "Send more proof", R: "Refused" }, kinds: {},
+      INS: "Inspection request", SI: "Site instruction", EOT: "Extension of time", s3t: { INS: "3. Result from the client or consultant", SI: "4. Confirmation from the person who gave the instruction", EOT: "5. Answer from the client" }, s4t: { INS: "4. Hand-over of this paper", SI: "5. Hand-over of this paper", EOT: "6. Hand-over of this paper" },
+      work: "Kind of work", on: "Inspect on", asked: "Asked by", qa: "Checked by (GID)", list: (k, b) => "2. Checklist: " + k + ", before " + b, what: "What to check", gid: "GID", them: "Client", remark: "Remark", ok: "OK", nok: "Not OK", na: "Not needed", no1: "No",
+      instr: "2. The instruction", say: "3. What GID says about it", from: "Given by", fromOn: "Given on", wrote: "Written by", starts: "Work starts", cost1: "Changes the cost?", time1: "Changes the time?", costY: "Yes, a price will follow as a variation", timeY: "Yes, extra days will be asked",
+      cause: "Cause", since: "Delay started", over: "Is it finished?", going: "No, still going on", lost: "Working days lost", md: "Approved by (MD)", happened: "2. What happened", asks: "3. What GID asks for", days: "Extra days", more: "more may follow", money: "Extra cost", fin: "Finish date now", fin2: "New finish date", proof: "4. Proof", nd: (n) => n + (Number(n) === 1 ? " day" : " days") },
     km: { RFI: "សំណើសុំព័ត៌មាន", RFA: "សំណើសុំការអនុម័ត", no: "លេខ", rev: "កំណែ", s1: "១. ព័ត៌មានលម្អិត", s2: { RFI: "២. សំណួរ", RFA: "២. អ្វីដែលត្រូវអនុម័ត" }, s3: "៣. ចម្លើយពីម្ចាស់គម្រោង ទីប្រឹក្សា ឬអ្នកម៉ៅការ", s3in: "៣. ចម្លើយពីក្រុមរចនា GID", hand: "សូមបំពេញដោយដៃ", s4: "៤. ការប្រគល់ក្រដាសនេះ",
       project: "គម្រោង", to: "ជូនចំពោះ", date: "កាលបរិច្ឆេទ", subject: "ប្រធានបទ", area: "ទីតាំង", refs: "លេខប្លង់", disc: "ផ្នែក", need: { RFI: "ត្រូវការចម្លើយត្រឹម", RFA: "ត្រូវការចម្លើយត្រឹម" }, by: "រៀបចំដោយ", chk: "ពិនិត្យដោយ (PM)", kind: "ប្រភេទ", brand: "ម៉ាក / ម៉ូដែល", supplier: "អ្នកផ្គត់ផ្គង់", origin: "ផលិតនៅ", qty: "បរិមាណ", spec: "លេខលក្ខណៈបច្ចេកទេស",
       suggest: "សំណូមពររបស់ GID", att: "ឯកសារភ្ជាប់", photos: (n) => "រូបថត " + n + " សន្លឹក នៅទំព័របន្ទាប់", files: "ឯកសារ បោះពុម្ពដាច់ដោយឡែក", none: "គ្មាន", comments: { RFI: "ចម្លើយ៖", RFA: "មតិយោបល់៖" }, name: "ឈ្មោះ", pos: "តួនាទី", sign: "ហត្ថលេខា និងត្រា", given: "ប្រគល់ដោយ (GID)", got: "ទទួលដោយ", sigd: "ហត្ថលេខា និងកាលបរិច្ឆេទ",
       cost: "តើប៉ះពាល់ដល់តម្លៃទេ?", time: "តើប៉ះពាល់ដល់ពេលវេលាទេ?", yes: "បាទ/ចាស", nope: "ទេ", back: (d) => "សូមប្រគល់ក្រដាសដែលបានចុះហត្ថលេខាមក Green In Design វិញ ត្រឹមថ្ងៃទី " + d + "។", back0: "សូមប្រគល់ក្រដាសដែលបានចុះហត្ថលេខាមក Green In Design វិញ។", page: (a, b) => "ទំព័រ " + a + " / " + b, copy: "បានវាយបញ្ចូលក្នុងប្រព័ន្ធពីក្រដាសដែលបានចុះហត្ថលេខា", copyIn: "បានឆ្លើយក្នុងប្រព័ន្ធ គ្មានក្រដាស",
-      phT: "រូបថត", scT: "ក្រដាសដែលបានចុះហត្ថលេខា", pdfScan: "ក្រដាសដែលបានចុះហត្ថលេខានេះជាឯកសារ PDF។ សូមបើកវាពីទម្រង់ក្នុងប្រព័ន្ធ។", res: { Answered: "បានឆ្លើយ", More: "យើងត្រូវការព័ត៌មានបន្ថែម", A: "A  អនុម័ត", B: "B  អនុម័តជាមួយមតិ", C: "C  កែប្រែ ហើយដាក់ម្តងទៀត", D: "D  បដិសេធ" },
+      phT: "រូបថត", scT: "ក្រដាសដែលបានចុះហត្ថលេខា", pdfScan: "ក្រដាសដែលបានចុះហត្ថលេខានេះជាឯកសារ PDF។ សូមបើកវាពីទម្រង់ក្នុងប្រព័ន្ធ។", res: { Answered: "បានឆ្លើយ", More: "យើងត្រូវការព័ត៌មានបន្ថែម", A: "A  អនុម័ត", B: "B  អនុម័តជាមួយមតិ", C: "C  កែប្រែ ហើយដាក់ម្តងទៀត", D: "D  បដិសេធ", P: "ឆ្លងកាត់", PC: "ឆ្លងកាត់ជាមួយមតិ", F: "មិនឆ្លងកាត់ ពិនិត្យម្តងទៀត", Y: "បាទ/ចាស នេះជាការណែនាំរបស់យើង", YC: "បាទ/ចាស ជាមួយការកែប្រែខាងក្រោម", N: "ទេ នេះមិនមែនជាការណែនាំរបស់យើងទេ", G: "ឱ្យគ្រប់ចំនួនថ្ងៃ", GP: "ឱ្យតិចជាង៖", MP: "សូមផ្ញើភស្តុតាងបន្ថែម", R: "បដិសេធ" },
+      INS: "សំណើសុំត្រួតពិនិត្យ", SI: "ការណែនាំនៅការដ្ឋាន", EOT: "សំណើសុំបន្ថែមពេលវេលា", s3t: { INS: "៣. លទ្ធផលពីម្ចាស់គម្រោង ឬទីប្រឹក្សា", SI: "៤. ការបញ្ជាក់ពីអ្នកដែលបានណែនាំ", EOT: "៥. ចម្លើយពីម្ចាស់គម្រោង" }, s4t: { INS: "៤. ការប្រគល់ក្រដាសនេះ", SI: "៥. ការប្រគល់ក្រដាសនេះ", EOT: "៦. ការប្រគល់ក្រដាសនេះ" },
+      work: "ប្រភេទការងារ", on: "ពិនិត្យនៅថ្ងៃ", asked: "ស្នើដោយ", qa: "ពិនិត្យដោយ (GID)", list: (k, b) => "២. បញ្ជីពិនិត្យ៖ " + k + " មុនពេល " + b, what: "អ្វីដែលត្រូវពិនិត្យ", gid: "GID", them: "ម្ចាស់គម្រោង", remark: "កំណត់សម្គាល់", ok: "ល្អ", nok: "មិនល្អ", na: "មិនត្រូវការ", no1: "ទេ",
+      instr: "២. ការណែនាំ", say: "៣. អ្វីដែល GID បញ្ជាក់", from: "ណែនាំដោយ", fromOn: "ណែនាំនៅថ្ងៃ", wrote: "សរសេរដោយ", starts: "ការងារចាប់ផ្តើម", cost1: "ប៉ះពាល់ដល់តម្លៃ?", time1: "ប៉ះពាល់ដល់ពេលវេលា?", costY: "បាទ/ចាស តម្លៃនឹងផ្ញើជាការងារកែប្រែ", timeY: "បាទ/ចាស នឹងសុំថ្ងៃបន្ថែម",
+      cause: "មូលហេតុ", since: "ការយឺតចាប់ផ្តើម", over: "ចប់ហើយឬនៅ?", going: "មិនទាន់ចប់ទេ នៅបន្ត", lost: "ចំនួនថ្ងៃធ្វើការដែលបាត់បង់", md: "អនុម័តដោយ (MD)", happened: "២. អ្វីដែលបានកើតឡើង", asks: "៣. អ្វីដែល GID ស្នើសុំ", days: "ថ្ងៃបន្ថែម", more: "អាចមានបន្ថែមទៀត", money: "ថ្លៃបន្ថែម", fin: "ថ្ងៃបញ្ចប់បច្ចុប្បន្ន", fin2: "ថ្ងៃបញ្ចប់ថ្មី", proof: "៤. ភស្តុតាង", nd: (n) => n + " ថ្ងៃ" ,
       kinds: { Material: "សម្ភារៈ", Sample: "គំរូ", "Method statement": "វិធីសាស្ត្រការងារ", Other: "ផ្សេងៗ" } }
   };
   const FX_CSS = `.fx-page .rp-title h1{letter-spacing:0}.fx-page .fx-body{height:940px;display:flex;flex-direction:column;overflow:hidden}
@@ -10439,6 +10515,7 @@
   .fx-ck i.sf-on{background:#1d3fa8;border-color:#1d3fa8}.fx-ck i.sf-on::after{content:"";position:absolute;left:3.6px;top:.8px;width:3.4px;height:7.4px;border:solid #fff;border-width:0 1.9px 1.9px 0;transform:rotate(45deg)}
   .fx-lines{flex:1 1 0;min-height:0;overflow:hidden}.fx-lines>div{border-bottom:1px solid #b9c6bb}.fx-ans{font-size:var(--a,13px);line-height:1.5;color:#1d3fa8;white-space:pre-line;overflow-wrap:anywhere}
   .fx-sg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:8px;font-size:12px}.fx-sg>div{height:72px;display:flex;flex-direction:column;justify-content:flex-end}.fx-sg b{font-weight:600;color:#1d3fa8;overflow-wrap:anywhere;line-height:1.25;border-bottom:1px solid #1c2620;min-height:18px;padding-bottom:2px}.fx-sg small{font-size:10.5px;color:#4a5a50;margin-top:3px}
+  .fx-page .fx-cl th,.fx-page .fx-cl td{font-size:min(11.5px,calc(var(--q,12.5px) - .5px));line-height:1.35;height:0;padding:3px 7px}.fx-page .fx-cl td:first-child,.fx-page .fx-cl th:first-child{white-space:nowrap;padding:3px 2px;text-align:center}.fx-cl .fx-ck{gap:4px;margin-right:9px}.fx-page .fx-cl .fx-ck i{flex-basis:12px;width:12px;height:12px}.fx-cl .fx-ck i.sf-on::after{left:2.6px;top:0;width:2.6px;height:6.2px}
   .fx-w{color:#1d3fa8;font-weight:600}.fx-page .rp-foot span:first-child{color:#1f4d2b;font-weight:600;font-size:11px}
   .fx-scan{height:930px;margin-top:12px;background:#f7f9f7 center/contain no-repeat;border:1px solid #dfe3ea}.fx-pdfs{margin-top:30px;font-size:14px}`;
   function fxCss() { pdfCss(); if (!document.getElementById("fx-css")) { const st = document.createElement("style"); st.id = "fx-css"; st.textContent = FX_CSS; document.head.appendChild(st); } }
@@ -10450,29 +10527,40 @@
     const cell = (l, v) => `<th>${esc(l)}</th><td>${v}</td>`, wide = (l, v) => `<tr><th>${esc(l)}</th><td colspan="3">${v}</td></tr>`, pair = (a, b) => `<tr>${cell(a[0], a[1])}${cell(b[0], b[1])}</tr>`;
     const due = t && t.back_by ? t.back_by : s.due_date, small = [];
     if (type === "RFA") { small.push([L.kind, esc((L.kinds || {})[d.kind] || d.kind || "")]); [["brand", d.brand], ["supplier", d.supplier], ["origin", d.origin], ["qty", d.qty], ["spec", d.spec]].forEach(([k, v]) => { if (v) small.push([L[k], esc(v)]); }); }
+    const V151 = ["INS", "SI", "EOT"].includes(type), kmw = (x) => (lang === "km" ? KMW(x) : x || ""), day0 = (x) => (x ? rDate(x, lang) : "");
+    if (type === "INS") small.push([L.work, esc(kmw(d.kind))], [L.on, `<b>${esc([day0(d.on), d.at].filter(Boolean).join(", "))}</b>`]);
+    if (type === "SI") small.push([L.from, esc(d.from)], [L.fromOn, esc([day0(d.from_on), kmw(d.said)].filter(Boolean).join(" · "))]);
+    if (type === "EOT") small.push([L.cause, esc(kmw(d.cause))], [L.since, day(d.since)], [L.over, esc(d.going ? L.going : L.yes)], [L.lost, d.lost ? esc(L.nd(d.lost)) : ""]);
     [["area", s.area], ["refs", s.ref_docs]].forEach(([k, v]) => { if (v) small.push([L[k], esc(v)]); });
     if (s.discipline) small.push([L.disc, esc(lang === "km" ? KMW(s.discipline) : s.discipline)]);
-    small.push([L.need[type], day(due)], [L.by, esc(staffName(f.raised_by))], [L.chk, esc(staffName(f.checked_by))]);
+    if (V151) small.push([type === "INS" ? L.asked : type === "SI" ? L.wrote : L.by, esc(staffName(f.raised_by))], [type === "INS" ? L.qa : type === "SI" ? L.chk : L.md, esc(staffName(f.checked_by))]);
+    else small.push([L.need[type], day(due)], [L.by, esc(staffName(f.raised_by))], [L.chk, esc(staffName(f.checked_by))]);
     if (small.length % 2) small.push(["", ""]);
     const rows = []; for (let i = 0; i < small.length; i += 2) rows.push(pair(small[i], small[i + 1]));
-    const res = FX_RES[type].map(([c]) => fxTick(back && t.res === c, L.res[c])).join("");
+    const res = FX_RES[type].map(([c]) => fxTick(back && t.res === c, L.res[c]) + (c === "GP" ? `<span style="margin-left:-12px">${back && t.res === c ? w(L.nd(t.got)) : "________"}</span>` : "")).join("");
     const yn = (l, v) => `<span class="fx-g">${esc(l)}</span>${fxTick(back && v === "Yes", L.yes)}${fxTick(back && v === "No", L.nope)}`;
     const files = [pics ? L.photos(pics) : "", pdfs.length ? L.files + ": " + pdfs.map((x) => cut(x.name || "file.pdf", 40)).slice(0, 4).join(", ") : ""].filter(Boolean).join(" · ") || L.none;
+    const cols = '<colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup>', qt = (x) => `<span class="fx-qt">${esc(x)}</span>`;
+    const part2 = type === "INS" ? `<h5>${esc(L.list(kmw(d.kind), kmw(d.before)))}</h5><table class="fx-t fx-cl"><colgroup><col style="width:5%"><col><col style="width:14%"><col style="width:17%"><col style="width:26%"></colgroup><tbody><tr><th>${esc(L.no)}</th><th>${esc(L.what)}</th><th>${esc(L.gid)}</th><th>${esc(L.them)}</th><th>${esc(L.remark)}</th></tr>${(d.items || []).map((x, i) => { const c = (d.checks || [])[i] || {}, bad = back && (t.no || []).includes(i), good = back && c.v !== "x" && !bad && t.res !== "F";
+        return `<tr><td>${i + 1}</td><td>${esc(kmw(x))}</td><td>${c.v === "y" ? fxTick(true, L.ok) : c.v === "n" ? `<b>${esc(L.nok)}</b>` : c.v === "x" ? esc(L.na) : ""}</td><td>${fxTick(good, L.ok)}${fxTick(bad, L.no1)}</td><td>${w(c.t)}</td></tr>`; }).join("")}</tbody></table>`
+      : type === "SI" ? `<h5>${esc(L.instr)}</h5><div class="fx-q">${qt(s.body)}<br><b>${esc(L.att)}:</b> ${esc(files)}</div><h5>${esc(L.say)}</h5><table class="fx-t">${cols}<tbody>${pair([L.cost1, d.cost ? esc(d.cost === "Yes" ? L.costY : L.nope) : ""], [L.time1, d.time ? esc(d.time === "Yes" ? L.timeY : L.nope) : ""])}${wide(L.starts, esc(kmw(d.start)))}</tbody></table>`
+      : type === "EOT" ? `<h5>${esc(L.happened)}</h5><div class="fx-q">${qt(s.body)}</div><h5>${esc(L.asks)}</h5><table class="fx-t">${cols}<tbody>${pair([L.days, d.days ? `<b>${esc(L.nd(d.days))}</b>${d.going ? ", " + esc(L.more) : ""}` : ""], [L.money, d.days ? `<b>${esc(money(d.cost || 0))}</b>` : ""])}${pair([L.fin, day(d.finish || p.end_date)], [L.fin2, d.days && (d.finish || p.end_date) ? `<b>${day(isoAdd(d.finish || p.end_date, Number(d.days)))}</b>` : ""])}</tbody></table><h5>${esc(L.proof)}</h5><div class="fx-q">${qt((d.proof || []).map((x) => "• " + x).join("\n"))}${(d.proof || []).length ? "<br>" : ""}<b>${esc(L.att)}:</b> ${esc(files)}</div>`
+      : `<h5>${esc(L.s2[type])}</h5><div class="fx-q"><span class="fx-qt">${esc(s.body)}</span>${d.suggest ? `<br><b>${esc(L.suggest)}:</b> <span class="fx-qt">${esc(d.suggest)}</span>` : ""}<br><b>${esc(L.att)}:</b> ${esc(files)}</div>`;
     return `<div class="rp-page fx-page${lang === "km" ? " km" : ""}"><div class="rp-top">${pdfLogo()}<div class="rp-title"><h1>${esc(L[type])} (${type})</h1><small>${esc(L.no)} ${esc(f.form_no)} · ${esc(L.rev)} ${esc(rev)}</small></div></div>
       <div class="fx-body"><h5>${esc(L.s1)}</h5><table class="fx-t"><colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup><tbody>${wide(L.project, `<b>${esc((p.code ? p.code + " · " : "") + (p.name || ""))}</b>`)}${pair([L.to, t ? (inside ? esc(FX_INSIDE) : w(t.to + " · " + t.name)) : ""], [L.date, t ? (inside ? day(t.out_on) : w(rDate(t.out_on, lang))) : ""])}${wide(L.subject, `<b>${esc(s.subject)}</b>`)}${rows.join("")}</tbody></table>
-      <h5>${esc(L.s2[type])}</h5><div class="fx-q"><span class="fx-qt">${esc(s.body)}</span>${d.suggest ? `<br><b>${esc(L.suggest)}:</b> <span class="fx-qt">${esc(d.suggest)}</span>` : ""}<br><b>${esc(L.att)}:</b> ${esc(files)}</div>
-      <div class="fx-them"><h5>${esc(inside ? L.s3in : L.s3)} <i>(${esc(back ? (inside ? L.copyIn : L.copy) : L.hand)})</i></h5><div class="fx-tk">${res}</div>${type === "RFI" && !inside ? `<div class="fx-tk">${yn(L.cost, (t || {}).cost)}</div><div class="fx-tk">${yn(L.time, (t || {}).time)}</div>` : ""}<div style="font-size:12px">${esc(L.comments[type])}</div>
+      ${part2}
+      <div class="fx-them"><h5>${esc(inside ? L.s3in : V151 ? L.s3t[type] : L.s3)} <i>(${esc(back ? (inside ? L.copyIn : L.copy) : L.hand)})</i></h5><div class="fx-tk">${res}</div>${type === "RFI" && !inside ? `<div class="fx-tk">${yn(L.cost, (t || {}).cost)}</div><div class="fx-tk">${yn(L.time, (t || {}).time)}</div>` : ""}<div style="font-size:12px">${esc(L.comments[type] || L.comments.RFA)}</div>
         <div class="fx-lines">${back ? `<div class="fx-ans" style="border:0">${esc(t.answer || "")}</div>` : ""}</div>
         <div class="fx-sg">${[[L.name, back ? t.signer : ""], [L.pos, back ? t.position : ""], [inside ? "" : L.sign, ""], [L.date, back ? rDate(t.back_on, lang) : ""]].map(([l, v]) => `<div><b>${esc(v || "")}</b><small>${esc(l)}</small></div>`).join("")}</div></div>
-      ${inside ? "" : `<h5>${esc(L.s4)}</h5><table class="fx-t"><colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup><tbody><tr style="height:38px">${cell(L.given, w(t ? staffName(t.out_by) : ""))}${cell(L.got, w(t ? t.name : ""))}</tr><tr style="height:38px">${cell(L.sigd, "")}${cell(L.sigd, "")}</tr></tbody></table>`}</div>
-      <div class="rp-foot"><span>${inside || back ? "Green In Design Management System" : esc(due ? L.back(rDate(due, lang)) : L.back0)}</span><span>${esc(f.form_no)} · ${esc(L.rev)} ${esc(rev)} · {{page}}</span></div></div>`;
+      ${inside ? "" : `<h5>${esc(V151 ? L.s4t[type] : L.s4)}</h5><table class="fx-t"><colgroup><col style="width:18%"><col style="width:32%"><col style="width:18%"><col style="width:32%"></colgroup><tbody><tr style="height:38px">${cell(L.given, w(t ? staffName(t.out_by) : ""))}${cell(L.got, w(t ? t.name : ""))}</tr><tr style="height:38px">${cell(L.sigd, "")}${cell(L.sigd, "")}</tr></tbody></table>`}</div>
+      <div class="rp-foot"><span>${inside || back ? "Green In Design Management System" : esc(due && (!V151 || t) ? L.back(rDate(due, lang)) : L.back0)}</span><span>${esc(f.form_no)} · ${esc(L.rev)} ${esc(rev)} · {{page}}</span></div></div>`;
   }
   // the form always stays on one A4 page: a long question gets smaller letters, then the green box gives a little room; nothing is ever cut off
   function fxFit(pg) {
     const box = pg.querySelector(".fx-lines"), ans = pg.querySelector(".fx-ans"), body = pg.querySelector(".fx-body"), want = 81;
     const short = () => box.clientHeight < want || body.scrollHeight > body.clientHeight + 1;
     for (let q = 12.5; short() && q >= 9; q -= 0.5) pg.style.setProperty("--q", q + "px");
-    if (short()) { pg.querySelectorAll(".fx-qt").forEach((x) => { x.textContent = x.textContent.replace(/\s*\n+\s*/g, " / "); }); for (let q = 12.5; q >= 8; q -= 0.5) { pg.style.setProperty("--q", q + "px"); if (!short()) break; } } // many short lines: written one after the other
+    if (short()) { pg.querySelectorAll(".fx-qt").forEach((x) => { x.textContent = x.textContent.replace(/\s*\n+(• )?\s*/g, " / "); }); for (let q = 12.5; q >= 8; q -= 0.5) { pg.style.setProperty("--q", q + "px"); if (!short()) break; } } // many short lines: written one after the other
     if (ans) { for (let a = 13; a >= 7 && box.scrollHeight > box.clientHeight + 1; a -= 0.5) pg.style.setProperty("--a", a + "px"); }
     else { const h = box.clientHeight, n = Math.max(2, Math.floor(h / 28)); box.innerHTML = Array.from({ length: n }, () => `<div style="height:${(h / n).toFixed(2)}px"></div>`).join(""); }
     if (body.scrollHeight > body.clientHeight + 1 || (ans && box.scrollHeight > box.clientHeight + 1)) pg.dataset.over = "1";
@@ -10523,12 +10611,41 @@
   }
 
   // ----- fill in a form (new, or a correction) -----
-  const FX_MAX = { subject: 120, body: 1500, suggest: 500, area: 80, ref_docs: 80, brand: 80, supplier: 80, origin: 40, qty: 40, spec: 60, answer: 1500, signer: 60, position: 60, name: 60 };
+  const FX_MAX = { subject: 120, body: 1500, suggest: 500, area: 80, ref_docs: 80, brand: 80, supplier: 80, origin: 40, qty: 40, spec: 60, answer: 1500, signer: 60, position: 60, name: 60, from: 60, at: 5, how: 500, proof_more: 400 };
+  const eotDays = (pid) => { const n = Number((byId("projects", pid) || {}).eot_days); return n > 0 ? n : FX.EOT.days; }; // days to tell the client about a delay (28 = common FIDIC contract; Project settings changes it)
+  // what GID already knows about a delay: rain and problems in the site reports, late answers, site instructions and variations
+  function fxProof(pid, cause, since) {
+    const out = [], add = (c, x) => out.push({ on: c === cause, x: cut(x, 130) }), from = since || isoAdd(today(), -30), reps = db.daily_reports.filter((d) => d.project_id === pid && d.report_date >= from && d.session !== "Overtime" && d.kind !== "Design" && d.kind !== "design");
+    const uniq = (L) => Array.from(new Set(L.map((d) => d.report_date))).sort(), wet = uniq(reps.filter((d) => /rain|storm/i.test(d.weather || "")));
+    if (wet.length) add(FX_CAUSE[3], "Site reports: " + fxDaysTxt(wet.length) + " with rain (" + wet.slice(0, 6).map(fmtDate).join(", ") + (wet.length > 6 ? ", …" : "") + ")");
+    reps.filter((d) => String(d.issues || "").trim().length > 5 && !/^(no|none|nil|n\/a)\b.{0,12}$/i.test(String(d.issues).trim())).sort((a, b) => String(b.report_date).localeCompare(String(a.report_date))).slice(0, 5).forEach((d) => add("", "Site report " + fmtDate(d.report_date) + ": " + d.issues));
+    db.site_forms.filter((f) => f.project_id === pid).forEach((f) => { const t = fxLast(f); if (!t) return;
+      if (["RFI", "RFA"].includes(f.form_type) && t.back_by && (t.back_on || today()) > t.back_by && (t.back_on || today()) >= from) add(FX_CAUSE[1], f.form_no + ": " + (t.back_on ? "answered " : "no answer, ") + fxDaysTxt(dayIdx(t.back_on || today()) - dayIdx(t.back_by)) + " late");
+      if (f.form_type === "SI" && f.status.startsWith("Confirmed") && t.back_on >= isoAdd(from, -30)) add(FX_CAUSE[2], f.form_no + ": " + f.subject + " (signed " + fmtDate(t.back_on) + ")"); });
+    db.variations.filter((v) => v.project_id === pid && Number(v.time_days) > 0 && !["Cancelled", "Client rejected"].includes(v.status)).slice(-4).forEach((v) => add(FX_CAUSE[2], v.vo_no + ": " + v.title + " (+" + fxDaysTxt(Number(v.time_days)) + ")"));
+    return out.slice(0, 12);
+  }
   const fxLimits = (m) => Object.entries(FX_MAX).forEach(([n, x]) => { const el = m.querySelector(`#mform [name="${n}"]`); if (el) el.maxLength = x; });
-  function fxForm(u, type, pid, f) {
-    const X = FX[type], d = (f && f.details) || {}, old = (f && f.evidence) || [], rfa = type === "RFA", v = (k) => (f ? f[k] || "" : "");
+  function fxForm(u, type, pid, f, pre) {
+    pre = pre || {}; const V151 = ["INS", "SI", "EOT"].includes(type), lists = type === "INS" ? insLists() : [], sel = (name, label, options, value, more) => Object.assign({ name, label, type: "select", options, required: true, value }, more || {});
+    const pid0 = f ? f.project_id : pid || state.project || "", pmSelf = type === "SI" && !!(f ? isPMof(u, f.project_id) || boss(u) : boss(u) || projectOptions(u).some(([k]) => isPMof(u, k)));
+    const X = FX[type], d = (f && f.details) || {}, old = (f && f.evidence) || [], rfa = type === "RFA", v = (k) => (f ? f[k] || "" : pre[k] || "");
     if (!f && !projectOptions(u).length) { toast("You are not on a project yet.", true); return; }
-    const fields = [
+    const fields = (V151 ? [
+      f ? null : sel("project_id", "Project", projectOptions(u), pid0),
+      type === "INS" && !f ? sel("list", "Kind of work", lists.map((l) => [l.k, listLabel(l)]), "", { blank: "Choose", help: "The right checklist opens by itself." }) : null,
+      type === "EOT" ? sel("cause", "Cause", FX_CAUSE, d.cause || pre.cause || "", { blank: "Choose" }) : null,
+      { name: "subject", label: type === "INS" ? "What is ready" : "Subject", required: true, value: v("subject"), help: type === "INS" ? "Example: Slab rebar, plant room" : type === "SI" ? "Example: Move the glass door one metre to the left" : "Example: Roof was handed over late" },
+      type === "INS" ? null : { name: "body", label: type === "SI" ? "What did they ask for?" : "What happened", type: "textarea", required: true, value: v("body"), help: type === "SI" ? "Write it as they said it." : "Short: what stopped the work, and since when." },
+      type === "EOT" ? null : { name: "area", label: "Location", required: true, value: v("area"), help: "Example: Level 3, grid B-3" },
+      type === "EOT" ? null : { name: "ref_docs", label: "Drawing no.", value: v("ref_docs"), help: "Example: M-201, S-110" },
+      type === "INS" ? { name: "on", label: "Inspect on", type: "date", required: true, value: d.on && d.on >= today() ? d.on : isoAdd(today(), 1), help: "Ask 24 hours before. A shorter time is allowed." } : null, type === "INS" ? { name: "at", label: "Time", type: "time", required: true, value: d.at || "09:00" } : null,
+      type === "SI" ? { name: "from", label: "Who gave the instruction", required: true, value: d.from || "" } : null, type === "SI" ? sel("said", "How", FX_SAID, d.said || FX_SAID[0]) : null, type === "SI" ? { name: "from_on", label: "Date", type: "date", required: true, value: d.from_on || today() } : null,
+      pmSelf ? sel("cost", "Does it change the cost?", ["No", "Yes"], d.cost || "", { blank: "Choose" }) : null, pmSelf ? sel("time", "Does it change the time?", ["No", "Yes"], d.time || "", { blank: "Choose" }) : null, pmSelf ? sel("start", "When does the work start?", FX_START, d.start || FX_START[0]) : null,
+      type === "EOT" ? { name: "since", label: "Delay started on", type: "date", required: true, value: d.since || today() } : null, type === "EOT" ? { name: "lost", label: "Working days lost", type: "number", required: true, value: d.lost || "", min: 1 } : null, type === "EOT" ? sel("going", "Is the delay finished?", [["", "Yes"], ["1", "No, still going on"]], d.going ? "1" : "", { required: false }) : null,
+      type === "EOT" ? { name: "proof_more", label: "Other proof (optional, one line for each)", type: "textarea", value: "" } : null,
+      { name: "evidence", label: type === "EOT" ? "Photos or letters" : "Photos or marked-up drawing", type: "evidence", help: "Photos are printed on the next page of the paper. A PDF is printed separately." }
+    ] : [
       f ? null : { name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pid || state.project },
       rfa ? { name: "kind", label: "What is it?", type: "select", options: FX_KINDS, required: true, value: d.kind || "Material" } : null,
       { name: "subject", label: "Subject", required: true, value: v("subject"), help: rfa ? "Example: Ceiling tile 600 x 600, mineral fibre" : "Example: Chiller base size is different on two drawings" },
@@ -10540,39 +10657,101 @@
       { name: "discipline", label: "Discipline", type: "select", options: DOC_DISCS.concat(v("discipline") && !DOC_DISCS.includes(v("discipline")) ? [v("discipline")] : []), blank: "Choose", value: v("discipline") },
       { name: "due_date", label: X.due, type: "date", required: true, value: v("due_date") && f && v("due_date") >= today() ? v("due_date") : isoAdd(today(), X.days) },
       { name: "evidence", label: rfa ? "Photos, data sheet or sample picture" : "Photos or marked-up drawing", type: "evidence", help: "Photos are printed on the next page of the paper. A PDF is printed separately." }
-    ].filter(Boolean);
+    ]).filter(Boolean);
     const keep = old.length ? `<div class="field"><span>Photos and files already there</span><div class="fx-keep">${old.map((x, i) => `<label><input type="checkbox" name="keep_${i}" checked> ${x.type === "pdf" ? esc(x.name || "PDF") : `<img src="${esc(x.url)}" alt="Photo ${i + 1}">`}</label>`).join("")}</div><small>Take the tick off to leave one out.</small></div>` : "";
     formModal(f ? (f.status === "To correct" ? "Correct " : "Change ") + fxNo(f) : "New " + type, fields, async (x) => {
       const p = byId("projects", f ? f.project_id : x.project_id); if (!p || !inScope(u, p.id)) throw new Error("Choose a project.");
+      const L0 = type === "INS" ? (f ? { items: d.items, kind: d.kind, before: d.before, disc: f.discipline, k: d.list } : lists.find((l) => l.k === x.list)) : null, own = isPMof(u, p.id) || boss(u);
+      if (type === "INS") { if (!L0) throw new Error("Choose the kind of work."); x.body = L0.kind + ", before " + L0.before; x.due_date = x.on; x.discipline = L0.disc; }
+      if (type === "SI") { x.due_date = f && f.due_date >= today() ? f.due_date : isoAdd(today(), X.days); x.discipline = ""; if (x.from_on > today()) throw new Error("The date cannot be in the future."); if (own && (!x.cost || !x.time)) throw new Error("Choose if it changes the cost and the time."); }
+      if (type === "EOT") { x.due_date = isoAdd(x.since, eotDays(p.id)); x.discipline = x.area = x.ref_docs = ""; if (x.since > today()) throw new Error("The date cannot be in the future."); if (!(x.lost >= 1 && x.lost <= 999) || x.lost % 1) throw new Error("Write the working days lost as a whole number."); }
       if (!x.subject.trim() || !x.body.trim()) throw new Error("Write the subject and the text.");
-      if (x.due_date < today()) throw new Error("The date cannot be in the past.");
+      if (type !== "EOT" && x.due_date < today()) throw new Error("The date cannot be in the past.");
       const kept = old.filter((_, i) => x["keep_" + i]), ev = kept.concat(x.evidence || []), g = f ? byId("site_forms", f.id) || f : null;
-      const det = rfa ? { kind: x.kind, brand: x.brand.trim(), supplier: x.supplier.trim(), origin: x.origin.trim(), qty: x.qty.trim(), spec: x.spec.trim() } : { suggest: x.suggest.trim() };
-      const own = isPMof(u, p.id) || boss(u), st = g && g.status === "Ready to hand over" ? g.status : own && !(g && g.status === "PM to check" && !isPMof(u, p.id)) ? "Ready to hand over" : "PM to check"; // the PM's own form needs no second check
-      const row = { subject: x.subject.trim(), body: x.body.trim(), discipline: x.discipline || "", area: x.area.trim(), ref_docs: x.ref_docs.trim(), details: det, due_date: x.due_date, status: st, rev: g ? fxRevNext(g) : 0, checked_by: st === "PM to check" ? "" : (g && g.checked_by) || u.id };
+      const det = type === "INS" ? { list: L0.k, kind: L0.kind, before: L0.before, items: L0.items, on: x.on, at: x.at, checks: d.checks || [] }
+        : type === "SI" ? Object.assign({ from: x.from.trim(), said: x.said, from_on: x.from_on }, own ? { cost: x.cost, time: x.time, start: x.start } : { cost: d.cost || "", time: d.time || "", start: d.start || "" })
+        : type === "EOT" ? Object.assign({}, d, { cause: x.cause, since: x.since, lost: x.lost, going: !!x.going, proof: Object.keys(x).filter((k) => /^proof_\d+$/.test(k)).map((k) => x[k]).concat(x.proof_more.split("\n").map((y) => cut(y, 130)).filter(Boolean)).slice(0, 12) })
+        : rfa ? { kind: x.kind, brand: x.brand.trim(), supplier: x.supplier.trim(), origin: x.origin.trim(), qty: x.qty.trim(), spec: x.spec.trim() } : { suggest: x.suggest.trim() };
+      const st = type === "INS" ? "GID to check" : type === "EOT" ? "QS to count" : g && g.status === "Ready to hand over" ? g.status : own && !(g && g.status === "PM to check" && !isPMof(u, p.id)) ? "Ready to hand over" : "PM to check"; // the PM's own form needs no second check
+      const row = { subject: x.subject.trim(), body: x.body.trim(), discipline: x.discipline || "", area: x.area.trim(), ref_docs: x.ref_docs.trim(), details: det, due_date: x.due_date, status: st, rev: g ? fxRevNext(g) : 0, checked_by: V151 && type !== "SI" ? "" : st === "PM to check" ? "" : (g && g.checked_by) || u.id };
       const no = g ? g.form_no : nextCode(db.site_forms, "form_no", type + "-" + fxCode(p) + "-");
       const rec = Object.assign({ form_type: type, form_no: no, project_id: p.id, raised_by: u.id, rounds: [] }, g || {}, row, { evidence: ev });
       fxReview({ title: "Check your " + type + " · " + no, rec, trip: null, head: "This is your A4 paper. Read it once before you send it.",
-        text: st === "PM to check" ? "After you send it, the project manager checks it. The green box stays empty for the client, consultant or contractor." : "Next: print it and hand it over. The green box stays empty for the client, consultant or contractor.",
-        label: g ? "It is correct, save it" : st === "PM to check" ? "It is correct, send to the PM" : "It is correct, make the paper", done: no + (g ? " saved" : " sent"),
+        text: type === "INS" ? "Next, GID checks the work with this list. The client's column stays empty." : type === "EOT" ? "Next, the quantity surveyor counts the days and the cost." : st === "PM to check" ? "After you send it, the project manager checks it. The green box stays empty for the client, consultant or contractor." : "Next: print it and hand it over. The green box stays empty for the client, consultant or contractor.",
+        label: g ? "It is correct, save it" : type === "INS" ? "It is correct, ask for the check" : type === "EOT" ? "It is correct, send to the QS" : st === "PM to check" ? "It is correct, send to the PM" : "It is correct, make the paper", done: no + (g ? " saved" : " sent"),
         run: async () => {
           const files = kept.concat(await storeEvidence((x.evidence || []).map((y) => y), type.toLowerCase()));
-          const act_ = g ? (g.status === "To correct" ? "Corrected" : "Changed") : st === "PM to check" ? "Sent to the PM" : "Made by the PM";
-          const more = { evidence: files, checked_at: st === "PM to check" ? null : (g && g.checked_at) || nowIso() };
+          const act_ = g ? (g.status === "To correct" ? "Corrected" : "Changed") : type === "INS" ? "Asked for the check" : type === "EOT" ? "Delay recorded" : st === "PM to check" ? "Sent to the PM" : "Made by the PM";
+          const more = { evidence: files, checked_at: st === "PM to check" || type === "INS" || type === "EOT" ? null : (g && g.checked_at) || nowIso() };
           if (g) return fxMove(g, fxEditable, Object.assign({}, row, more, { reminded_at: null }), act_, "");
           return save("site_forms", Object.assign({ form_type: type, form_no: no, project_id: p.id, raised_by: u.id, answer_code: "", answer: "", answered_by: "", answered_on: null, rounds: [], reminded_at: null, closed_by: "", closed_at: null,
             history: [{ at: nowIso(), by: u.id, action: act_, note: "" }] }, row, more), (r) => r.form_no + ": " + r.subject);
         } });
       return false;
-    }, "Next: check the paper", { draftId: f ? f.id : "", extraHtml: keep, onReady: (m) => { fxLimits(m); if (window.innerWidth > 700) (m.querySelector(".modal") || m).classList.add("fx-form"); } });
+    }, "Next: check the paper", { draftId: f ? f.id : pre.id || "", extraHtml: (type === "EOT" ? '<div class="field"><span>Proof found in GID</span><div id="fx-proof" class="fx-proof"></div><small>Tick what belongs to this delay.</small></div>' : type === "INS" ? '<p class="muted small" id="fx-list"></p>' : "") + keep, onReady: (m) => { fxLimits(m);
+      const F0 = m.querySelector("#mform"), val = (n) => { const el = F0.elements[n]; return el ? el.value : ""; };
+      if (type === "INS") { const show = () => { const l = f ? d : lists.find((y) => y.k === val("list")), b = m.querySelector("#fx-list"); if (l) { b.textContent = l.items.length + " lines to check, before " + l.before + "."; translateNow(b.parentNode); } }; F0.addEventListener("change", show); show(); }
+      if (type === "SI" && pmSelf && !f) { const show = () => { const on = isPMof(u, val("project_id")) || boss(u); ["cost", "time", "start"].forEach((n) => { const el = F0.elements[n]; el.required = on; el.closest(".field").hidden = !on; }); }; F0.addEventListener("change", show); show(); }
+      if (type === "EOT") { const seen = new Map((d.proof || pre.proof || []).map((y) => [y, true])), box = m.querySelector("#fx-proof");
+        const show = () => { box.querySelectorAll("input").forEach((i) => { if (i.dataset.hand) seen.set(i.value, i.checked); }); const L = fxProof(f ? f.project_id : val("project_id"), val("cause"), val("since")), kept = Array.from(seen.keys()).filter((y) => seen.get(y) && !L.some((z) => z.x === y));
+          box.innerHTML = kept.map((y) => ({ x: y, on: true })).concat(L).map((y, i) => `<label class="chk"><input type="checkbox" name="proof_${i}" value="${esc(y.x)}"${seen.has(y.x) ? ` data-hand="1"${seen.get(y.x) ? " checked" : ""}` : y.on ? " checked" : ""}> <span class="notr">${esc(y.x)}</span></label>`).join("") || '<p class="muted small">Nothing found yet. Add photos, a letter, or write it above.</p>'; translateNow(box); };
+        box.addEventListener("change", (e) => { e.target.dataset.hand = "1"; }); F0.addEventListener("change", (e) => { if (["project_id", "cause", "since"].includes(e.target.name)) show(); }); show(); } if (window.innerWidth > 700) (m.querySelector(".modal") || m).classList.add("fx-form"); } });
   }
-  const newForm = (u, type, pid) => { if (!fxMaker(u, type)) { toast(RULE_MSG.notYours, true); return; } fxForm(u, type, pid); };
+  const newForm = (u, type, pid, pre) => { if (!fxMaker(u, type)) { toast(RULE_MSG.notYours, true); return; } fxForm(u, type, pid, null, pre); };
+  // ----- INS: the GID check with the checklist, on the phone, next to the work -----
+  function fxCheck(f) {
+    const u = me(), d = f.details || {}, items = d.items || [], was = d.checks || [], V = [["y", "OK"], ["n", "Not OK"], ["x", "Not needed"]];
+    const html = `<p class="muted">Stand at the work and check each line.</p><div class="fx-check">${items.map((x, i) => { const c = was[i] || {}; return `<fieldset data-i="${i}"><legend>${i + 1}. <span>${esc(x)}</span></legend>${c.v === "n" ? `<p class="late">Last time: <span class="notr">${esc(c.t)}</span></p>` : ""}<div class="fx-ch">${V.map(([k, l]) => `<label class="c-${k}"><input type="radio" name="chk_${i}" value="${k}"${c.v === k && k !== "n" ? " checked" : ""}><span>${k === "y" ? fxOk() : l}</span></label>`).join("")}</div><input name="note_${i}" maxlength="70" placeholder="What is wrong?" aria-label="What is wrong?" hidden></fieldset>`; }).join("")}</div><p id="fx-left" role="status" class="muted small"></p>`;
+    formModal("Checklist · " + fxNo(f), [{ name: "photos", label: "Photos of the check", type: "evidence", help: "Required when a line is not OK." }], async (x) => {
+      const checks = items.map((_, i) => ({ v: x["chk_" + i] || "", t: x["chk_" + i] === "n" ? String(x["note_" + i] || "").trim() : "" })), miss = checks.findIndex((c) => !c.v || (c.v === "n" && !c.t)), bad = checks.filter((c) => c.v === "n").length;
+      if (miss >= 0) { const el = document.querySelector(`#modal .fx-check [data-i="${miss}"]`); if (el) el.scrollIntoView({ block: "center" }); throw new Error(checks[miss].v ? "Write what is wrong on line " + (miss + 1) + "." : "Line " + (miss + 1) + " is not checked yet."); }
+      if (bad && !(x.photos || []).length) throw new Error("Add a photo of what is not OK.");
+      const det = Object.assign({}, d, { checks }), rec = (ev) => Object.assign({}, f, { details: det, evidence: (f.evidence || []).concat(ev), checked_by: u.id });
+      fxReview({ title: "Check the result · " + fxNo(f), rec: rec(x.photos || []), trip: null, head: "Is this what you saw on site?", text: bad ? (bad === 1 ? "1 line is not OK, so it goes back to site. No paper goes out." : bad + " lines are not OK, so it goes back to site. No paper goes out.") : "GID's column is filled in. The client's column stays empty, to tick by hand.",
+        label: bad ? "It is correct, send back to site" : "It is correct, make the paper", done: f.form_no + ": " + (bad ? "Back to site" : "GID check passed"),
+        run: async () => { const ev = await storeEvidence(x.photos || [], "ins-check");
+          return fxMove(f, (w, c) => c.status === "GID to check" && fxQa(w, c), { status: bad ? "To correct" : "Ready to hand over", answer_code: bad ? "Chk" : "", details: det, evidence: rec(ev).evidence, checked_by: u.id, checked_at: nowIso() }, bad ? "GID check: not OK" : "GID check passed", checks.map((c, i) => (c.v === "n" ? i + 1 + ". " + c.t : "")).filter(Boolean).join(" · ")); } });
+      return false;
+    }, "Next: check the result", { draftId: f.id, extraHtml: html, onReady: (m) => { const F0 = m.querySelector("#mform"), ph = m.querySelector("[data-evidence]"), left = m.querySelector("#fx-left"); if (ph) F0.insertBefore(ph.closest(".field") || ph, left);
+      const count = () => { let no = 0, n = 0; items.forEach((_, i) => { const v = (F0.querySelector(`[name="chk_${i}"]:checked`) || {}).value, t = F0.elements["note_" + i]; t.hidden = v !== "n"; t.required = v === "n"; if (!v) n++; if (v === "n") no++; }); left.textContent = n ? (n === 1 ? "1 line left to check." : n + " lines left to check.") : no ? no + " not OK. It goes back to site." : "All lines are checked."; translateNow(left.parentNode); };
+      F0.addEventListener("change", count); count(); } });
+  }
+  // ----- SI: the PM reads it and says if it changes the cost or the time -----
+  function fxSiCheck(f) {
+    const u = me(), d = f.details || {}, yn = ["No", "Yes"];
+    formModal("Cost and time · " + fxNo(f), [{ name: "cost", label: "Does it change the cost?", type: "select", options: yn, blank: "Choose", required: true, value: d.cost || "" }, { name: "time", label: "Does it change the time?", type: "select", options: yn, blank: "Choose", required: true, value: d.time || "" }, { name: "start", label: "When does the work start?", type: "select", options: FX_START, required: true, value: d.start || FX_START[0] }], async (x) => {
+      const p = { details: Object.assign({}, d, { cost: x.cost, time: x.time, start: x.start }), checked_by: u.id, checked_at: nowIso() };
+      fxReview({ title: "Check the paper · " + fxNo(f), rec: Object.assign({}, f, p), trip: null, text: "This is what the person who gave the instruction reads and signs.", label: "It is correct, make the paper", done: f.form_no + " saved",
+        run: () => fxMove(f, (w, c) => c.status === "PM to check" && fxPM(w, c), Object.assign({ status: "Ready to hand over" }, p), "Checked by the PM", "") });
+      return false;
+    }, "Next: check the paper", { draftId: f.id, extraHtml: `<p class="fx-qtxt notr">${esc(f.body)}</p>` });
+  }
+  // ----- EOT: the QS counts the days and the cost, the MD approves, the PM moves the finish date -----
+  function fxCount(f) {
+    const u = me(), d = f.details || {}, p = byId("projects", f.project_id) || {};
+    formModal("Days and cost · " + fxNo(f), [{ name: "days", label: "Extra days to ask for", type: "number", required: true, value: d.days || d.lost || "" }, { name: "cost", label: "Extra cost (USD)", type: "number", value: d.cost == null ? "" : d.cost, help: "Leave it empty if there is no cost." }, { name: "how", label: "How was it counted?", type: "textarea", value: d.how || "", help: "Only for the MD. It is not on the paper." }], async (x) => {
+      if (!(x.days >= 1 && x.days <= 999) || x.days % 1) throw new Error("Write the extra days as a whole number."); const cost = x.cost === "" ? 0 : Number(x.cost); if (!(cost >= 0)) throw new Error("The cost cannot be below zero.");
+      if (!p.end_date) throw new Error("This project has no finish date yet. Set it in Project settings first.");
+      const pp = { rev: fxRevNext(f), details: Object.assign({}, d, { days: x.days, cost, how: x.how.trim(), finish: p.end_date }) };
+      fxReview({ title: "Check the paper · " + fxNo(f), rec: Object.assign({}, f, pp, { checked_by: "" }), trip: null, text: "Next, the MD approves the days and the cost.", label: "It is correct, send to the MD", done: f.form_no + " sent",
+        run: () => fxMove(f, (w, c) => c.status === "QS to count" && fxQs(w), Object.assign({ status: "MD to approve", reminded_at: null }, pp), "Days and cost counted", fxDaysTxt(x.days)) });
+      return false;
+    }, "Next: check the paper", { draftId: f.id, extraHtml: `<p class="fx-qtxt"><span class="notr">${esc(f.body)}</span><br><b>Working days lost</b>: ${esc(d.lost)}</p>` });
+  }
+  const fxNewEnd = (f) => { const p = byId("projects", f.project_id) || {}, t = fxLast(f) || {}; return p.end_date && t.got ? isoAdd(p.end_date, Number(t.got)) : ""; };
+  async function fxFinish(f) {
+    const u = me(), p = byId("projects", f.project_id), t = fxLast(f), to = fxNewEnd(f), cur = byId("site_forms", f.id); if (!to) throw new Error("This project has no finish date yet. Set it in Project settings first.");
+    if (navigator.onLine === false || Store.offlineAt) throw new Error(NEED_NET_STEP); if (!cur || cur.status !== "PM to confirm" || !fxPM(u, cur)) throw new Error(FX_GONE);
+    const from = p.end_date; await patch("projects", p.id, { end_date: to }, p.code + " finish date moved from " + fmtDate(from) + " to " + fmtDate(to) + " (" + f.form_no + ")");
+    try { return await fxMove(f, (w, c) => c.status === "PM to confirm" && fxPM(w, c), { status: t.res === "G" ? "Granted" : "Granted in part", closed_by: u.id, closed_at: nowIso(), details: Object.assign({}, cur.details, { moved_from: from, moved_to: to }) }, "Finish date moved", fmtDate(from) + " → " + fmtDate(to)); }
+    catch (e) { await patch("projects", p.id, { end_date: from }, p.code + " finish date put back to " + fmtDate(from)); throw e; }
+  }
   // ----- the paper goes out -----
   function fxHandOver(f) {
-    const u = me(), t0 = fxLast(f) || {}, days = FX[f.form_type].days, by = f.due_date && f.due_date > today() ? f.due_date : isoAdd(today(), days);
+    const u = me(), t0 = fxLast(f) || {}, ins = f.form_type === "INS", days = f.form_type === "EOT" ? 14 : FX[f.form_type].days, d = f.details || {}, by = f.form_type !== "EOT" && f.due_date && (f.due_date > today() || (ins && f.due_date === today())) ? f.due_date : isoAdd(today(), days);
     formModal("Hand over the paper · " + fxNo(f), [
       { name: "to", label: "Who gets the paper", type: "select", options: FX_TO, required: true, value: t0.to && FX_TO.includes(t0.to) ? t0.to : "Client" },
-      { name: "name", label: "Name of the person who takes it", required: true, value: t0.to ? t0.name || "" : "" },
+      { name: "name", label: "Name of the person who takes it", required: true, value: t0.to ? t0.name || "" : d.from || "" },
       { name: "how", label: "How", type: "select", options: FX_HOW, value: "By hand" },
       { name: "out_on", label: "Date", type: "date", required: true, value: today() }, { name: "back_by", label: "Paper back by", type: "date", required: true, value: by },
       { name: "proof", label: "Photo of the \"Received by\" signature (optional)", type: "evidence" }
@@ -10588,26 +10767,34 @@
   }
   // ----- the paper comes back, signed -----
   function fxPaperBack(f) {
-    const u = me(), type = f.form_type, t = fxLast(f), rfi = type === "RFI"; if (!t) return;
+    const u = me(), type = f.form_type, t = fxLast(f), rfi = type === "RFI", d = f.details || {}, max = Number(d.days) || 1; if (!t) return;
     const yn = ["Not ticked", "No", "Yes"];
     formModal("The paper is back · " + fxNo(f), [
       { name: "files", label: "Photo or scan of the signed paper", type: "evidence", required: true, requiredMsg: "Add a photo or scan of the signed paper first.", help: "Required. The whole page, flat and easy to read." },
-      { name: "res", label: "What did they tick?", type: "select", options: FX_RES[type].map((x) => [x[0], x[1]]), blank: "Choose", required: true },
+      { name: "res", label: "What did they tick?", type: "select", options: FX_RES[type].filter((x) => x[0] !== "GP" || max > 1).map((x) => [x[0], x[1]]), blank: "Choose", required: true },
+      type === "EOT" ? { name: "got", label: "How many days did they grant?", type: "number", value: "" } : null,
       { name: "answer", label: "What did they write?", type: "textarea", help: "Type it as it is on the paper." },
       rfi ? { name: "cost", label: "Does it change the cost?", type: "select", options: yn } : null, rfi ? { name: "time", label: "Does it change the time?", type: "select", options: yn } : null,
       { name: "signer", label: "Who signed it", required: true, value: t.name }, { name: "position", label: "Position", value: "" },
       { name: "back_on", label: "Date on the paper", type: "date", required: true, value: today() }
     ].filter(Boolean), async (x) => {
       const r = FX_RES[type].find((y) => y[0] === x.res); if (!r) throw new Error("Choose what they ticked.");
-      if (!x.answer.trim() && r[0] !== "A") throw new Error("Type what they wrote on the paper."); if (!x.signer.trim()) throw new Error("Write who signed it.");
+      if (!x.answer.trim() && FX_NOTE(r[0])) throw new Error("Type what they wrote on the paper."); if (!x.signer.trim()) throw new Error("Write who signed it.");
       if (x.back_on > today()) throw new Error("The date cannot be in the future."); if (x.back_on < t.out_on) throw new Error("The paper cannot come back before it goes out.");
-      const mk = (files) => Object.assign({}, t, { back_on: x.back_on, saved_by: u.id, res: r[0], answer: x.answer.trim(), signer: x.signer.trim(), position: x.position.trim(), files }, rfi ? { cost: x.cost === yn[0] ? "" : x.cost, time: x.time === yn[0] ? "" : x.time } : {});
+      const more = {}, no = type === "INS" && r[0] !== "P" ? (d.items || []).map((_, i) => i).filter((i) => x["no_" + i]) : [];
+      if (type === "INS") more.no = no; if (r[0] === "G") more.got = max;
+      if (r[0] === "GP") { more.got = Number(x.got); if (!(more.got >= 1 && more.got < max) || more.got % 1) throw new Error("Write the days they granted: from 1 to " + (max - 1) + "."); }
+      // failed by the client: only these lines are checked again (no line ticked = all of them)
+      const det = r[0] === "F" ? { details: Object.assign({}, d, { checks: (d.checks || []).map((c, i) => (no.includes(i) ? { v: "n", t: cut(x.answer.trim(), 70) } : no.length ? c : { v: "", t: "" })) }) } : {};
+      const mk = (files) => Object.assign({}, t, more, { back_on: x.back_on, saved_by: u.id, res: r[0], answer: x.answer.trim(), signer: x.signer.trim(), position: x.position.trim(), files }, rfi ? { cost: x.cost === yn[0] ? "" : x.cost, time: x.time === yn[0] ? "" : x.time } : {});
       fxReview({ title: "Check the answer · " + fxNo(f), rec: f, trip: mk(x.files), head: "Is this the same as the signed paper?", text: "The blue words are what you typed. Your photo of the signed paper is on the last page.", label: "It is the same, save the answer", done: f.form_no + ": " + r[1],
         run: async () => { const files = await storeEvidence(x.files, type.toLowerCase() + "-signed"), nt = mk(files), end = FX_END.includes(r[2]);
-          return fxMove(f, (w, c) => fxOut(c) && fxRun(w, c), { status: r[2], answer_code: r[0], answer: nt.answer, answered_by: nt.signer, answered_on: nt.back_on, reminded_at: null, rounds: (f.rounds || []).slice(0, -1).concat([nt]), closed_by: end ? u.id : "", closed_at: end ? nowIso() : null },
+          return fxMove(f, (w, c) => fxOut(c) && fxRun(w, c), Object.assign(det, { status: r[2], answer_code: r[0], answer: nt.answer, answered_by: nt.signer, answered_on: nt.back_on, reminded_at: null, rounds: (f.rounds || []).slice(0, -1).concat([nt]), closed_by: end ? u.id : "", closed_at: end ? nowIso() : null }),
             "Signed paper came back: " + r[1], [nt.answer, nt.signer].filter(Boolean).join(" · ")); } });
       return false;
-    }, "Next: check the answer", { draftId: f.id, onReady: fxLimits });
+    }, "Next: check the answer", { draftId: f.id, extraHtml: type === "INS" ? `<div class="field" id="fx-no" hidden><span>Which lines did they mark "No"?</span>${(d.items || []).map((x, i) => `<label class="chk"><input type="checkbox" name="no_${i}" value="1"> <span>${esc(x)}</span></label>`).join("")}</div>` : "",
+      onReady: (m) => { fxLimits(m); const F0 = m.querySelector("#mform"), res = F0.elements.res, got = F0.elements.got, no = m.querySelector("#fx-no"); if (no) F0.insertBefore(no, F0.elements.answer.closest(".field"));
+        const show = () => { if (got) { got.closest(".field").hidden = res.value !== "GP"; got.required = res.value === "GP"; } if (no) no.hidden = !["PC", "F"].includes(res.value); }; F0.addEventListener("change", show); show(); } });
   }
   // ----- the design team answers in the system (RFI only, no paper) -----
   function fxDesignAnswer(f) {
@@ -10624,8 +10811,16 @@
   function fxActs(u, f) {
     const out = [], pm = fxPM(u, f), go = (label, status, ok, p, action, cls) => out.push([label, async (e, el) => { if (el && el.disabled) return; if (el) el.disabled = true; try { await fxMove(f, ok, Object.assign({ status }, typeof p === "function" ? p() : p), action); closeModal(); render(); successTick(); toast("Saved"); const n = byId("site_forms", f.id); if (n && !$("#modal")) openForm(n); } catch (x) { toast((x && x.message) || String(x), true); if (el) el.disabled = false; } }, cls || ""]);
     const ask = (label, title, field, run, cls) => out.push([label, () => formModal(title + " · " + fxNo(f), [{ name: "note", label: field, type: "textarea", required: true }], async (x) => { await run(x.note.trim()); toast("Saved"); }, label), cls || ""]);
+    if (f.status === "GID to check" && fxQa(u, f)) out.push(["Open the checklist", () => fxCheck(f), "primary"]);
+    if (f.status === "QS to count" && fxQs(u)) out.push(["Count the days and the cost", () => fxCount(f), "primary"]);
+    if (f.status === "MD to approve" && boss(u)) {
+      go("Approve, make the paper", "Ready to hand over", (w, c) => c.status === "MD to approve" && boss(w), () => ({ checked_by: u.id, checked_at: nowIso() }), "Approved by the MD", "primary");
+      ask("Give back to the QS", "Give back to the QS", "What must be corrected?", (note) => fxMove(f, (w, c) => c.status === "MD to approve" && boss(w), { status: "QS to count" }, "Given back to the QS", note));
+    }
+    if (f.status === "PM to confirm" && pm) out.push(["Move the finish date", async (e, el) => { if (el && el.disabled) return; if (el) el.disabled = true; try { await fxFinish(f); closeModal(); render(); successTick(); toast("Saved"); const n = byId("site_forms", f.id); if (n && !$("#modal")) openForm(n); } catch (x) { toast((x && x.message) || String(x), true); if (el) el.disabled = false; } }, "primary"]);
     if (f.status === "PM to check" && pm) {
-      go("Checked, make the paper", "Ready to hand over", (w, c) => fxPM(w, c), () => ({ checked_by: u.id, checked_at: nowIso() }), "Checked by the PM", "primary");
+      if (f.form_type === "SI") out.push(["Check the cost and the time", () => fxSiCheck(f), "primary"]);
+      else go("Checked, make the paper", "Ready to hand over", (w, c) => fxPM(w, c), () => ({ checked_by: u.id, checked_at: nowIso() }), "Checked by the PM", "primary");
       if (f.form_type === "RFI") go("GID design team can answer", "With design team", (w, c) => fxPM(w, c), () => ({ checked_by: u.id, checked_at: nowIso() }), "Sent to the design team");
       ask("Give back to correct", "Give back to correct", "What must be corrected?", (note) => fxMove(f, (w, c) => fxPM(w, c), { status: "To correct", answer_code: "" }, "Given back to correct", note));
     }
@@ -10637,12 +10832,21 @@
       ask("Ask again", "Ask again", "What is not clear?", (note) => fxMove(f, (w, c) => c.raised_by === w.id || fxPM(w, c), { status: "To correct", answer_code: "Again" }, "Asked again", note));
     }
     if (fxEditable(u, f)) out.push([f.status === "To correct" ? "Correct it" : "Change", () => fxForm(u, f.form_type, "", f), f.status === "To correct" ? "primary" : ""]);
-    if (!fxDone(f) && f.status !== "Answered" && (pm || isDC(u) || (f.raised_by === u.id && !(f.rounds || []).length)))
+    if (!fxDone(f) && !["Answered", "PM to confirm"].includes(f.status) && (pm || isDC(u) || (f.raised_by === u.id && !(f.rounds || []).length)))
       ask("Cancel this form", "Cancel this form", "Why?", (note) => fxMove(f, (w, c) => !fxDone(c) && (fxPM(w, c) || isDC(w) || c.raised_by === w.id), { status: "Cancelled", closed_by: u.id, closed_at: nowIso() }, "Cancelled", note), "danger");
     return out;
   }
   function fxTurnText(u, f) {
     const t = fxLast(f), h = (f.history || [])[(f.history || []).length - 1] || {};
+    const T1 = f.form_type;
+    if (f.status === "To correct" && T1 === "INS") return (f.answer_code === "F" ? "It failed. Correct the work, then ask again. The next revision goes out." : "GID found something that is not OK. Correct the work, then ask again.") + (h.note ? "\n" + h.note : "");
+    if (f.status === "GID to check") return "GID checks the work with the list, before the client comes.";
+    if (f.status === "PM to check" && T1 === "SI") return "The project manager reads it and says if it changes the cost or the time.";
+    if (f.status === "QS to count") return (f.answer_code === "MP" ? "The client wants more proof. Add it, then count again." : "The quantity surveyor counts the days and the cost.") + (h.note && /Given back|came back/.test(h.action) ? "\n" + h.note : "");
+    if (f.status === "MD to approve") return "The MD reads the paper below, then approves the days and the cost." + ((f.details || {}).how ? "\n" + f.details.how : "");
+    if (f.status === "PM to confirm") return `The client granted ${fxDaysTxt(t.got)}.` + (fxNewEnd(f) ? `\nThe finish date goes from ${fmtDate((byId("projects", f.project_id) || {}).end_date)} to ${fmtDate(fxNewEnd(f))}.` : "");
+    if (T1 === "INS" && f.status.startsWith("Passed")) return "The signed paper is in the system." + (f.answer ? "\n" + f.answer : "");
+    if (f.status === "Refused" || (T1 === "SI" && fxDone(f) && f.status !== "Cancelled")) return f.answer || "";
     if (f.status === "To correct") return (f.answer_code === "C" ? "They ticked C. Correct it, then the next revision goes out." : f.answer_code === "More" ? "They need more information. Add it, then the next revision goes out." : "It must be corrected and sent again.") + (h.note ? "\n" + h.note : "");
     if (f.status === "PM to check") return "The project manager reads the paper below, then lets it go out.";
     if (f.status === "With design team") return "The GID design team writes the answer. No paper goes out.";
@@ -10658,32 +10862,37 @@
     const see = (t, l) => `<button type="button" class="btn small" data-act="${act(() => openModal((t.back_on ? "Signed paper" : "Paper") + " · " + f.form_no + " · trip " + t.n, '<div class="fx-view"></div>' + ((t.files || []).length ? `<h3>${t.inside ? "Files" : "Signed paper"}</h3>` + evidenceHtml(t.files) : ""), (m) => { fxWide(m); fxView(m.querySelector(".fx-view"), f, t, { pdf: true }); }))}">${esc(l)}</button>`;
     return `<div class="fx-trips">${L.slice().reverse().map((t) => `<div class="fx-trip"><div class="fx-th"><b>Trip ${t.n}</b> <span class="muted">rev ${esc(t.rev)}</span></div>
       ${t.inside ? `<p><b>${esc(fmtDate(t.back_on))}</b> · <span>Answered in the system</span><br>${esc(t.signer)}<br>${esc(t.answer)}</p>` : `<p><b>Went out ${esc(fmtDate(t.out_on))}</b><br>${esc(t.to + " · " + t.name)}<br><span class="muted small">${esc(t.how)} · ${esc(staffName(t.out_by))}</span></p>
-      <p>${t.back_on ? `<b>Came back ${esc(fmtDate(t.back_on))}</b><br>${esc(fxResText(f.form_type, t.res))} · ${esc(t.signer)}${t.answer ? "<br>" + esc(t.answer) : ""}` : `<b>Not back yet</b><br>${esc(fxDaysTxt(fxDays(t)))} outside${t.back_by < today() ? ' <span class="late">late</span>' : ""}`}</p>`}
+      <p>${t.back_on ? `<b>Came back ${esc(fmtDate(t.back_on))}</b><br>${esc(fxResText(f.form_type, t.res))}${t.got ? " (" + esc(fxDaysTxt(t.got)) + ")" : ""} · ${esc(t.signer)}${t.answer ? "<br>" + esc(t.answer) : ""}` : `<b>Not back yet</b><br>${esc(fxDaysTxt(fxDays(t)))} outside${t.back_by < today() ? ' <span class="late">late</span>' : ""}`}</p>`}
       ${(t.proof || []).length ? evidenceHtml(t.proof) : ""}${see(t, t.inside ? "See the answer" : t.back_on ? "See the signed paper" : "See the paper")}</div>`).join("")}</div>`;
   }
   function openForm(f0) {
-    const f = byId("site_forms", (f0 || {}).id) || f0, u = me(); if (!f || !inScope(u, f.project_id) || !can(u, "forms", "view") && !fxMaker(u, f.form_type)) { toast(RULE_MSG.notYours, true); return; }
+    const f = byId("site_forms", (f0 || {}).id) || f0, u = me(); if (!f || !inScope(u, f.project_id) || !fxSee(u, f.form_type) || !can(u, "forms", "view") && !fxMaker(u, f.form_type)) { toast(RULE_MSG.notYours, true); return; }
     markSeen("site_forms", f.id);
     const t = fxLast(f), inside = f.form_type === "RFI" && (f.status === "With design team" || (t && t.inside && ["Answered", "Closed"].includes(f.status))), flow = FX_FLOW[inside ? "RFI2" : f.form_type];
-    const showT = fxOut(f) || (t && ["Answered", "Closed", "A Approved", "B Approved with comments", "D Rejected"].includes(f.status)) ? t : null, acts = fxActs(u, f), txt = fxTurnText(u, f);
-    const vo = f.form_type === "RFI" && ["Answered", "Closed"].includes(f.status) && can(u, "vo", "edit"), changes = t && (t.cost === "Yes" || t.time === "Yes");
+    const showT = fxOut(f) || (t && (["Answered", "PM to confirm"].includes(f.status) || (fxDone(f) && f.status !== "Cancelled"))) ? t : null, acts = fxActs(u, f), txt = fxTurnText(u, f);
+    const vo = f.form_type === "RFI" && ["Answered", "Closed"].includes(f.status) && can(u, "vo", "edit"), changes = t && (t.cost === "Yes" || t.time === "Yes"), d = f.details || {}, flag = (ok, b, x) => `<div class="fx-flag${ok ? " ok" : ""}"><b>${b}</b>${x ? " <span>" + x + "</span>" : ""}</div>`;
+    const good = FX_GOOD.includes(f.status), sign = f.status === "Cancelled" ? "" : f.form_type === "INS" ? (good ? flag(1, "OK to cover.") : flag(0, "Do not cover yet.", f.status === "To correct" ? "Correct it first." : "The inspection is not finished.")) : f.form_type === "SI" && fxDone(f) ? (good ? flag(1, "Confirmed. You can do the work.") : flag(0, "Not confirmed. Do not do the work.")) : f.form_type === "SI" ? (d.start === FX_START[1] ? flag(1, "Urgent: start now.", "The signed paper follows.") : flag(0, "Wait for the signed paper before you start.")) : f.form_type === "EOT" && d.moved_to ? flag(1, "The finish date moved.", `${esc(fmtDate(d.moved_from))} → ${esc(fmtDate(d.moved_to))}`) : "";
+    const siVo = f.form_type === "SI" && good && d.cost === "Yes" && can(u, "vo", "edit"), siEot = f.form_type === "SI" && good && d.time === "Yes" && fxMaker(u, "EOT");
+    const MARK = { y: "OK", n: "Not OK", x: "Not needed" }, listH = f.form_type === "INS" ? `<h3>Checklist</h3><ul class="fx-cks">${(d.items || []).map((x, i) => { const c = (d.checks || [])[i] || {}; return `<li class="${c.v === "n" ? "no" : ""}"><b>${c.v === "y" ? fxOk() : MARK[c.v] || "To check"}</b><div><span>${esc(x)}</span>${c.t ? `<small class="notr">${esc(c.t)}</small>` : ""}</div></li>`; }).join("")}</ul>` : "";
     openModal(fxNo(f) + " · " + f.subject, `${f.status === "Cancelled" ? "" : stepper(flow, f.status, fxDone(f))}
-      <div class="fx-top">${badge(f.status)}${fxLate(f) ? ' <span class="late">late</span>' : ""}<span class="muted small">${esc(projLabel(f.project_id))} · <span>${esc(FX[f.form_type].due)}</span>: <span>${esc(fmtDate(f.due_date))}</span></span></div>
+      <div class="fx-top">${badge(f.status)}${fxLate(f) ? ' <span class="late">late</span>' : ""}<span class="muted small">${esc(projLabel(f.project_id))} · <span>${esc(f.form_type !== "INS" && (f.form_type !== "EOT" || !t) ? FX[f.form_type].due : f.form_type === "INS" ? "Inspect on" : "Paper back by")}</span>: <span>${esc(f.form_type === "INS" ? fmtDate(d.on) + ", " + d.at : fmtDate(f.due_date))}</span></span></div>${sign}
       ${txt || acts.length ? `<div class="fx-turn${fxTurn(u, f) ? " on" : ""}">${fxTurn(u, f) ? "<b>Your turn.</b> " : ""}${txt.split("\n").map((x) => `<span>${esc(x)}</span>`).join("<br>")}${acts.length ? `<div class="fx-acts">${acts.map(([l, fn, c]) => btn(l, fn, c)).join("")}</div>` : ""}</div>` : ""}
       ${vo ? `<div class="fx-turn"><span>${changes ? "They ticked that it changes the cost or the time." : "Does the answer change the cost or the time?"}</span><div class="fx-acts">${btn("Start a variation", () => newVO(u, f.project_id, { id: f.id, title: f.subject, reason: "From " + f.form_no + ": " + (f.answer || f.body) }), changes ? "primary" : "")}</div></div>` : ""}
-      <div class="fx-view"></div>
+      ${siVo || siEot ? `<div class="fx-turn"><span>The signed instruction changes the cost or the time.</span><div class="fx-acts">${siVo ? btn("Start a variation", () => newVO(u, f.project_id, { id: f.id, title: f.subject, reason: "From " + f.form_no + ": " + f.body, files: (t && t.files) || [] }), "primary") : ""}${siEot ? btn("Start an EOT", () => newForm(u, "EOT", f.project_id, { id: f.id, subject: f.subject, body: f.body, cause: FX_CAUSE[2], proof: [cut(f.form_no + ": " + f.subject + " (signed " + fmtDate(t && t.back_on) + ")", 130)] })) : ""}</div></div>` : ""}
+      <div class="fx-view"></div>${listH}
       ${(f.evidence || []).length ? `<h3>Photos and files</h3>${evidenceHtml(f.evidence)}` : ""}
       <h3>Paper trips</h3>${fxTrips(f)}<h3>History</h3>${histList(f.history)}`, (m) => { fxWide(m); fxView(m.querySelector(".fx-view"), f, showT, { pdf: true }); });
   }
   // ----- the list -----
   SCREENS.forms = (u) => {
     const pv = state.project, all = fxAll(u).filter(byProjectFilter), outs = all.filter(fxOut), n = (k) => all.filter((f) => f.form_type === k && fxTurn(u, f)).length, num = (x) => (x ? " (" + x + ")" : "");
-    const T = tabs("forms", [["RFI", "RFI" + num(n("RFI"))], ["RFA", "RFA" + num(n("RFA"))], ["out", "Papers outside" + num(outs.length)]]), srch = (f) => matchSearch(f, ["form_no", "subject", "body", "answer", "ref_docs"]);
-    const head = `<h1>Site forms</h1><p class="muted">Questions and approvals on a real A4 paper: fill it in here, print it, hand it over, and save the signed paper when it comes back.</p>${T.html}`;
-    const due = (f) => (fxDone(f) ? "—" : esc(fmtDate(f.due_date)) + (fxLate(f) ? ' <span class="late">late</span>' : ""));
+    const TY = Object.keys(FX).filter((k) => fxSee(u, k)), T = tabs("forms", TY.map((k) => [k, k + num(n(k))]).concat([["out", "Papers outside" + num(outs.length)], ["lists", "Checklists"]])), srch = (f) => matchSearch(f, ["form_no", "subject", "body", "answer", "ref_docs"]);
+    const head = `<h1>Site forms</h1><p class="muted">Forms on a real A4 paper: fill it in here, print it, hand it over, and save the signed paper when it comes back.</p>${T.html}`;
+    if (T.cur === "lists") return head + listsView(u);
+    const due = (f) => (fxDone(f) || f.status === "PM to confirm" ? "—" : esc(fmtDate(f.due_date)) + (f.form_type === "INS" ? ", " + esc((f.details || {}).at || "") : "") + (fxLate(f) ? ' <span class="late">late</span>' : ""));
     if (T.cur === "out") return `${head}<p class="muted small">Every printed form that is not back yet. The most late is first.</p>${toolbar(u, {})}${outs.length ? table([{ label: "Number", get: (f) => `<b>${esc(fxNo(f))}</b>` }, { label: "Subject", get: (f) => esc(f.subject) }, { label: "Project", get: (f) => esc(projLabel(f.project_id)) }, { label: "Paper is with", get: (f) => esc(fxWaiting(f)) },
       { label: "Went out", get: (f) => esc(fmtDate(fxLast(f).out_on)) }, { label: "Days outside", get: (f) => esc(fxDaysTxt(fxDays(fxLast(f)))) }, { label: "Back by", get: due }], outs.filter(srch).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))), openForm) : empty("All papers are back.")}`;
-    const type = T.cur === "RFA" ? "RFA" : "RFI", X = FX[type], rows = all.filter((f) => f.form_type === type), open = rows.filter((f) => !fxDone(f)), f0 = state.tab.formsf || "all", FIL = { all: () => true, open: (f) => !fxDone(f), done: fxDone };
+    const type = TY.includes(T.cur) ? T.cur : "RFI", X = FX[type], rows = all.filter((f) => f.form_type === type), open = rows.filter((f) => !fxDone(f)), f0 = state.tab.formsf || "all", FIL = { all: () => true, open: (f) => !fxDone(f), done: fxDone };
     const seg = `<div class="seg dseg">${[["all", "All"], ["open", "Open"], ["done", "Finished"]].map(([k, l]) => `<button class="${f0 === k ? "on" : ""}" data-act="${act(() => { state.tab.formsf = k; render(); })}">${l}</button>`).join("")}</div>`;
     const shown = rows.filter(FIL[f0] || FIL.all).filter(srch).sort((a, b) => fxDone(a) - fxDone(b) || fxTurn(u, b) - fxTurn(u, a) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
     return `${head}<p class="muted small"><b>${X.name}.</b> <span>${X.use}</span></p>
@@ -10700,6 +10909,9 @@
         if (hasTag(u, "DOC") || isPMof(u, f.project_id)) { const t = fxLast(f), n = fxDays(t); await insertNotes([noteRow(u.id, u.id, "site_forms", f.id, { kind: "action", ref: fxNo(f), project: projFull(f.project_id), title: fxNo(f) + " · The paper is late, " + fxDaysTxt(n) + " outside: please chase it", title_km: fxNo(f) + " · ក្រដាសយឺត បាន " + n + " ថ្ងៃនៅខាងក្រៅ៖ សូមតាមដាន", body: f.subject + " · With " + t.name + " (" + t.to + ")" }, nowIso())]); updateBell(); }
       } catch (e) { /* next time */ } }
     }
+    // an EOT that is not with the client yet: count down from 7 days before the contract limit
+    for (const f of db.site_forms.filter((x) => x.form_type === "EOT" && ["QS to count", "MD to approve", "Ready to hand over"].includes(x.status) && !(x.rounds || []).length && x.due_date && dayIdx(x.due_date) - dayIdx(today()) <= 7 && inScope(u, x.project_id) && fxSee(u, "EOT")))
+      if (!f.reminded_at || dayIdx(today()) - dayIdx(f.reminded_at) >= FX_REMIND_DAYS) { try { await patch("site_forms", f.id, { reminded_at: today() }, f.form_no + ": the client must be told by " + fmtDate(f.due_date)); } catch (e) { /* next time */ } }
   }
 
   // ================= PROJECT PAGE (everything about one job in one place) =================
@@ -10712,7 +10924,7 @@
   }
   function projectCounts(pid) {
     return { requests: db.requests.filter((r) => r.project_id === pid && r.status === "Pending").length, qaqc: db.defects.filter((f) => f.project_id === pid && f.status !== "Closed").length,
-      forms: db.site_forms.filter((f) => f.project_id === pid && !fxDone(f)).length,
+      forms: fxAll(me(), pid).filter((f) => !fxDone(f)).length,
       safety: db.safety.filter((s) => s.project_id === pid && s.status === "Open").length, vo: db.variations.filter((v) => v.project_id === pid && ["Raised", "Priced", "PM checked", "MD approved", "Sent to client"].includes(v.status)).length };
   }
   function planPct(p) { const S = scurveData(p); return S ? S.planNow : null; }   // v93: one planned % everywhere (S-curve planNow)
@@ -12726,7 +12938,7 @@
     db.documents.filter((x) => ["Draft", "In review"].includes(x.status)).forEach((x) => { if (ok("docs", x.project_id, [x.owner_id])) L("docs", "m-docs", "Deadline", "Drawing deadline", x.doc_no + " " + x.title, x.project_id, [x.owner_id], () => openDoc(x), x.due_date, { tbl: "documents", rid: x.id }); });
     db.claims.forEach((c) => { if (!ok("cost", c.project_id, [])) return; (c.history || []).forEach((h) => L("cost", "m-cost", "Progress claim", claimRef(c) + " · " + h.action, projFull(c.project_id) + " · " + (c.period || ""), c.project_id, [h.by], () => openClaim(c), dateInPP(h.at), { tbl: "claims", rid: c.id })); });
     db.invoices.filter((i) => i.status !== "Paid").forEach((i) => { if (ok("finance", i.project_id, [])) L("finance", "m-fin", "Deadline", i.direction === "Receivable" ? "Client payment deadline" : "Bill deadline", i.inv_no + " " + i.party, i.project_id, [], () => openInvoice(i), i.due_date); });
-    db.inspections.forEach((i) => { if (ok("qaqc", i.project_id, [i.inspector_id])) L("qaqc", "m-qa", "Inspection", "QA/QC inspection", i.title, i.project_id, [i.inspector_id], () => openInspection(i), i.insp_date, { done: i.result !== "Open", tbl: "inspections", rid: i.id }); });
+    insRows().forEach((i) => { if (i.insp_date && ok(i.form ? "forms" : "qaqc", i.project_id, [i.inspector_id])) L("qaqc", "m-qa", "Inspection", i.form ? "Inspection request" : "QA/QC inspection", i.title, i.project_id, [i.inspector_id], () => (i.form ? openForm(byId("site_forms", i.id) || i.form) : openInspection(i)), i.insp_date, { done: i.result !== "Open", tbl: i.form ? "site_forms" : "inspections", rid: i.id }); });
     db.defects.filter((f) => f.status === "Open").forEach((f) => { if (ok("qaqc", f.project_id, [f.assigned_to, f.raised_by])) L("qaqc", "m-qa", "Deadline", "Defect fix by", f.description, f.project_id, [f.assigned_to], () => openDefect(f), f.due_date, { tbl: "defects", rid: f.id }); });
     db.safety.forEach((x) => { if (ok("safety", x.project_id, [x.reported_by])) L("safety", "m-safe", "Other", "Safety · " + x.rec_type, x.description, x.project_id, [x.reported_by], () => openSafety(x), x.rec_date); });
     db.variations.forEach((v) => { if (!ok("vo", v.project_id, [v.raised_by])) return; L("vo", "m-vo", "Other", "Variation raised", v.vo_no + " " + v.title, v.project_id, [v.raised_by], () => openVO(v), v.asked_date, { tbl: "variations", rid: v.id });
@@ -13758,7 +13970,7 @@
       coH(8, "Subcontractors") + coT(["Subcontractor", "Scope", "Contract", "Retention", "Status"], n("sub_contracts").map((c) => [(byId("subcontractors", c.sub_id) || {}).name, c.scope, money0(c.contract_value), (c.retention_pct || 0) + "%", c.status]))
         + coT(["Claim", "Claimed", "Certified", "Status"], n("sub_payments").map((x, i) => [x.pc_no || "Claim " + (i + 1), money0(x.claimed), money0(x.certified), x.status])),
       coH(9, "Drawings and documents") + coT(["No.", "Title", "Type", "Rev", "Status", "Owner"], n("documents").map((x) => [x.doc_no, x.title, x.doc_type, x.revision, x.status, staffName(x.owner_id)])),
-      n("site_forms").length ? coH("9b", "Site forms (RFI, RFA)") + coT(["No.", "Subject", "Raised by", "Status", "Trips", "Answer"], n("site_forms").map((x) => [fxNo(x), x.subject, staffName(x.raised_by), x.status, (x.rounds || []).length, x.answer || ""])) : "",
+      n("site_forms").length ? coH("9b", "Site forms") + coT(["No.", "Subject", "Raised by", "Status", "Trips", "Answer"], n("site_forms").map((x) => [fxNo(x), x.subject, staffName(x.raised_by), x.status, (x.rounds || []).length, x.answer || ""])) : "",
       coH(10, "QA/QC") + coT(["Inspection", "Area", "Inspector", "Date", "Result"], n("inspections").map((x) => [x.title, x.area, staffName(x.inspector_id), fmtDate(x.insp_date), x.result]))
         + coT(["Defect location", "Description", "Priority", "Status"], n("defects").map((x) => [x.location, x.description, x.priority, x.status]))
         + coT(["Test", "System", "Type", "Result"], n("tests").map((x) => [x.test_no, x.system, x.test_type, x.result])),
@@ -14544,7 +14756,7 @@
     if (navVisible(u, "requests")) db.requests.filter((r) => (r.requester_id === u.id || seesAll(u, "requests") || approversFor(r).includes(u.id)) && hit(r, ["ref_no", "title"])).forEach((r) => out.push(["Request", r.ref_no + " " + r.title, () => openRequest(r)]));
     if (navVisible(u, "procurement")) db.purchase_orders.filter((p) => inScope(u, p.project_id) && hit(p, ["po_no", "description"])).forEach((p) => out.push(["PO", p.po_no + " " + p.description, () => openPO(p)]));
     if (navVisible(u, "docs")) db.documents.filter((d) => inScope(u, d.project_id) && hit(d, ["doc_no", "title"])).forEach((d) => out.push(["Document", d.doc_no + " rev " + d.revision + " " + d.title, () => openDoc(d)]));
-    if (navVisible(u, "forms")) db.site_forms.filter((f) => inScope(u, f.project_id) && hit(f, ["form_no", "subject"])).forEach((f) => out.push([f.form_type, fxNo(f) + " " + f.subject, () => openForm(f)]));
+    if (navVisible(u, "forms")) fxAll(u).filter((f) => hit(f, ["form_no", "subject"])).forEach((f) => out.push([f.form_type, fxNo(f) + " " + f.subject, () => openForm(f)]));
     if (navVisible(u, "stock")) db.stock_items.filter((i) => hit(i, ["code", "name", "category"])).forEach((i) => out.push(["Stock", i.code + " " + i.name, () => openItem(i)]));
     staffNow().filter((s) => hit(s, ["name", "title"])).forEach((s) => out.push(["Person", s.name + " · " + s.title, () => openPerson(s)]));
     return out.slice(0, 12);
