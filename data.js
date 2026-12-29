@@ -69,7 +69,7 @@
       raised_by: "text", checked_by: "text", checked_at: "timestamptz", reminded_at: "date", closed_by: "text", closed_at: "timestamptz" },
     // v152 Site mobilization plan: the site facilities arranged on the project's own layout. base = {ref, w, h, name, paper} (the picture of the layout and its real size in metres), plan = the marks and the facilities,
     // rounds = every trip of the A3 paper with a copy of the plan (snap), setup = {facility id: {on, by, at, photos}} ticked on site, edit_n = counts the saves so two people never overwrite each other
-    mob_plans: { plan_no: "text", project_id: "text", title: "text", base: "jsonb", plan: "jsonb", info: "jsonb", edit_n: "int", setup: "jsonb", due_date: "date", status: "text", rev: "int",
+    mob_plans: { plan_no: "text", project_id: "text", bid_name: "text", checker: "text", site_visit_id: "text", title: "text", base: "jsonb", plan: "jsonb", info: "jsonb", edit_n: "int", setup: "jsonb", due_date: "date", status: "text", rev: "int",
       answer_code: "text", answer: "text", rounds: "jsonb", history: "jsonb", raised_by: "text", checked_by: "text", checked_at: "timestamptz", reminded_at: "date" },
     variations: { vo_no: "text", project_id: "text", title: "text", reason: "text", asked_by: "text", asked_date: "date", time_days: "int", lines: "jsonb", markup_pct: "numeric",
       amount: "numeric", status: "text", evidence: "jsonb", client_evidence: "jsonb", client_ref: "text", claim_id: "text", raised_by: "text", history: "jsonb" },
@@ -753,6 +753,7 @@
       const pm3 = projects.find((p) => p.id === "p3").pm_id, nm = (id) => (staff.find((x) => x.id === id) || {}).name || ""; info.by = nm("s28"); info.checked = nm(pm3); info.checked_on = dm(ahead(-12));
       P("mb1", "MOB-103-001", "p3", "Site mobilization plan", "s28", "Approved", -14, { info: { place: "Siem Reap", north: 0 }, answer_code: "A", checked_by: pm3, checked_at: at(-12), setup: set, rounds: [{ n: 1, rev: 0, to: "Client", name: "Branch manager", how: "By hand", out_on: ahead(-11), out_by: "s28", back_by: ahead(-4), proof: [], snap: { plan: J(plan), base: J(base), info }, back_on: ahead(-6), saved_by: "s28", res: "A", answer: "", signer: "Branch manager", position: "", files: [] }],
         history: [H(-14, "s28", "Plan started"), H(-13, "s28", "Sent to the PM"), H(-12, pm3, "Checked by the PM"), H(-11, "s28", "Paper handed over", "Client, Branch manager"), H(-6, "s28", "Signed paper came back: Approved")] });
+      P("mb3", "MOB-BID-001", "", "Site mobilization plan", "s31", "PM to check", -2, { bid_name: "Lakeside Tower tender", checker: "s02", site_visit_id: "", info: { place: "Phnom Penh", north: 0 }, history: [H(-2, "s31", "Plan started"), H(-2, "s31", "Sent to the PM")] }); // v153: a project GID is still bidding for
       P("mb2", "MOB-101-001", "p1", "Level 3 works", "s12", "PM to check", -1, { history: [H(-1, "s12", "Plan started"), H(-1, "s12", "Sent to the PM")] });
     }
 

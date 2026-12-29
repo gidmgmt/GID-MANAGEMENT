@@ -189,7 +189,7 @@ table.list .n { text-align: right; white-space: nowrap; }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #eef0f5; color: var(--ink-2); white-space: nowrap; }
 :where(html[data-theme="dark"]) .badge { background: rgba(255, 255, 255, .09); color: #cfdcd3; }
 .b-pending, .b-in-review, .b-submitted, .b-in-progress, .b-ordered, .b-open, .b-unpaid, .b-qs-checked, .b-pm-verified, .b-medium, .b-low-stock { background: var(--warn-l); color: var(--warn); }
-.b-approved, .b-reviewed, .b-issued, .b-done, .b-delivered, .b-paid, .b-passed, .b-closed, .b-active, .b-fixed, .b-md-approved, .b-invoiced, .b-low, .b-ok, .b-receive { background: var(--good-l); color: var(--good); }
+.b-approved, .b-reviewed, .b-issued, .b-done, .b-delivered, .b-paid, .b-passed, .b-closed, .b-active, .b-fixed, .b-md-approved, .b-ready-for-the-tender, .b-invoiced, .b-low, .b-ok, .b-receive { background: var(--good-l); color: var(--good); }
 .b-rejected, .b-failed, .b-high, .b-cancelled, .b-out-of-stock { background: var(--bad-l); color: var(--bad); }
 .b-transfer { background: var(--info-l); color: var(--info); }
 .b-issue { background: var(--accent-l); color: var(--accent-ink); }
@@ -1433,7 +1433,7 @@ html[lang="km"] .rail-sub { gap: 4px; }
 .field > label.btn { align-self: flex-start; }
 .field > .btn svg, .field > label.btn svg { width: 18px; height: 18px; flex: none; }
 /* light mode: green status badges a touch darker for 4.5:1 contrast */
-html:not([data-theme="dark"]) :is(.b-approved, .b-reviewed, .b-issued, .b-done, .b-delivered, .b-paid, .b-passed, .b-closed, .b-active, .b-fixed, .b-md-approved, .b-invoiced, .b-low, .b-ok, .b-receive, .b-client-approved, .b-in-claim, .b-pm-approved, .b-pass, .b-handed-over, .b-completed) { color: #156b37; }
+html:not([data-theme="dark"]) :is(.b-approved, .b-reviewed, .b-issued, .b-done, .b-delivered, .b-paid, .b-passed, .b-closed, .b-active, .b-fixed, .b-md-approved, .b-ready-for-the-tender, .b-invoiced, .b-low, .b-ok, .b-receive, .b-client-approved, .b-in-claim, .b-pm-approved, .b-pass, .b-handed-over, .b-completed) { color: #156b37; }
 /* phone menu in dark mode: solid, because the frosted blur is switched off on phones */
 @media (max-width: 900px) { html[data-theme="dark"] .rail { background: #121e16; } }
 /* small labels above the boxes of the VO price lines and test sheets: shown on phones, where the column titles are hidden */
@@ -3677,3 +3677,6 @@ html:not([data-theme="dark"]) :is(.b-a-approved, .b-b-approved-with-comments) { 
 @media (prefers-reduced-motion: no-preference) { .mob .drop .it > * { animation: mobDrop .45s ease-out both; animation-delay: calc(var(--n) * 45ms); } @keyframes mobDrop { from { opacity: 0; } } }
 @media (max-width: 860px) { .mob-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: 46% 54%; } .mob-stage { order: -1; } .mob-panel { border: 0; border-top: 1px solid var(--line); padding: 14px 14px calc(20px + env(safe-area-inset-bottom)); } .mob-steps { padding: 4px 10px 6px; } .tooling .mob-main { grid-template-rows: 100% 0; } .tooling .mob-panel { display: none; } .mob-paper { padding: 8px; } }
 @media (max-width: 640px) { .modal-wrap:has(> .mob-modal) { padding: 0; } .modal.modal-wide.mob-modal { height: calc(100dvh - env(safe-area-inset-top) - 8px); max-height: calc(100dvh - env(safe-area-inset-top) - 8px); } .mob-modal .modal-head { padding-bottom: 4px; } }
+
+/* v153: the long word fits beside the round buttons on a phone */
+@media (max-width: 640px) { .mp-h1 { display: block; font-size: 17px; line-height: 1.2; } }

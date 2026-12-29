@@ -2656,7 +2656,7 @@
         return who.filter((x) => fxSee(byId("staff", x), T1)); }
       { const st = r.status, late = st === "Paper outside" && r.reminded_at, ok = st === "A Approved" || st === "B Approved with comments";
         return [r.raised_by].concat(projectPMs(pid), projectPMs(pid).length ? [] : ids("MD"), st === "Ready to hand over" || late ? ids("DOC") : [], st === "With design team" ? fxDesigners(pid) : [], st === "Answered" || ok ? team(pid, "SITE") : [], ok || st === "D Rejected" ? ids("PROC") : []); }
-      case "mob_plans": { const st = r.status, late = st === "Paper outside" && r.reminded_at, pms = projectPMs(pid); return [r.raised_by].concat(pms.length ? pms : ids("MD"), st === "Ready to hand over" || late ? ids("DOC") : [], mpGood(r) ? team(pid, "SITE") : []); }
+      case "mob_plans": { const st = r.status, late = st === "Paper outside" && r.reminded_at, pms = mpChecks(r); return [r.raised_by].concat(pms.length ? pms : ids("MD"), (st === "Ready to hand over" && !mpBid(r)) || late ? ids("DOC") : [], mpGood(r) ? team(pid, "SITE") : []); }
       case "tests": return [r.tested_by, pm(pid)].concat(r.result === "Fail" ? ids("MD") : []);
       case "warranties": case "handover_items": return [pm(pid)];
       case "site_visits": return ids("MD").concat(inGroup("PM").map((s) => s.id), split(r.visited_by), (r.actions || []).map((a) => a.who), [r.author_id]);
@@ -2944,9 +2944,10 @@
         return pick((to) => forOwner(to) || M({ ref, title: `${ref} · Site visit updated: ${r.client}`, title_km: `${ref} · បានកែប្រែរបាយការណ៍ចុះពិនិត្យទីតាំង៖ ${r.client}` }));
       }
       case "mob_plans": {
-        if (isNew) return null; const ref = mpNo(r), t = cut(r.title, 160), last = mpLast(r) || {}, pms = projectPMs(r.project_id), raiser = (to) => to === r.raised_by, h = lastHist(r) || {}, note = h.note ? cut(h.note, 300) : "", st = r.status, is = (o) => M(Object.assign({ ref, body: t }, o)), more = [note, t].filter(Boolean).join(" · ");
+        if (isNew) return null; const ref = mpNo(r), t = cut(r.title, 160), last = mpLast(r) || {}, pms = mpChecks(r), raiser = (to) => to === r.raised_by, h = lastHist(r) || {}, note = h.note ? cut(h.note, 300) : "", st = r.status, is = (o) => M(Object.assign({ ref, body: t }, mpBid(r) ? { project: mpProj(r) + " (bidding)" } : {}, o)), more = [note, t].filter(Boolean).join(" · ");
         if (!changed(b, r, "status")) { if (!changed(b, r, "reminded_at") || !r.reminded_at) return null; const n = fxDays(last); return pick(() => is({ kind: "action", title: `${ref} · The paper is late, ${fxDaysTxt(n)} outside: please chase it`, title_km: `${ref} · ក្រដាសយឺត បាន ${n} ថ្ងៃនៅខាងក្រៅ៖ សូមតាមដាន`, body: [t, "With " + (last.name || "") + " (" + (last.to || "") + ")"].join(" · ") })); }
         if (st === "PM to check") return pick((to) => pms.includes(to) || (!pms.length && ids_("MD").includes(to)) ? is({ kind: "action", title: `${ref} · Please check the site mobilization plan`, title_km: `${ref} · សូមពិនិត្យផែនការរៀបចំការដ្ឋាន` }) : is({ title: `${ref} · Site mobilization plan sent to the PM`, title_km: `${ref} · បានផ្ញើផែនការរៀបចំការដ្ឋានទៅ PM` }));
+        if (st === "Ready to hand over" && mpBid(r)) return pick((to) => is({ kind: raiser(to) ? "approved" : "info", title: `${ref} · Checked: the plan is ready for the tender`, title_km: `${ref} · បានពិនិត្យ៖ ផែនការរួចរាល់សម្រាប់ការដេញថ្លៃ` }));
         if (st === "Ready to hand over") return pick((to) => (raiser(to) || ids_("DOC").includes(to) ? is({ kind: "action", title: `${ref} · Checked: print the A3 paper and hand it over`, title_km: `${ref} · បានពិនិត្យ៖ សូមបោះពុម្ពក្រដាស A3 ហើយប្រគល់` }) : is({ title: `${ref} · Checked, the paper can go out`, title_km: `${ref} · បានពិនិត្យ ក្រដាសអាចចេញបាន` })));
         if (st === "Paper outside") return pick(() => is({ title: `${ref} · Paper handed over to ${last.name || ""} (${last.to || ""})`, title_km: `${ref} · បានប្រគល់ក្រដាសទៅ ${last.name || ""} (${KMW(last.to)})` }));
         if (st === "To correct") return pick((to) => is({ kind: raiser(to) ? "rejected" : "info", title: `${ref} · ${r.answer_code === "C" ? "The client wants changes" : "Given back to correct"}`, title_km: `${ref} · ${r.answer_code === "C" ? "ម្ចាស់គម្រោងចង់កែប្រែ" : "ត្រូវបានបញ្ជូនមកវិញដើម្បីកែ"}`, body: more }));
@@ -5517,7 +5518,7 @@
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u, d) && inScope(u, d.project_id)).forEach((d) => todo.push({ kind: "Approve document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
     db.site_forms.filter((f) => fxTurn(u, f) && inScope(u, f.project_id)).forEach((f) => todo.push({ kind: { "PM to check": "Check " + f.form_type, "To correct": "Correct " + f.form_type, "With design team": "Answer RFI", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late", Answered: "Read the answer", "GID to check": "Check INS", "QS to count": "Count EOT", "MD to approve": "Approve EOT", "PM to confirm": "Confirm finish date" }[f.status] || f.form_type, text: fxNo(f) + " " + f.subject, sub: projLabel(f.project_id) + (f.due_date ? " · " + fmtDate(f.due_date) : ""), go: () => openForm(f) }));
-    mpAll(u).filter((p) => mpTurn(u, p)).forEach((p) => todo.push({ kind: { Draft: "Finish site plan", "To correct": "Correct site plan", "PM to check": "Check site plan", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late" }[p.status] || "Site plan", text: mpNo(p) + " " + p.title, sub: projLabel(p.project_id), go: () => openMob(p) }));
+    mpAll(u).filter((p) => mpTurn(u, p)).forEach((p) => todo.push({ kind: { Draft: "Finish site plan", "To correct": "Correct site plan", "PM to check": "Check site plan", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late" }[p.status] || "Site plan", text: mpNo(p) + " " + p.title, sub: mpProj(p), go: () => openMob(p) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "Client claim", text: `${projLabel(c.project_id)} ${claimRef(c)}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · Deadline " + fmtDate(i.due_date), go: () => openInvoice(i) }));
     db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · Deadline " + fmtDate(t.due_date), go: () => openTask(t) }));
@@ -10935,26 +10936,32 @@
   const MP_RES = [["A", "Approved", "Approved"], ["B", "Approved with comments", "Approved with comments"], ["C", "Correct and send again", "To correct"]], MP_GONE = "This plan changed meanwhile. Open it again to check.";
   const MPV = { lang: "en", big: false }, MP_PIC = new Map(), MP_PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
   const mpLib = async () => { if (!window.GID_MOB) await loadScript("mob.js?v=" + (window.GID_VERSION || "0")); pdfCss(); return window.GID_MOB; };
-  const mpMine = (u, p) => !!u && !v93Missing("mob_plans") && can(u, "mob", "edit") && fxTech(u) && (!p || inScope(u, p.project_id)), mpPM = (u, p) => fxPM(u, p);
+  // v153 (asked by Jack): a plan can also be for a project GID is still bidding for. It has no project_id: bid_name = the name of the bid, checker = who checks it (a PM or the MD).
+  // The bid team (QS) can draw it too. It never goes on a paper trip; when GID wins, mpToProject moves it to the real project and the normal steps go on.
+  const mpBid = (p) => !!p && !p.project_id, mpProj = (p) => (mpBid(p) ? (p.bid_name || "Bidding project") : projLabel(p.project_id)), mpBidTeam = (u) => (can(u, "mob", "edit") && fxTech(u)) || groupsOf(u).includes("QS");
+  const mpMine = (u, p) => !!u && !v93Missing("mob_plans") && (!p || mpBid(p) ? mpBidTeam(u) : can(u, "mob", "edit") && fxTech(u) && inScope(u, p.project_id));
+  const mpPM = (u, p) => !!u && (mpBid(p) ? boss(u) || (!!p.checker && p.checker === u.id && groupsOf(u).includes("PM")) : fxPM(u, p));
+  const mpChecks = (p) => (mpBid(p) ? (p.checker ? [p.checker] : []) : projectPMs(p.project_id)), mpCheckers = () => staffNow().filter((s) => groupsOf(s).includes("PM") || hasTag(s, "MD")).sort(orgSort);
+  const MP_BID_FLOW = (p) => [["Draft", "Plan drawn", "Site, design, PM or QS"], ["PM to check", "PM checks", staffName(p.checker) || "Project Manager"], ["Ready to hand over", "Ready for the tender", "A3 paper"], ["Won", "GID wins", "move to the project"]];
   const mpNo = (p) => p.plan_no + (Number(p.rev) ? " rev " + p.rev : ""), mpLast = (p) => (p.rounds || [])[(p.rounds || []).length - 1] || null, mpOut = (p) => p.status === "Paper outside";
   const mpGood = (p) => String(p.status || "").startsWith("Approved"), mpDraft = (p) => p.status === "Draft" || p.status === "To correct", mpLate = (p) => mpOut(p) && !!p.due_date && p.due_date < today();
   const mpEditable = (u, p) => (mpDraft(p) && mpMine(u, p)) || (["PM to check", "Ready to hand over"].includes(p.status) && mpPM(u, p));
   const mpAll = (u, pid) => (db.mob_plans || []).filter((p) => inScope(u, p.project_id) && (!pid || p.project_id === pid));
   // the plan the site works with: the last one the client approved; before that, the one the PM checked
-  const mpLive = (p) => { const t = (p.rounds || []).slice().reverse().find((x) => (x.res === "A" || x.res === "B") && x.snap); return t ? { plan: t.snap.plan, base: t.snap.base, info: t.snap.info, rev: t.rev, ok: true } : ["Ready to hand over", "Paper outside"].includes(p.status) ? { plan: p.plan, base: p.base, info: mpInfo(p), rev: p.rev || 0, ok: false } : null; };
+  const mpLive = (p) => { if (mpBid(p)) return null; const t = (p.rounds || []).slice().reverse().find((x) => (x.res === "A" || x.res === "B") && x.snap); return t ? { plan: t.snap.plan, base: t.snap.base, info: t.snap.info, rev: t.rev, ok: true } : ["Ready to hand over", "Paper outside"].includes(p.status) ? { plan: p.plan, base: p.base, info: mpInfo(p), rev: p.rev || 0, ok: false } : null; };
   const mpItems = (l) => (l && l.plan && Array.isArray(l.plan.items) ? l.plan.items : []).filter((i) => i && i.id), mpOn = (p, id) => { const s = (p.setup || {})[id]; return s && s.on ? s : null; };
   const mpSetPct = (p) => { const L = mpItems(mpLive(p)); return L.length ? { n: L.filter((i) => mpOn(p, i.id)).length, of: L.length } : null; };
-  const mpInfo = (p) => { const j = byId("projects", p.project_id) || {}, i = p.info || {}; return { project: j.name || projLabel(p.project_id), place: i.place || "", north: i.north || 0, no: p.plan_no, rev: String(p.rev || 0), by: staffName(p.raised_by), date: fmtDate(p.checked_at && !mpDraft(p) && p.status !== "PM to check" ? p.checked_at : today()),
+  const mpInfo = (p) => { const j = byId("projects", p.project_id) || {}, i = p.info || {}; return { bid: mpBid(p) ? 1 : 0, project: mpBid(p) ? p.bid_name || "" : j.name || projLabel(p.project_id), place: i.place || "", north: i.north || 0, no: p.plan_no, rev: String(p.rev || 0), by: staffName(p.raised_by), date: fmtDate(p.checked_at && !mpDraft(p) && p.status !== "PM to check" ? p.checked_at : today()),
     checked: p.checked_by && !mpDraft(p) && p.status !== "PM to check" ? staffName(p.checked_by) : "", checked_on: p.checked_by && !mpDraft(p) && p.status !== "PM to check" ? fmtDate(p.checked_at) : "" }; };
   const mpSnap = (p) => JSON.parse(JSON.stringify({ plan: p.plan, base: p.base, info: mpInfo(p) }));
   function mpTurn(u, p) {
     if (!inScope(u, p.project_id)) return false; const mine = p.raised_by === u.id;
-    if (mpDraft(p)) return mine; if (p.status === "PM to check") return isPMof(u, p.project_id) || (!projectPMs(p.project_id).length && boss(u));
-    if (p.status === "Ready to hand over") return mine || hasTag(u, "DOC"); if (mpOut(p)) return mpLate(p) && (mine || hasTag(u, "DOC") || isPMof(u, p.project_id)); return false;
+    const mk = byId("staff", p.raised_by); if (mpDraft(p)) return (mine && mpMine(u, p)) || (!mpMine(mk, p) && mpChecks(p).includes(u.id)); if (p.status === "PM to check") return mpChecks(p).includes(u.id) || (!mpChecks(p).length && boss(u));
+    if (p.status === "Ready to hand over") return !mpBid(p) && (mine || hasTag(u, "DOC")); if (mpOut(p)) return mpLate(p) && (mine || hasTag(u, "DOC") || isPMof(u, p.project_id)); return false;
   }
   function mpWaiting(p) {
-    const t = mpLast(p); if (p.status === "Cancelled") return "Finished"; if (mpDraft(p)) return staffName(p.raised_by); if (p.status === "PM to check") return projectPMs(p.project_id).map(staffName).slice(0, 2).join(", ") || "MD";
-    if (p.status === "Ready to hand over") return staffName(p.raised_by); if (mpOut(p)) return t ? t.to + " · " + t.name : ""; const s = mpSetPct(p); return s && s.n < s.of ? "Site team" : "Finished";
+    const t = mpLast(p); if (p.status === "Cancelled") return "Finished"; if (mpDraft(p)) return mpMine(byId("staff", p.raised_by), p) ? staffName(p.raised_by) : mpChecks(p).map(staffName)[0] || "MD"; if (p.status === "PM to check") return mpChecks(p).map(staffName).slice(0, 2).join(", ") || "MD";
+    if (p.status === "Ready to hand over") return mpBid(p) ? "Tender result" : staffName(p.raised_by); if (mpOut(p)) return t ? t.to + " · " + t.name : ""; const s = mpSetPct(p); return s && s.n < s.of ? "Site team" : "Finished";
   }
   // the picture of the layout, as data, so the drawing and the PDF hold it themselves. Only our own files are ever opened.
   async function mpBase(b) {
@@ -11000,12 +11007,38 @@
   }
 
   // ----- the drawing tool in a window: saved by itself a moment after every change -----
+  const MP_BID = "__bid";
+  const mpVisits = (u) => (svrAccess(u) ? db.site_visits.filter((v) => ["Lead", "Quoted"].includes(v.status)).sort((a, b) => String(b.svr_no).localeCompare(String(a.svr_no))) : []);
+  const mpCheckerOpts = () => mpCheckers().map((s) => [s.id, s.name + " · " + s.title]);
   function mpNew(u, pid) {
-    formModal("New site mobilization plan", [{ name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pid || "" }, { name: "title", label: "Name of the plan", required: true, value: "Site mobilization plan", help: "Example: Phase 1, basement works" }],
-      async (x) => { if (!mpMine(u) || !inScope(u, x.project_id)) throw new Error(RULE_MSG.notYours); if (!x.title.trim()) throw new Error("Write a name for the plan."); setTimeout(() => mpEdit(null, { project_id: x.project_id, title: cut(x.title.trim(), 80) }), 0); }, "Next: open the layout", { noDraft: true });
+    const own = can(u, "mob", "edit") && fxTech(u) ? projectOptions(u) : [], visits = mpVisits(u), only = !own.length;
+    formModal("New site mobilization plan", [{ name: "project_id", label: "Project", type: "select", options: [[MP_BID, "Bidding project (not awarded yet)"]].concat(own), required: true, value: own.some((o) => o[0] === pid) ? pid : only ? MP_BID : "", blank: only ? "" : "Choose" }]
+      .concat(visits.length ? [{ name: "site_visit_id", label: "Site visit (optional)", type: "select", options: visits.map((v) => [v.id, v.svr_no + " · " + v.client]), blank: "None, I type it myself" }] : [],
+        [{ name: "bid_name", label: "Name of the bidding project" }, { name: "checker", label: "Who checks the plan", type: "select", options: mpCheckerOpts(), value: groupsOf(u).includes("PM") || hasTag(u, "MD") ? u.id : "", blank: "Choose" }, { name: "title", label: "Name of the plan", required: true, value: "Site mobilization plan", help: "Example: Phase 1, basement works" }]),
+      async (x) => { const bid = x.project_id === MP_BID; if (!mpMine(u, { project_id: bid ? "" : x.project_id }) || (!bid && !own.some((o) => o[0] === x.project_id))) throw new Error(RULE_MSG.notYours); if (!x.title.trim()) throw new Error("Write a name for the plan.");
+        if (bid && !x.bid_name.trim()) throw new Error("Write the name of the bidding project."); if (bid && !mpCheckers().some((s) => s.id === x.checker)) throw new Error("Choose who checks the plan.");
+        const v = bid && visits.find((y) => y.id === x.site_visit_id), st = { project_id: bid ? "" : x.project_id, title: cut(x.title.trim(), 80) }; if (bid) Object.assign(st, { bid_name: cut(x.bid_name.trim(), 80), checker: x.checker, site_visit_id: v ? v.id : "", place: v ? v.address || v.city || "" : "" });
+        setTimeout(() => mpEdit(null, st), 0); }, "Next: open the layout", { noDraft: true, onReady: (m) => {
+          const f = m.querySelector("#mform"), el = (n) => f.elements[n], box = (n) => el(n) && el(n).closest(".field"); el("bid_name").maxLength = 80;
+          const show = () => { const bid = el("project_id").value === MP_BID; ["site_visit_id", "bid_name", "checker"].forEach((n) => { const b = box(n); if (b) b.style.display = bid ? "" : "none"; }); };
+          el("project_id").addEventListener("change", show); let was = ""; if (el("site_visit_id")) el("site_visit_id").addEventListener("change", () => { const v = visits.find((y) => y.id === el("site_visit_id").value), n = el("bid_name"); if (v && (!n.value.trim() || n.value === was)) n.value = was = v.client || ""; }); show(); } });
+  }
+  // the name of the bid, the name of the plan and who checks it
+  function mpBidEdit(p) {
+    const u = me(); formModal("Bid details · " + mpNo(p), [{ name: "bid_name", label: "Name of the bidding project", required: true, value: p.bid_name || "" }, { name: "title", label: "Name of the plan", required: true, value: p.title }, { name: "checker", label: "Who checks the plan", type: "select", options: mpCheckerOpts(), required: true, value: p.checker || "", blank: "Choose" }], async (x) => {
+      const cur = byId("mob_plans", p.id) || p; if (offlineNow()) throw new Error(NEED_NET); if (!mpBid(cur) || !mpEditable(u, cur) || cur.status !== p.status) throw new Error(MP_GONE); if (!x.bid_name.trim()) throw new Error("Write the name of the bidding project."); if (!x.title.trim()) throw new Error("Write a name for the plan.");
+      await patch("mob_plans", cur.id, { bid_name: cut(x.bid_name.trim(), 80), title: cut(x.title.trim(), 80), checker: x.checker, edit_n: (Number(cur.edit_n) || 0) + 1 }, cur.plan_no + ": bid details changed"); mpAfter(p, "Saved"); }, "Save", { noDraft: true, onReady: (m) => ["bid_name", "title"].forEach((n) => { m.querySelector(`#mform [name="${n}"]`).maxLength = 80; }) });
+  }
+  // GID won the bid: the plan goes on in the real project. A checked plan is checked once more, now by the PM of that project.
+  function mpToProject(p) {
+    const u = me(), v = byId("site_visits", p.site_visit_id), opts = myProjects(u).filter((j) => !j.archived_on && !j.removed_at).map((j) => [j.id, j.code + " " + j.name]);
+    if (!opts.length) return toast("Make the project first, then move the plan to it.", true);
+    formModal("GID won: move to the project · " + mpNo(p), [{ name: "project_id", label: "Project", type: "select", options: opts, required: true, value: v && opts.some((o) => o[0] === v.project_id) ? v.project_id : "", blank: "Choose", help: "The project must be in GID already. The plan keeps its number and its drawing. The project's PM checks it again." }], async (x) => {
+      const j = opts.find((o) => o[0] === x.project_id); if (!j) throw new Error("Choose a project."); const cur = byId("mob_plans", p.id) || p;
+      await mpMove(p, (w, c) => mpBid(c) && mpMine(w, c), Object.assign({ project_id: x.project_id }, cur.status === "Ready to hand over" ? { status: "PM to check" } : {}), "Moved to project " + projLabel(x.project_id), "Bid: " + (p.bid_name || "")); mpAfter(p, "The plan is in the project now"); }, "Move the plan", { noDraft: true });
   }
   async function mpEdit(p0, start) {
-    const u = me(); let p = p0 ? byId("mob_plans", p0.id) || p0 : null; const pid = p ? p.project_id : start.project_id, title = p ? p.title : start.title, proj = byId("projects", pid) || {};
+    const u = me(); let p = p0 ? byId("mob_plans", p0.id) || p0 : null; const pid = p ? p.project_id : start.project_id, title = p ? p.title : start.title, proj = byId("projects", pid) || {}, bidX = p ? { bid_name: p.bid_name || "", checker: p.checker || "", site_visit_id: p.site_visit_id || "" } : { bid_name: start.bid_name || "", checker: start.checker || "", site_visit_id: start.site_visit_id || "" }, noPre = "MOB-" + (pid ? fxCode(proj) : "BID") + "-";
     try {
       if (offlineNow()) throw new Error(NEED_NET); const lib = await mpLib();
       if (p && Store.mode === "supabase") { const r = await Store.rowById("mob_plans", p.id); if (r.data && r.data[0]) Object.assign(p, r.data[0]); } // always start from the newest drawing
@@ -11019,7 +11052,7 @@
           const b = { ref: U.ref, w: x.base.w, h: x.base.h, name: x.base.name, paper: x.base.paper || 0 }, tk = uid().slice(0, 8), key = JSON.stringify([b, x.plan, x.info]); if (key === U.last) return; U.tk.push(tk); const info = Object.assign({}, x.info, { tk });
           const mineOnServer = async () => { const r = await Store.rowById("mob_plans", U.id), row = r.data && r.data[0]; return row && U.tk.includes((row.info || {}).tk) ? row : null; }; // my own save arrived, only its answer was lost
           if (!p) {
-            try { p = await save("mob_plans", { id: U.id, plan_no: nextCode(db.mob_plans, "plan_no", "MOB-" + fxCode(proj) + "-"), project_id: pid, title, base: b, plan: x.plan, info, edit_n: 1, setup: {}, due_date: null, status: "Draft", rev: 0, answer_code: "", answer: "", rounds: [], history: [{ at: nowIso(), by: u.id, action: "Plan started", note: "" }], raised_by: u.id, checked_by: "", checked_at: null, reminded_at: null }, (r) => r.plan_no + " started"); U.n = 1; }
+            try { p = await save("mob_plans", { id: U.id, plan_no: nextCode(db.mob_plans, "plan_no", noPre), project_id: pid, ...bidX, title, base: b, plan: x.plan, info, edit_n: 1, setup: {}, due_date: null, status: "Draft", rev: 0, answer_code: "", answer: "", rounds: [], history: [{ at: nowIso(), by: u.id, action: "Plan started", note: "" }], raised_by: u.id, checked_by: "", checked_at: null, reminded_at: null }, (r) => r.plan_no + " started"); U.n = 1; }
             catch (e) { const row = Store.mode === "supabase" ? await mineOnServer().catch(() => null) : null; if (!row) throw e; if (!byId("mob_plans", U.id)) db.mob_plans.push(row); p = byId("mob_plans", U.id); U.n = Number(row.edit_n) || 1; }
           } else {
             const put = () => Store.update("mob_plans", U.id, { base: b, plan: x.plan, info, edit_n: U.n + 1 });
@@ -11031,10 +11064,10 @@
       };
       const bad = () => (ED ? lib.check(ED.S).filter((c) => c.l === "bad").length : 0), note = () => { const n = bad(); return n ? n + (n === 1 ? " problem" : " problems") + " still on the plan" : ""; };
       const step = (status, action, msg) => async () => { const pm = status === "Ready to hand over"; await mpMove(p, (w, c) => mpEditable(w, c) && (!pm || mpPM(w, c)), Object.assign({ status, answer_code: "", answer: "" }, pm ? { checked_by: u.id, checked_at: nowIso() } : {}), action, note()); ED.stop(); mpAfter(p, msg); };
-      const pm = mpPM(u, { project_id: pid }), st = p ? p.status : "Draft", actions = st === "Ready to hand over" ? [{ label: "Save and close", cls: "primary", run: async () => { ED.stop(); mpAfter(p, "Saved"); } }]
+      const pm = mpPM(u, { project_id: pid, checker: bidX.checker }), st = p ? p.status : "Draft", actions = st === "Ready to hand over" ? [{ label: "Save and close", cls: "primary", run: async () => { ED.stop(); mpAfter(p, "Saved"); } }]
         : pm ? [{ label: "It is correct, make the paper", cls: "primary", run: step("Ready to hand over", "Checked by the PM", "The paper is ready") }] : [{ label: "It is correct, send to the PM", cls: "primary", run: step("PM to check", "Sent to the PM", "Sent to the PM") }];
       const docs = can(u, "docs", "view") ? db.documents.filter((x) => x.project_id === pid && x.file_url && x.status !== "Superseded").sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no))).map((x) => ({ id: x.id, label: `${x.doc_no} rev ${x.revision} · ${x.title}` })) : [];
-      const info = Object.assign(mpInfo(p || { project_id: pid, plan_no: nextCode(db.mob_plans, "plan_no", "MOB-" + fxCode(proj) + "-"), raised_by: u.id, status: "Draft", info: {} }), back ? back.info : p ? {} : { place: proj.location || proj.city || "" });
+      const info = Object.assign(mpInfo(p || { project_id: pid, ...bidX, plan_no: nextCode(db.mob_plans, "plan_no", noPre), raised_by: u.id, status: "Draft", info: {} }), back ? back.info : p ? {} : { place: pid ? proj.location || proj.city || "" : start.place || "" });
       openModal((p ? mpNo(p) + " · " : "") + title, '<div id="mob-root"></div>', (m) => {
         m.querySelector(".modal").classList.add("modal-wide", "mob-modal"); m._reopen = null;
         Object.defineProperty(m, "_dirty", { get: () => !!(ED && !p && ED.B), set() { /* saved by itself: phone Back and a tap outside may close it, but not a new plan that is not saved yet */ } });
@@ -11097,12 +11130,14 @@
   function mpActs(u, p) {
     const out = [], pm = mpPM(u, p), go = (l, status, ok, x, action, cls) => out.push([l, mpRunBtn(async () => { await mpMove(p, ok, Object.assign({ status }, x()), action); mpAfter(p); }), cls || ""]);
     const ask = (l, field, run, cls) => out.push([l, () => formModal(l + " · " + mpNo(p), [{ name: "note", label: field, type: "textarea", required: true }], async (x) => { await run(x.note.trim()); toast("Saved"); }, l, { onReady: mpLimits }), cls || ""]);
-    if (mpDraft(p) && mpMine(u, p)) out.push([p.status === "Draft" ? "Go on with the plan" : "Correct it", () => mpEdit(p), "primary"]);
+    const bid = mpBid(p); if (mpDraft(p) && mpMine(u, p)) out.push([p.status === "Draft" ? "Go on with the plan" : "Correct it", () => mpEdit(p), "primary"]);
     if (p.status === "PM to check" && pm) { go("Checked, make the paper", "Ready to hand over", (w, c) => mpPM(w, c), () => ({ checked_by: u.id, checked_at: nowIso() }), "Checked by the PM", "primary"); out.push(["Change", () => mpEdit(p), ""]); ask("Give back to correct", "What must be corrected?", (note) => mpMove(p, (w, c) => mpPM(w, c), { status: "To correct", answer_code: "" }, "Given back to correct", note)); }
-    if (p.status === "Ready to hand over") { if (mpMine(u, p)) out.push(["Hand over the paper", () => mpHandOver(p), "primary"]); if (pm) out.push(["Change", () => mpEdit(p), ""]); }
+    if (p.status === "Ready to hand over") { if (mpMine(u, p) && !bid) out.push(["Hand over the paper", () => mpHandOver(p), "primary"]); if (pm) out.push(["Change", () => mpEdit(p), ""]); }
+    if (bid && p.status !== "Cancelled" && mpMine(u, p)) out.push(["GID won: move to the project", () => mpToProject(p), p.status === "Ready to hand over" ? "primary" : ""]);
+    if (bid && mpEditable(u, p)) out.push(["Bid details", () => mpBidEdit(p), ""]);
     if (mpOut(p) && mpMine(u, p)) out.push(["The paper is back", () => mpBack(p), "primary"]);
     if (mpGood(p) && mpMine(u, p)) ask("New revision", "Why does the plan change?", async (note) => { await mpMove(p, (w, c) => mpGood(c) && mpMine(w, c), { status: "Draft", rev: (Number(p.rev) || 0) + 1, answer_code: "", answer: "", due_date: null }, "New revision", note); });
-    if (!mpGood(p) && p.status !== "Cancelled" && (pm || isDC(u) || (p.raised_by === u.id && !(p.rounds || []).length))) ask("Cancel this plan", "Why?", (note) => mpMove(p, (w, c) => !mpGood(c) && (mpPM(w, c) || isDC(w) || c.raised_by === w.id), { status: "Cancelled" }, "Cancelled", note), "danger");
+    if (!mpGood(p) && p.status !== "Cancelled" && (pm || isDC(u) || (p.raised_by === u.id && mpMine(u, p) && !(p.rounds || []).length))) ask("Cancel this plan", "Why?", (note) => mpMove(p, (w, c) => !mpGood(c) && (mpPM(w, c) || isDC(w) || c.raised_by === w.id), { status: "Cancelled" }, "Cancelled", note), "danger");
     return out;
   }
   function mpText(p) {
@@ -11110,7 +11145,7 @@
     if (p.status === "Draft") return Number(p.rev) ? "A new revision is being drawn. The site keeps using the approved plan." : "The plan is not finished yet.";
     if (p.status === "To correct") return (p.answer_code === "C" ? "The client wants changes. Correct it, then the next revision goes out." : "It must be corrected and sent to the PM again.") + (h.note ? "\n" + h.note : "");
     if (p.status === "PM to check") return "The project manager reads the paper below, then lets it go out." + (h.note ? "\n" + h.note : "");
-    if (p.status === "Ready to hand over") return "Print the A3 paper, hand it over, and get it signed."; if (mpOut(p) && t) return `The paper is with ${t.name} (${t.to}), ${fxDaysTxt(fxDays(t))} now.`;
+    if (p.status === "Ready to hand over" && mpBid(p)) return "Checked. Print the A3 paper below and put it in the tender. When GID wins, move the plan to the project."; if (p.status === "Ready to hand over") return "Print the A3 paper, hand it over, and get it signed."; if (mpOut(p) && t) return `The paper is with ${t.name} (${t.to}), ${fxDaysTxt(fxDays(t))} now.`;
     if (mpGood(p)) return "The client signed it. Mark every facility when it is set up on site." + (p.answer ? "\n" + p.answer : ""); return "";
   }
   function mpTrips(p) {
@@ -11119,15 +11154,16 @@
       <p>${t.back_on ? `<b>Came back ${esc(fmtDate(t.back_on))}</b><br>${esc((MP_RES.find((x) => x[0] === t.res) || [])[1] || "")} · ${esc(t.signer)}${t.answer ? "<br>" + esc(t.answer) : ""}` : `<b>Not back yet</b><br>${esc(fxDaysTxt(fxDays(t)))} outside${t.back_by < today() ? ' <span class="late">late</span>' : ""}`}</p>${(t.proof || []).length ? evidenceHtml(t.proof) : ""}
       <button type="button" class="btn small" data-act="${act(() => openModal((t.back_on ? "Signed paper" : "Paper") + " · " + p.plan_no + " · trip " + t.n, ((t.files || []).length ? `<h3>Signed paper</h3>${evidenceHtml(t.files)}` : "") + '<div class="mp-view"></div>', (m) => { mpWide(m); mpView(m.querySelector(".mp-view"), t.snap || {}, t, { pdf: true, name: p.plan_no + "-rev-" + t.rev }); }))}">${t.back_on ? "See the signed paper" : "See the paper"}</button></div>`).join("")}</div>`;
   }
+  const mpBadge = (p) => badge(mpBid(p) && p.status === "Ready to hand over" ? "Ready for the tender" : p.status), mpProjTxt = (p) => (mpBid(p) ? `<span class="notr">${esc(mpProj(p))}</span> <span class="badge b-draft">Bidding</span>` : esc(mpProj(p)));
   function openMob(p0) {
     const p = byId("mob_plans", (p0 || {}).id) || p0, u = me(); if (!p || !inScope(u, p.project_id) || !can(u, "mob", "view")) { toast(RULE_MSG.notYours, true); return; }
     markSeen("mob_plans", p.id);
     const t = mpLast(p), acts = mpActs(u, p), txt = mpText(p), live = mpLive(p), s = mpSetPct(p), done = !!(mpGood(p) && s && s.n === s.of), cur = p.status === "To correct" ? "Draft" : mpGood(p) ? "Approved" : p.status, showT = t && t.back_on && mpGood(p) ? t : null;
-    openModal(mpNo(p) + " · " + p.title, `${p.status === "Cancelled" ? "" : stepper(MP_FLOW, cur, done)}
-      <div class="fx-top">${badge(p.status)}${mpLate(p) ? ' <span class="late">late</span>' : ""}<span class="muted small">${esc(projLabel(p.project_id))}${mpOut(p) ? ` · <span>Paper back by</span>: <span>${esc(fmtDate(p.due_date))}</span>` : ""}</span></div>
+    openModal(mpNo(p) + " · " + p.title, `${p.status === "Cancelled" ? "" : stepper(mpBid(p) ? MP_BID_FLOW(p) : MP_FLOW, cur, done)}
+      <div class="fx-top">${mpBadge(p)}${mpLate(p) ? ' <span class="late">late</span>' : ""}<span class="muted small">${mpProjTxt(p)}${mpOut(p) ? ` · <span>Paper back by</span>: <span>${esc(fmtDate(p.due_date))}</span>` : ""}</span></div>
       ${txt || acts.length ? `<div class="fx-turn${mpTurn(u, p) ? " on" : ""}">${mpTurn(u, p) ? "<b>Your turn.</b> " : ""}${txt.split("\n").map((x) => `<span>${esc(x)}</span>`).join("<br>")}${acts.length ? `<div class="fx-acts">${acts.map(([l, fn, c]) => btn(l, fn, c)).join("")}</div>` : ""}</div>` : ""}
       ${live && s ? `<div class="card-head"><h3>Set up on site</h3><b class="notr">${s.n} / ${s.of}</b></div>${bar(pct(s.n, s.of))}<p class="muted small">${live.ok ? "This is the plan the client approved." : "The client has not signed this plan yet."} <span>Tap a facility on the drawing or in the list.</span></p><div class="mp-site"></div><div class="mp-list"></div>` : ""}
-      <h3>A3 paper</h3><div class="mp-view"></div><h3>Paper trips</h3>${mpTrips(p)}<h3>History</h3>${histList(p.history)}`, (m) => {
+      <h3>A3 paper</h3><div class="mp-view"></div>${mpBid(p) ? "" : `<h3>Paper trips</h3>${mpTrips(p)}`}<h3>History</h3>${histList(p.history)}`, (m) => {
       mpWide(m); mpView(m.querySelector(".mp-view"), showT ? showT.snap : { plan: p.plan, base: p.base, info: mpInfo(p) }, showT, { pdf: true, name: p.plan_no + "-rev-" + (showT ? showT.rev : p.rev || 0) });
       const site = m.querySelector(".mp-site"); if (!site) return;
       (async () => { const lib = await mpLib(), S = lib.norm(live.plan, live.info), B = await mpBase(live.base), no = lib.numbers(S), nm = (i) => i.name || lib.FAC[i.k].n, tap = (id) => { const i = S.items.find((x) => x.id === id); if (i) mpSetUp(p, id, nm(i)); }; if (!m.contains(site)) return;
@@ -11138,11 +11174,11 @@
   }
   SCREENS.mob = (u) => {
     const pv = state.project, all = mpAll(u).filter(byProjectFilter), open = all.filter((p) => p.status !== "Cancelled"), set = (p) => { const s = mpSetPct(p); return s ? `<span class="notr">${s.n} / ${s.of}</span>` : "—"; };
-    const rows = all.filter((p) => matchSearch(p, ["plan_no", "title"])).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || mpTurn(u, b) - mpTurn(u, a) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
-    return `<h1>Site mobilization plan</h1><p class="muted">Open the site layout you have. GID arranges the site office, stores, toilets, crane and truck road on it, and makes one A3 paper for the client to sign.</p>
+    const rows = all.filter((p) => matchSearch(p, ["plan_no", "title", "bid_name"])).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || mpTurn(u, b) - mpTurn(u, a) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    return `<h1><span class="mp-h1">Site mobilization plan</span></h1><p class="muted">Open the site layout you have. GID arranges the site office, stores, toilets, crane and truck road on it, and makes one A3 paper for the client to sign. It also works for a project GID is still bidding for.</p>
       ${kpis5([["Plans", String(open.length)], ["Waiting for you", String(all.filter((p) => mpTurn(u, p)).length)], ["Papers outside", String(all.filter(mpOut).length), "", all.some(mpLate) ? "r" : ""], ["Approved", String(all.filter(mpGood).length)]])}
-      ${toolbar(u, { buttons: mpMine(u) && projectOptions(u).length ? btn("New plan", () => mpNew(u, pv), "primary") : "" })}
-      ${rows.length ? table([{ label: "Number", get: (p) => `<b>${esc(mpNo(p))}</b>` }, { label: "Name", get: (p) => esc(p.title) }, { label: "Project", get: (p) => esc(projLabel(p.project_id)) }, { label: "Waiting for", get: (p) => (mpTurn(u, p) ? "<b>You</b>" : esc(mpWaiting(p))) }, { label: "Set up on site", get: set }, { label: "Status", get: (p) => badge(p.status) + (mpLate(p) ? ' <span class="late">late</span>' : "") }], rows, openMob) : empty("No site mobilization plan yet.")}`;
+      ${toolbar(u, { buttons: mpMine(u) ? btn("New plan", () => mpNew(u, pv), "primary") : "" })}
+      ${rows.length ? table([{ label: "Number", get: (p) => `<b>${esc(mpNo(p))}</b>` }, { label: "Name", get: (p) => esc(p.title) }, { label: "Project", get: mpProjTxt }, { label: "Waiting for", get: (p) => (mpTurn(u, p) ? "<b>You</b>" : esc(mpWaiting(p))) }, { label: "Set up on site", get: set }, { label: "Status", get: (p) => mpBadge(p) + (mpLate(p) ? ' <span class="late">late</span>' : "") }], rows, openMob) : empty("No site mobilization plan yet.")}`;
   };
   // a paper that is late: asked for again every few days until it is back (like the Site forms)
   async function mobReminders() {
@@ -15000,7 +15036,7 @@
     if (navVisible(u, "procurement")) db.purchase_orders.filter((p) => inScope(u, p.project_id) && hit(p, ["po_no", "description"])).forEach((p) => out.push(["PO", p.po_no + " " + p.description, () => openPO(p)]));
     if (navVisible(u, "docs")) db.documents.filter((d) => inScope(u, d.project_id) && hit(d, ["doc_no", "title"])).forEach((d) => out.push(["Document", d.doc_no + " rev " + d.revision + " " + d.title, () => openDoc(d)]));
     if (navVisible(u, "forms")) fxAll(u).filter((f) => hit(f, ["form_no", "subject"])).forEach((f) => out.push([f.form_type, fxNo(f) + " " + f.subject, () => openForm(f)]));
-    if (navVisible(u, "mob")) mpAll(u).filter((p) => hit(p, ["plan_no", "title"])).forEach((p) => out.push(["Site plan", mpNo(p) + " " + p.title, () => openMob(p)]));
+    if (navVisible(u, "mob")) mpAll(u).filter((p) => hit(p, ["plan_no", "title", "bid_name"])).forEach((p) => out.push(["Site plan", mpNo(p) + " " + p.title, () => openMob(p)]));
     if (navVisible(u, "stock")) db.stock_items.filter((i) => hit(i, ["code", "name", "category"])).forEach((i) => out.push(["Stock", i.code + " " + i.name, () => openItem(i)]));
     staffNow().filter((s) => hit(s, ["name", "title"])).forEach((s) => out.push(["Person", s.name + " · " + s.title, () => openPerson(s)]));
     return out.slice(0, 12);
