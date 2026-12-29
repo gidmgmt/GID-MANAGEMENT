@@ -168,6 +168,15 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 154
+- **Piles in the site mobilization plan** (asked by Jack). Under **Facilities**, choose the foundation: bored pile, spun pile (pressed in), driven pile (hammer) or no piles. GID fills the building with piles, or you tap each pile on the drawing.
+- With piles the plan has **two stages**: piling, then building. GID adds what each stage needs, for example the steel cage yard, drilling fluid tanks and wet soil pit for bored piles. The office and toilets stay at the same place in both stages.
+- **Move the machine** shows it going from pile to pile. The check list says where it cannot stand (red cross), which facilities are within 10 m of it, and which bored piles are too close to a fresh one (8 m, 24 hours).
+- The PDF has **two A3 pages**, one for each stage. They are checked, handed over and signed together. The site ticks what is set up stage by stage.
+- Machine sizes come from makers and piling companies. The yards, tanks and piles a day are a first guess: the PM or the piling company corrects them on each plan.
+- A tick "set up on site" now shows at once, also right after another step of the same plan.
+- Plans made before stay as they are. No database change and no Edge Function changes. To go back: put version 153 online again, but do not change a plan with piles there, because version 153 does not know piles.
+
 ## Version 153
 - **Site mobilization plan for a bidding project** (asked by Jack). In **New plan**, the project list now starts with **Bidding project (not awarded yet)**. Pick a site visit, or type the name, and choose who checks the plan (a PM or the MD).
 - The bid team (QS) can draw these plans too. On plans of awarded projects QS still only looks.
