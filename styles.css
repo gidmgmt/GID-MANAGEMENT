@@ -3679,4 +3679,4 @@ html:not([data-theme="dark"]) :is(.b-a-approved, .b-b-approved-with-comments) { 
 @media (max-width: 640px) { .modal-wrap:has(> .mob-modal) { padding: 0; } .modal.modal-wide.mob-modal { height: calc(100dvh - env(safe-area-inset-top) - 8px); max-height: calc(100dvh - env(safe-area-inset-top) - 8px); } .mob-modal .modal-head { padding-bottom: 4px; } }
 
 /* v153: the long word fits beside the round buttons on a phone */
-@media (max-width: 640px) { h1.mp-h1 { font-size: 17px !important; line-height: 1.15; overflow-wrap: anywhere; } }
+@media (max-width: 640px) { .mp-h1 { display: block; font-size: 17px; line-height: 1.2; } }
