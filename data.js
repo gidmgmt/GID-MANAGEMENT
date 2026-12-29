@@ -67,6 +67,10 @@
     site_forms: { form_type: "text", form_no: "text", project_id: "text", subject: "text", body: "text", discipline: "text", area: "text", ref_docs: "text", details: "jsonb", evidence: "jsonb",
       due_date: "date", status: "text", rev: "int", answer_code: "text", answer: "text", answered_by: "text", answered_on: "date", rounds: "jsonb", history: "jsonb",
       raised_by: "text", checked_by: "text", checked_at: "timestamptz", reminded_at: "date", closed_by: "text", closed_at: "timestamptz" },
+    // v152 Site mobilization plan: the site facilities arranged on the project's own layout. base = {ref, w, h, name, paper} (the picture of the layout and its real size in metres), plan = the marks and the facilities,
+    // rounds = every trip of the A3 paper with a copy of the plan (snap), setup = {facility id: {on, by, at, photos}} ticked on site, edit_n = counts the saves so two people never overwrite each other
+    mob_plans: { plan_no: "text", project_id: "text", title: "text", base: "jsonb", plan: "jsonb", info: "jsonb", edit_n: "int", setup: "jsonb", due_date: "date", status: "text", rev: "int",
+      answer_code: "text", answer: "text", rounds: "jsonb", history: "jsonb", raised_by: "text", checked_by: "text", checked_at: "timestamptz", reminded_at: "date" },
     variations: { vo_no: "text", project_id: "text", title: "text", reason: "text", asked_by: "text", asked_date: "date", time_days: "int", lines: "jsonb", markup_pct: "numeric",
       amount: "numeric", status: "text", evidence: "jsonb", client_evidence: "jsonb", client_ref: "text", claim_id: "text", raised_by: "text", history: "jsonb" },
     // Subcontractors, their contracts per project (retention is optional) and their payment certificates (QS → PM → Finance)
@@ -153,6 +157,8 @@
     subs:        { EXEC: "approve", PM: "approve", SITE: "view", DESIGN: "none", ENG: "none", QS: "approve", FIN: "approve", ADMIN: "view" },
     // Site forms (v150): site, design and technical staff make them, the PM checks; the Document Controller (tag DOC) has full control, procurement (tag PROC) can make an RFA
     forms:       { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
+    // Site mobilization plan (v152): site, design and technical staff draw it, the PM checks; the Document Controller (tag DOC) has full control
+    mob:         { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     handover:    { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "view", FIN: "none", ADMIN: "view" },
     svr:         { EXEC: "approve", PM: "approve", SITE: "edit", DESIGN: "edit", ENG: "edit", QS: "edit", FIN: "none", ADMIN: "view" },
     dashboard:   { EXEC: "admin", PM: "view", SITE: "none", DESIGN: "none", ENG: "none", QS: "admin", FIN: "view", ADMIN: "view" },
@@ -729,6 +735,27 @@
       if (last) { p.scopes.forEach((x) => { const q = last.packages.find((y) => y.scope === x.scope); if (q) x.progress = q.progress; }); p.progress = Math.round(Number(last.actual) * 10) / 10; }
     });
 
+    // v152 Site mobilization plan demo: a made-up bank site; one plan signed by the client and partly set up on site, one waiting for the PM
+    const mob_plans = [];
+    {
+      const l = (d, w, c, x) => `<path d="${d}" fill="none" stroke="${c || "#333"}" stroke-width="${w || .1}" ${x || ""}/>`, t = (x, y, s, z, r) => `<text x="${x}" y="${y}" font-size="${z || 1}" fill="#333" text-anchor="middle" ${r ? `transform="rotate(${r} ${x} ${y})"` : ""}>${s}</text>`, X = [44, 50.5, 57, 63.5, 70], Y = [11, 20, 29];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1280" viewBox="0 0 84 64" font-family="Arial, sans-serif"><path fill="#fff" d="M0 0h84v64H0z"/><path fill="#ececec" d="M0 53h84v8H0z"/>${l("M0 53H84M0 61H84")}${l("M0 57H84", .12, "#999", 'stroke-dasharray="2 1.5"')}${t(20, 59.6, "PUBLIC STREET", 1.3)}${l("M6 5L76 7L78 51H6Z", .16)}
+        <path fill="#f1f1ee" d="M10 10h22v15H10z"/>${l("M10 10H32V25H10ZM10.4 10.4H31.6V24.6H10.4ZM17 10V18H10M24 10V16H32M17 18H24V16", .12)}${t(21, 21.5, "EXISTING BANK BRANCH", 1.1)}${t(13.5, 14.5, "OFFICE", .8)}${t(28, 13.5, "MEETING", .8)}${[0, 1, 2, 3, 4, 5, 6].map((i) => l(`M12 ${29 + i * 2.6}h5v2.6h-5z`, .08)).join("")}${t(14.6, 28.2, "CUSTOMER PARKING", .8)}${l("M20 26V51M25 26V51", .06, "#888")}${t(22.6, 39, "CUSTOMER ENTRANCE", .9, -90)}
+        ${l("M43.6 10.6H70.4V29.4H43.6Z", .14)}${X.map((x, i) => l(`M${x} 8.6V31`, .05, "#a33", 'stroke-dasharray="1.4 .3 .2 .3"') + t(x, 32.3, i + 1)).join("")}${Y.map((y, i) => l(`M42 ${y}H72`, .05, "#a33", 'stroke-dasharray="1.4 .3 .2 .3"') + t(41, y + .35, "ABC"[i])).join("")}${X.map((x) => Y.map((y) => `<path fill="#333" d="M${x - .3} ${y - .3}h.6v.6h-.6z"/>`).join("")).join("")}</svg>`;
+      const base = { ref: "data:image/svg+xml," + encodeURIComponent(svg), w: 84, h: 64, name: "Bank site layout.pdf", paper: 0 };
+      const items = [["wheel",50,46.5,6,3,90],["guard",45.8,49.3,2.4,2.4,0],["sign",54.5,50.7,4,0.4,0],["unload",45.85,35.5,9,3.5,90],["rebar",39.1,22.4,13,5,90],["office",55.45,48.2,6.1,2.4,0],["meet",55.45,44.7,6.1,2.4,0],["aid",60.8,49,3,2.4,90],["form",74,27.6,8,4,90],["store",74.6,35.55,6.1,2.4,90],["car",43.85,44.5,7.5,5,0],["sand",69.5,38.4,6,4,0],["rest",74.4,19.1,6,4,90],["toilet",71.4,7.8,3.6,1.6,0],["wash",74.99,9.05,3,1.2,87.4],["water",74.75,12.56,2,2,87.4],["moto",35.5,49.5,16,2,0],["gen",60.1,7.6,3,2,0],["waste",75.59,42.05,5,3,87.4],["muster",54.9,40,5,5,90],["fire",49.3,31.2,1.6,0.8,0],["fire",63.3,31.2,1.6,0.8,0]].map((i, n) => ({ id: i[0] + "-d" + n, k: i[0], x: i[1], y: i[2], w: i[3], h: i[4], a: i[5] }));
+      const plan = { edge: [[6, 5], [76, 7], [78, 51], [6, 51]], blds: [[[43.6, 10.6], [70.4, 10.6], [70.4, 29.4], [43.6, 29.4]]], keeps: [[[6.3, 5.4], [32, 6.1], [32, 25], [26, 25], [26, 50.7], [6.3, 50.7]]], gates: [[50, 51]], road: [[50, 51], [50, 34], [73, 34]], scaled: true, workers: 40, way: 0, items };
+      plan.want = {}; items.forEach((i) => { plan.want[i.k] = { n: ((plan.want[i.k] || {}).n || 0) + 1, w: i.w, h: i.h }; });
+      const at = (d) => ahead(d) + "T02:00:00.000Z", H = (d, by, action, note) => ({ at: at(d), by, action, note: note || "" }), J = (x) => JSON.parse(JSON.stringify(x)), P = (id, no, pid, title, by, status, d, x) => mob_plans.push(Object.assign({ id, created_at: at(d), plan_no: no, project_id: pid, title, base: J(base), plan: J(plan), info: { place: "", north: 0 }, edit_n: 1, setup: {}, due_date: null, status, rev: 0,
+        answer_code: "", answer: "", rounds: [], history: [H(d, by, "Plan started")], raised_by: by, checked_by: "", checked_at: null, reminded_at: null }, x));
+      const dm = (d) => d.slice(8, 10) + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.slice(5, 7) - 1] + " " + d.slice(2, 4);
+      const info = { project: "Bank Branch Renovation", place: "Siem Reap", north: 0, no: "MOB-103-001", rev: "0", by: "s28", date: dm(ahead(-12)), checked: "", checked_on: "" }, set = {}; ["guard", "sign", "office", "toilet", "gen", "store"].forEach((k) => { const i = items.find((x) => x.k === k); set[i.id] = { on: true, by: "s28", at: at(-2), photos: [], note: "" }; });
+      const pm3 = projects.find((p) => p.id === "p3").pm_id, nm = (id) => (staff.find((x) => x.id === id) || {}).name || ""; info.by = nm("s28"); info.checked = nm(pm3); info.checked_on = dm(ahead(-12));
+      P("mb1", "MOB-103-001", "p3", "Site mobilization plan", "s28", "Approved", -14, { info: { place: "Siem Reap", north: 0 }, answer_code: "A", checked_by: pm3, checked_at: at(-12), setup: set, rounds: [{ n: 1, rev: 0, to: "Client", name: "Branch manager", how: "By hand", out_on: ahead(-11), out_by: "s28", back_by: ahead(-4), proof: [], snap: { plan: J(plan), base: J(base), info }, back_on: ahead(-6), saved_by: "s28", res: "A", answer: "", signer: "Branch manager", position: "", files: [] }],
+        history: [H(-14, "s28", "Plan started"), H(-13, "s28", "Sent to the PM"), H(-12, pm3, "Checked by the PM"), H(-11, "s28", "Paper handed over", "Client, Branch manager"), H(-6, "s28", "Signed paper came back: Approved")] });
+      P("mb2", "MOB-101-001", "p1", "Level 3 works", "s12", "PM to check", -1, { history: [H(-1, "s12", "Plan started"), H(-1, "s12", "Sent to the PM")] });
+    }
+
     // v150 Site forms demo: one of each stage, on the demo projects
     const site_forms = [];
     {
@@ -756,7 +783,7 @@
 
     const all = { staff, projects, project_members, tasks, daily_reports, requests, suppliers, purchase_orders, documents,
       cost_lines, claims, invoices, inspections, defects, safety, site_visits, variations, subcontractors, sub_contracts, sub_payments, tests, handover_items, warranties, audit_log, stores, stock_items, stock_moves, monthly_costs, app_settings: [], notifications: [],
-      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], bid_charts: [], site_forms, site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
+      events, holidays: HOLIDAYS.map((h) => Object.assign({}, h)), announcements: [], medal_awards: [], weekly_reports: [], bid_charts: [], site_forms, mob_plans, site_assessments: [], work_status: [], transmittals: [], plan_versions, progress_snapshots,
       chat_rooms: [], chat_members: [], chat_messages: [], chat_reactions: [], staff_presence: [], push_subscriptions: [] };
     // v103 GID Chat demo: one room per project for p1 and p2 (PM + team), one 1-to-1 chat MD s01 - PM s03, a few messages
     {

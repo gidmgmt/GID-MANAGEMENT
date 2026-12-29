@@ -31,7 +31,7 @@ try:
     r = db.rpc("tok", "gid_sa_delete('a1', 'test')"); check(db.must("select count(*) from public.site_assessments") == "0", "Delete forever of a removed site assessment still works", r)
     db.must("create table public.new_one (id text primary key)"); check(db.must("select has_table_privilege('anon', 'public.new_one', 'delete')") == "f", "new tables are closed too")
     own = db.must("select coalesce(string_agg(proname, ' '), '') from pg_proc where pronamespace = 'public'::regnamespace and not prosecdef and prosrc ~* 'delete\\s+from\\s+public'"); check(own == "", "no database function deletes with the person's own rights", own)
-    db.must("drop table public.new_one"); ok, _, e = db.run(read("undo-v139.sql")); now = set(db.must(DEL).split()); later = {"site_forms"}; check(ok and now == was - later, "undo-v139.sql puts it back as it was", now ^ was)   # later = tables made after v139, never opened for deleting
+    db.must("drop table public.new_one"); ok, _, e = db.run(read("undo-v139.sql")); now = set(db.must(DEL).split()); later = {"site_forms", "mob_plans"}; check(ok and now == was - later, "undo-v139.sql puts it back as it was", now ^ was)   # later = tables made after v139, never opened for deleting
 finally: db.stop()
 app = open(os.path.join(ROOT, "app.js"), encoding="utf-8").read(); used = set(re.findall(r'Store\.remove\("(\w+)"', app))
 check(used - {"site_assessments"} == KEEP, "the app deletes only from these two lists", used)   # site_assessments: only in the demo on the device

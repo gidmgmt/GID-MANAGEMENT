@@ -168,6 +168,16 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 152
+- **Site mobilization plan** (asked by Jack). New menu item **Site mobilization**, also a tab on each project page. Put in the site layout (PDF or picture, or a drawing already in Documents), and GID places the site facilities on it: gate and guard house, site office, toilets, stores, steel yard, crane, truck road and more.
+- How it goes: open the layout, measure one known length, mark the site edge, the building and the gate, say how many workers, and tap Arrange. GID gives three ways to choose from. Everything can be moved, turned, resized or removed by hand, and a list says what is wrong (blocked road, too close, outside the site).
+- The paper is one A3 page with the plan, the list of facilities, the notes and the boxes to sign, in English or Khmer. The page on the screen and the PDF are the same.
+- The person who made the plan reads the paper, then it goes to the project manager to check. The paper is printed, handed to the client, and comes back with the answer and a **photo or scan of the signed paper** (must be there). "Revise" makes the next revision. Late papers send an alert every 3 days.
+- After that the site team ticks what is set up on site, with a photo of each.
+- It takes PDF and pictures, not AutoCAD (DWG) files: save the drawing as PDF first.
+- The starting sizes, the number of facilities for the workers, the 4 m truck road and the distances are a first version, to be checked by a project manager.
+- Order: run `supabase/update-v152.sql`, then version 152 online. No Edge Function changes. To go back: `supabase/undo-v152.sql`.
+
 ## Version 151
 - **Three more Site forms: INS, SI and EOT** (asked by Jack), with the same A4 paper steps as RFI and RFA. The menu **Site forms** now has RFI, RFA, INS, SI, EOT, Papers outside and Checklists.
 - **INS, inspection request:** choose the kind of work and the right checklist opens (18 lists). The QA/QC inspector or the PM checks each line on the phone: OK, Not OK, Not needed. Not OK needs a note and a photo, and goes back to site. When all is OK, the paper goes to the client or consultant with GID's column filled in and theirs empty. Site sees a red "Do not cover yet" until the signed paper is back, then a green "OK to cover". If the client fails it, only the wrong lines are checked again.
