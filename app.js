@@ -253,7 +253,7 @@
       const inPlace = !!this.warm || !!this.offlineAt;
       res.forEach(({ data, error }, i) => {
         // a table added in a newer version (for example site_visits) may not exist yet: start it empty instead of stopping the app
-        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "bid_charts", "site_forms", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
+        if (error && ["site_visits", "variations", "subcontractors", "sub_contracts", "sub_payments", "tests", "handover_items", "warranties", "events", "holidays", "announcements", "medal_awards", "weekly_reports", "bid_charts", "site_forms", "mob_plans", "site_assessments", "work_status", "transmittals", "plan_versions", "progress_snapshots", "chat_rooms", "chat_members", "staff_presence"].includes(names[i])) { console.warn(names[i] + " table missing: run the newest supabase/update SQL"); db[names[i]] = names[i] === "holidays" ? HOLIDAYS_STD.map((h) => Object.assign({}, h)) : []; this.missing = (this.missing || []).concat(names[i]); return; }
         if (error) throw new Error("Could not read table '" + names[i] + "': " + error.message + ". Did you run schema.sql in Supabase?");
         db[names[i]] = inPlace ? this.sameRows(db[names[i]], data || []) : data || [];
       });
@@ -430,7 +430,7 @@
   const LEVELS = ["none", "view", "own", "edit", "approve", "admin"];
   const MODULE_NAMES = { requests: "Requests & Approvals", people: "People", projects: "Projects & Tasks", daily: "Daily reports", docs: "Document Control", cost: "Cost & Claims",
     procurement: "Procurement", finance: "Finance", qaqc: "QA/QC & Snags", safety: "Safety", dashboard: "Management Dashboard", stock: "Stock",
-    forms: "Site forms", vo: "Variations", subs: "Subcontractors", handover: "Testing & Handover", svr: "Site visits (SVR)", schedule: "Schedule & Meetings" };
+    forms: "Site forms", mob: "Site mobilization plan", vo: "Variations", subs: "Subcontractors", handover: "Testing & Handover", svr: "Site visits (SVR)", schedule: "Schedule & Meetings" };
   const LEVEL_HELP = { none: "Hidden: the module is not in the menu", view: "See all records (in their projects), change nothing", own: "Create and see only their own records",
     edit: "Create and update records", approve: "Edit, plus approve or reject", admin: "Full control, including settings and deleting" };
   const LEVEL_PLAIN = { none: "hidden", view: "see all", own: "own records only", edit: "edit", approve: "approve", admin: "full control" };
@@ -448,7 +448,7 @@
     if (mod === "qaqc" && hasTag(u, "QAQC") && LEVEL[best] < LEVEL.edit) best = "edit";
     if (mod === "people" && hasTag(u, "HR")) best = "admin";
     if (mod === "procurement" && (hasTag(u, "PROC") || groupsOf(u).includes("QS"))) best = "admin"; // v51: QS full procurement access
-    if ((mod === "docs" || mod === "forms") && hasTag(u, "DOC")) best = "admin";
+    if ((mod === "docs" || mod === "forms" || mod === "mob") && hasTag(u, "DOC")) best = "admin";
     if (mod === "forms" && (hasTag(u, "PROC") || hasTag(u, "QAQC") || groupsOf(u).includes("QS")) && LEVEL[best] < LEVEL.edit) best = "edit"; // v150: procurement prepares RFAs
     if (mod === "schedule" && (hasTag(u, "HR") || hasTag(u, "BACKUPADMIN") || hasTag(u, "MD"))) best = "admin";
     if (mod === "schedule" && LEVEL[best] < LEVEL.own) best = "own"; // everyone keeps their own diary, even if a group is set lower
@@ -740,7 +740,7 @@
   // v30: Google Drive (mode "gdrive", records keep "gd:<id>") works the same way; OneDrive stays for later
   const oneDriveOn = () => Store.mode === "supabase" && !!sessionToken() && ["onedrive", "gdrive"].includes((settingVal("files_store") || {}).mode);
   let UPLOAD_PROJECT = "";   // the project of the form being saved, so files land in that project's folder
-  const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors", chat: "Chat", rfi: "Site forms", rfa: "Site forms" };
+  const UPLOAD_FOLDER = { defect: "QA-QC", inspection: "QA-QC", safety: "Safety", site: "Daily reports", design: "Daily reports", svr: "Site visits", vo: "Variations", test: "Testing", handover: "Handover", warranty: "Handover", sub: "Subcontractors", chat: "Chat", rfi: "Site forms", rfa: "Site forms", mob: "Site mobilization" };
   const ROUTE_FOLDER = { docs: "Drawings", qaqc: "QA-QC", safety: "Safety", daily: "Daily reports", svr: "Site visits", vo: "Variations", subs: "Subcontractors", handover: "Handover", procurement: "Deliveries", projects: "Project files" };
   async function filesCall(path, opts) {
     if (navigator.onLine === false) throw new Error(NEED_NET); // v95
@@ -1092,8 +1092,8 @@
   const sameVal = (a, b) => { const n = (v) => (v === "" || v === undefined ? null : v); a = n(a); b = n(b); return (a === null || typeof a !== "object") && (b === null || typeof b !== "object") ? String(a) === String(b) : JSON.stringify(a) === JSON.stringify(b); };
   function guardOf(t, cur, p) { if (!cur || cur._pendingNew) return null; const g = {}; STEP_FIELDS.forEach((f) => { if (f in p && f in TABLES[t]) g[f] = cur[f] === undefined ? null : cur[f]; }); return Object.keys(g).length ? g : null; }
   const QL = { plan_versions: "Plan", requests: "Request", daily_reports: "Report", progress_snapshots: "Progress", projects: "Project", tasks: "Task", purchase_orders: "PO", variations: "Variation",
-    claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report", chat_messages: "Chat message", site_forms: "Site form" };
-  const recRef = (r) => (r && (r.ref_no || r.po_no || r.vo_no || r.claim_no || r.inv_no || r.doc_no || r.sa_no || r.form_no || r.code || r.title || r.name || (r.week_end ? String(r.week_end).slice(0, 10) : ""))) || "";
+    claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report", chat_messages: "Chat message", site_forms: "Site form", mob_plans: "Site mobilization plan" };
+  const recRef = (r) => (r && (r.ref_no || r.po_no || r.vo_no || r.claim_no || r.inv_no || r.doc_no || r.sa_no || r.form_no || r.plan_no || r.code || r.title || r.name || (r.week_end ? String(r.week_end).slice(0, 10) : ""))) || "";
   const qLabel = (t, r) => (QL[t] || t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())) + (recRef(r) ? " " + recRef(r) : "");
   let WQ_GRP = uid(), WQ_GRP_AT = 0, WQ_SEQ = 0;
   // one tap or one form = one group: the alert and history lines of an approval are sent (or dropped) with it
@@ -1104,7 +1104,7 @@
     mine() { const w = offWho(); return this.list.filter((x) => x.by === w); },
     live() { return this.mine().filter((x) => !x.err); },
     shown() { return this.mine().filter((x) => !WQ_QUIET.includes(x.t)); },
-    able(t, row) { return Store.mode === "supabase" && accountMode() && !!state.user && t !== "device_sessions" && t !== "site_assessments" && !(t === "daily_reports" && row && row.kind === "Site"); },
+    able(t, row) { return Store.mode === "supabase" && accountMode() && !!state.user && t !== "device_sessions" && t !== "site_assessments" && t !== "mob_plans" && !(t === "daily_reports" && row && row.kind === "Site"); },
     // queue at once (no internet, no server library, or older changes still waiting: the order is kept)
     first(t, row, op, x) { if (op && moneyStep(op, t, x) && Store.client && navigator.onLine !== false && !Store.offlineAt) return false; // money steps go straight to the server when online
       return this.able(t, row) && (!Store.client || navigator.onLine === false || !!Store.offlineAt || this.live().length > 0); },
@@ -2601,9 +2601,9 @@
   // Every save is logged. The people concerned by it get one notification per action (several saves from one tap are merged).
   const NOTE_MODULE = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily",
     documents: "docs", tasks: "projects", projects: "projects", project_members: "projects", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance",
-    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin", exec_reports: "exec", site_forms: "forms" };
+    defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", device_sessions: "home", events: "schedule", holidays: "schedule", announcements: "admin", exec_reports: "exec", mob_plans: "mob", site_forms: "forms" };
   const NOTE_ICON = { requests: "requests", purchase_orders: "procurement", suppliers: "procurement", stock_moves: "stock", stock_items: "stock", stores: "stock", daily_reports: "daily", documents: "docs",
-    tasks: "projects", projects: "projects", project_members: "people", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance", defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "megaphone", site_forms: "forms" };
+    tasks: "projects", projects: "projects", project_members: "people", claims: "cost", cost_lines: "cost", monthly_costs: "cost", invoices: "finance", defects: "qaqc", inspections: "qaqc", safety: "safety", site_visits: "svr", variations: "vo", subcontractors: "subs", sub_contracts: "subs", sub_payments: "subs", tests: "handover", handover_items: "handover", warranties: "handover", staff: "people", accounts: "people", app_settings: "admin", events: "schedule", holidays: "schedule", announcements: "megaphone", mob_plans: "mob", site_forms: "forms" };
   const PREF_LABEL = { mine: "Only things for me", projects: "Everything on my projects", all: "Everything in the company" };
   function notifyPref(u) {
     const s = (db.app_settings || []).find((x) => x.key === "notify:" + u.id);
@@ -2656,6 +2656,7 @@
         return who.filter((x) => fxSee(byId("staff", x), T1)); }
       { const st = r.status, late = st === "Paper outside" && r.reminded_at, ok = st === "A Approved" || st === "B Approved with comments";
         return [r.raised_by].concat(projectPMs(pid), projectPMs(pid).length ? [] : ids("MD"), st === "Ready to hand over" || late ? ids("DOC") : [], st === "With design team" ? fxDesigners(pid) : [], st === "Answered" || ok ? team(pid, "SITE") : [], ok || st === "D Rejected" ? ids("PROC") : []); }
+      case "mob_plans": { const st = r.status, late = st === "Paper outside" && r.reminded_at, pms = projectPMs(pid); return [r.raised_by].concat(pms.length ? pms : ids("MD"), st === "Ready to hand over" || late ? ids("DOC") : [], mpGood(r) ? team(pid, "SITE") : []); }
       case "tests": return [r.tested_by, pm(pid)].concat(r.result === "Fail" ? ids("MD") : []);
       case "warranties": case "handover_items": return [pm(pid)];
       case "site_visits": return ids("MD").concat(inGroup("PM").map((s) => s.id), split(r.visited_by), (r.actions || []).map((a) => a.who), [r.author_id]);
@@ -2941,6 +2942,18 @@
             body: [r.client, r.status === "Lost" && r.lost_reason ? "Reason: " + cut(r.lost_reason, 200) : ""].filter(Boolean).join(" · ") }));
         }
         return pick((to) => forOwner(to) || M({ ref, title: `${ref} · Site visit updated: ${r.client}`, title_km: `${ref} · បានកែប្រែរបាយការណ៍ចុះពិនិត្យទីតាំង៖ ${r.client}` }));
+      }
+      case "mob_plans": {
+        if (isNew) return null; const ref = mpNo(r), t = cut(r.title, 160), last = mpLast(r) || {}, pms = projectPMs(r.project_id), raiser = (to) => to === r.raised_by, h = lastHist(r) || {}, note = h.note ? cut(h.note, 300) : "", st = r.status, is = (o) => M(Object.assign({ ref, body: t }, o)), more = [note, t].filter(Boolean).join(" · ");
+        if (!changed(b, r, "status")) { if (!changed(b, r, "reminded_at") || !r.reminded_at) return null; const n = fxDays(last); return pick(() => is({ kind: "action", title: `${ref} · The paper is late, ${fxDaysTxt(n)} outside: please chase it`, title_km: `${ref} · ក្រដាសយឺត បាន ${n} ថ្ងៃនៅខាងក្រៅ៖ សូមតាមដាន`, body: [t, "With " + (last.name || "") + " (" + (last.to || "") + ")"].join(" · ") })); }
+        if (st === "PM to check") return pick((to) => pms.includes(to) || (!pms.length && ids_("MD").includes(to)) ? is({ kind: "action", title: `${ref} · Please check the site mobilization plan`, title_km: `${ref} · សូមពិនិត្យផែនការរៀបចំការដ្ឋាន` }) : is({ title: `${ref} · Site mobilization plan sent to the PM`, title_km: `${ref} · បានផ្ញើផែនការរៀបចំការដ្ឋានទៅ PM` }));
+        if (st === "Ready to hand over") return pick((to) => (raiser(to) || ids_("DOC").includes(to) ? is({ kind: "action", title: `${ref} · Checked: print the A3 paper and hand it over`, title_km: `${ref} · បានពិនិត្យ៖ សូមបោះពុម្ពក្រដាស A3 ហើយប្រគល់` }) : is({ title: `${ref} · Checked, the paper can go out`, title_km: `${ref} · បានពិនិត្យ ក្រដាសអាចចេញបាន` })));
+        if (st === "Paper outside") return pick(() => is({ title: `${ref} · Paper handed over to ${last.name || ""} (${last.to || ""})`, title_km: `${ref} · បានប្រគល់ក្រដាសទៅ ${last.name || ""} (${KMW(last.to)})` }));
+        if (st === "To correct") return pick((to) => is({ kind: raiser(to) ? "rejected" : "info", title: `${ref} · ${r.answer_code === "C" ? "The client wants changes" : "Given back to correct"}`, title_km: `${ref} · ${r.answer_code === "C" ? "ម្ចាស់គម្រោងចង់កែប្រែ" : "ត្រូវបានបញ្ជូនមកវិញដើម្បីកែ"}`, body: more }));
+        if (mpGood(r)) return pick((to) => is({ kind: raiser(to) ? "approved" : "info", title: `${ref} · Approved by the client: set up the site`, title_km: `${ref} · ម្ចាស់គម្រោងបានអនុម័ត៖ សូមរៀបចំការដ្ឋាន`, body: [t, r.answer ? "Comments: " + cut(r.answer, 300) : ""].filter(Boolean).join(" · ") }));
+        if (st === "Draft") return pick(() => is({ title: `${ref} · A new revision is being drawn`, title_km: `${ref} · កំពុងគូរកំណែថ្មី`, body: more }));
+        if (st === "Cancelled") return pick(() => is({ title: `${ref} · Cancelled by ${actor}`, title_km: `${ref} · ត្រូវបានលុបចោលដោយ ${actor}`, body: more }));
+        return null;
       }
       case "site_forms": {
         const ref = fxNo(r), t = cut(r.subject, 160), last = fxLast(r) || {}, pms = projectPMs(r.project_id), raiser = (to) => to === r.raised_by, docs = ids_("DOC"), h = lastHist(r) || {}, note = h.note ? cut(h.note, 300) : "";
@@ -3498,7 +3511,7 @@
     const r = byId(tbl, id);
     const map = { requests: openRequest, purchase_orders: openPO, daily_reports: openDaily, documents: openDoc, tasks: openTask, claims: openClaim, invoices: openInvoice, defects: openDefect, safety: openSafety,
       inspections: openInspection, projects: openProject, staff: openPerson, stock_items: openItem, site_visits: openSvr,
-      variations: openVO, subcontractors: openSub, sub_payments: openPayment, tests: openTest, site_forms: openForm, sub_contracts: (k) => openSub(byId("subcontractors", k.sub_id)), events: openEvent, announcements: openAnnouncement };
+      variations: openVO, subcontractors: openSub, sub_payments: openPayment, tests: openTest, site_forms: openForm, mob_plans: openMob, sub_contracts: (k) => openSub(byId("subcontractors", k.sub_id)), events: openEvent, announcements: openAnnouncement };
     if (tbl === "welcome") { const st = byId("staff", id); if (st) return openPerson(st); }
     if (tbl === "medal_awards") { const st = byId("staff", r ? r.staff_id : String(id).replace(/^md-(s\d+|[^-]+)-.*$/, "$1")); if (st) return openPerson(st); }
     if (tbl === "accounts") { state.tab.people = "accounts"; ACC.loaded = false; if (state.route === "people" && (location.hash || "").replace(/^#\/?/, "") === "people") render(); else go("people"); return; }
@@ -4222,7 +4235,7 @@
     ["dashboard", "Dashboard", "dashboard", ""], ["exec", "Executive report", "exec", ""],
     ["home", "My work", null, "My work"], ["chat", "Chat", "chat", "My work"], ["schedule", "Schedule", "schedule", "My work"], ["requests", "Requests", "requests", "My work"], ["daily", "Daily report", "daily", "My work"],
     ["projects", "Projects", "projects", "Projects"], ["svr", "Site visits", "svr", "Projects"], ["bid", "Bidding org charts", "bid", "Projects"], ["docs", "Documents", "docs", "Projects"], ["qaqc", "QA/QC", "qaqc", "Projects"], ["safety", "Safety", "safety", "Projects"],
-    ["forms", "Site forms", "forms", "Projects"], ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
+    ["mob", "Site mobilization plan", "mob", "Projects"], ["forms", "Site forms", "forms", "Projects"], ["vo", "Variations", "vo", "Projects"], ["handover", "Handover", "handover", "Projects"],
     ["cost", "Cost & Claims", "cost", "Money & materials"], ["subs", "Subcontractors", "subs", "Money & materials"], ["procurement", "Procurement", "procurement", "Money & materials"],
     ["stock", "Stock", "stock", "Money & materials"], ["finance", "Finance", "finance", "Money & materials"],
     ["people", "People", "people", "Company"], ["admin", "Settings", "admin", "Company"],
@@ -5504,6 +5517,7 @@
       .forEach((p) => todo.push({ kind: "Confirm delivery", text: `${p.po_no} ${p.description}`, sub: supplierName(p.supplier_id), go: () => openPO(p) }));
     db.documents.filter((d) => d.status === "In review" && canReviewDoc(u, d) && inScope(u, d.project_id)).forEach((d) => todo.push({ kind: "Approve document", text: `${d.doc_no} rev ${d.revision} ${d.title}`, sub: repLabel(d), go: () => openDoc(d) }));
     db.site_forms.filter((f) => fxTurn(u, f) && inScope(u, f.project_id)).forEach((f) => todo.push({ kind: { "PM to check": "Check " + f.form_type, "To correct": "Correct " + f.form_type, "With design team": "Answer RFI", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late", Answered: "Read the answer", "GID to check": "Check INS", "QS to count": "Count EOT", "MD to approve": "Approve EOT", "PM to confirm": "Confirm finish date" }[f.status] || f.form_type, text: fxNo(f) + " " + f.subject, sub: projLabel(f.project_id) + (f.due_date ? " · " + fmtDate(f.due_date) : ""), go: () => openForm(f) }));
+    mpAll(u).filter((p) => mpTurn(u, p)).forEach((p) => todo.push({ kind: { Draft: "Finish site plan", "To correct": "Correct site plan", "PM to check": "Check site plan", "Ready to hand over": "Hand over paper", "Paper outside": "Paper late" }[p.status] || "Site plan", text: mpNo(p) + " " + p.title, sub: projLabel(p.project_id), go: () => openMob(p) }));
     db.claims.filter((c) => claimActionsFor(u, c).length).forEach((c) => todo.push({ kind: "Client claim", text: `${projLabel(c.project_id)} ${claimRef(c)}`, sub: c.status + " · " + money(c.claimed), go: () => openClaim(c) }));
     if (isFinance(u)) db.invoices.filter((i) => i.status === "Unpaid" && i.direction === "Payable").forEach((i) => todo.push({ kind: "Pay", text: `${i.inv_no} ${i.party}`, sub: money(i.amount) + " · Deadline " + fmtDate(i.due_date), go: () => openInvoice(i) }));
     db.tasks.filter((t) => t.assignee_id === u.id && t.status !== "Done").forEach((t) => todo.push({ kind: "Task", text: t.title, sub: taskProj(t) + " · Deadline " + fmtDate(t.due_date), go: () => openTask(t) }));
@@ -10914,9 +10928,236 @@
       if (!f.reminded_at || dayIdx(today()) - dayIdx(f.reminded_at) >= FX_REMIND_DAYS) { try { await patch("site_forms", f.id, { reminded_at: today() }, f.form_no + ": the client must be told by " + fmtDate(f.due_date)); } catch (e) { /* next time */ } }
   }
 
+  // ================= v152 SITE MOBILIZATION PLAN: the site facilities arranged on the project's own layout, on an A3 paper (asked by Jack) =================
+  // The drawing tool is mob.js (loaded only when a plan is opened). Steps: Draft → PM to check → Ready to hand over → Paper outside → Approved; "To correct" and
+  // "New revision" start the next revision. The paper works like the Site forms: read it before every step, the signed scan is required, every trip keeps its own copy (snap).
+  const MP_FLOW = [["Draft", "Plan drawn", "Site, design or PM"], ["PM to check", "PM checks", "Project Manager"], ["Ready to hand over", "Paper goes out", "Site, DC or PM"], ["Paper outside", "Paper comes back", "signed copy"], ["Approved", "Set up on site", "with photos"]];
+  const MP_RES = [["A", "Approved", "Approved"], ["B", "Approved with comments", "Approved with comments"], ["C", "Correct and send again", "To correct"]], MP_GONE = "This plan changed meanwhile. Open it again to check.";
+  const MPV = { lang: "en", big: false }, MP_PIC = new Map(), MP_PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";
+  const mpLib = async () => { if (!window.GID_MOB) await loadScript("mob.js?v=" + (window.GID_VERSION || "0")); pdfCss(); return window.GID_MOB; };
+  const mpMine = (u, p) => !!u && !v93Missing("mob_plans") && can(u, "mob", "edit") && fxTech(u) && (!p || inScope(u, p.project_id)), mpPM = (u, p) => fxPM(u, p);
+  const mpNo = (p) => p.plan_no + (Number(p.rev) ? " rev " + p.rev : ""), mpLast = (p) => (p.rounds || [])[(p.rounds || []).length - 1] || null, mpOut = (p) => p.status === "Paper outside";
+  const mpGood = (p) => String(p.status || "").startsWith("Approved"), mpDraft = (p) => p.status === "Draft" || p.status === "To correct", mpLate = (p) => mpOut(p) && !!p.due_date && p.due_date < today();
+  const mpEditable = (u, p) => (mpDraft(p) && mpMine(u, p)) || (["PM to check", "Ready to hand over"].includes(p.status) && mpPM(u, p));
+  const mpAll = (u, pid) => (db.mob_plans || []).filter((p) => inScope(u, p.project_id) && (!pid || p.project_id === pid));
+  // the plan the site works with: the last one the client approved; before that, the one the PM checked
+  const mpLive = (p) => { const t = (p.rounds || []).slice().reverse().find((x) => (x.res === "A" || x.res === "B") && x.snap); return t ? { plan: t.snap.plan, base: t.snap.base, info: t.snap.info, rev: t.rev, ok: true } : ["Ready to hand over", "Paper outside"].includes(p.status) ? { plan: p.plan, base: p.base, info: mpInfo(p), rev: p.rev || 0, ok: false } : null; };
+  const mpItems = (l) => (l && l.plan && Array.isArray(l.plan.items) ? l.plan.items : []).filter((i) => i && i.id), mpOn = (p, id) => { const s = (p.setup || {})[id]; return s && s.on ? s : null; };
+  const mpSetPct = (p) => { const L = mpItems(mpLive(p)); return L.length ? { n: L.filter((i) => mpOn(p, i.id)).length, of: L.length } : null; };
+  const mpInfo = (p) => { const j = byId("projects", p.project_id) || {}, i = p.info || {}; return { project: j.name || projLabel(p.project_id), place: i.place || "", north: i.north || 0, no: p.plan_no, rev: String(p.rev || 0), by: staffName(p.raised_by), date: fmtDate(p.checked_at && !mpDraft(p) && p.status !== "PM to check" ? p.checked_at : today()),
+    checked: p.checked_by && !mpDraft(p) && p.status !== "PM to check" ? staffName(p.checked_by) : "", checked_on: p.checked_by && !mpDraft(p) && p.status !== "PM to check" ? fmtDate(p.checked_at) : "" }; };
+  const mpSnap = (p) => JSON.parse(JSON.stringify({ plan: p.plan, base: p.base, info: mpInfo(p) }));
+  function mpTurn(u, p) {
+    if (!inScope(u, p.project_id)) return false; const mine = p.raised_by === u.id;
+    if (mpDraft(p)) return mine; if (p.status === "PM to check") return isPMof(u, p.project_id) || (!projectPMs(p.project_id).length && boss(u));
+    if (p.status === "Ready to hand over") return mine || hasTag(u, "DOC"); if (mpOut(p)) return mpLate(p) && (mine || hasTag(u, "DOC") || isPMof(u, p.project_id)); return false;
+  }
+  function mpWaiting(p) {
+    const t = mpLast(p); if (p.status === "Cancelled") return "Finished"; if (mpDraft(p)) return staffName(p.raised_by); if (p.status === "PM to check") return projectPMs(p.project_id).map(staffName).slice(0, 2).join(", ") || "MD";
+    if (p.status === "Ready to hand over") return staffName(p.raised_by); if (mpOut(p)) return t ? t.to + " · " + t.name : ""; const s = mpSetPct(p); return s && s.n < s.of ? "Site team" : "Finished";
+  }
+  // the picture of the layout, as data, so the drawing and the PDF hold it themselves. Only our own files are ever opened.
+  async function mpBase(b) {
+    if (!b || !b.ref) return null; const lib = await mpLib(), ref = String(b.ref);
+    if (!isRef(ref) && !/^data:image\//.test(ref)) throw new Error("The layout of this plan cannot be opened.");
+    if (!MP_PIC.has(ref)) { let src = ref; if (isRef(ref)) { src = await lib.dataUrl(await resolveRef(ref)); if (Store.mode === "supabase") fetch(src).then((r) => r.blob()).then((b) => PHOTOS.put(ref, b)).catch(() => {}); } /* kept on the phone like the photos */ if (!/^data:/.test(src)) throw new Error("The layout of this plan cannot be opened."); MP_PIC.set(ref, src.replace(/^data:(application\/octet-stream)?;/, "data:image/jpeg;")); if (MP_PIC.size > 4) MP_PIC.delete(MP_PIC.keys().next().value); }
+    return { src: MP_PIC.get(ref), w: Number(b.w) || 60, h: Number(b.h) || 40, name: String(b.name || ""), paper: Number(b.paper) || 0 };
+  }
+  async function mpMove(p, ok, x, action, note) {
+    const u = me(), cur = byId("mob_plans", p.id); if (offlineNow()) throw new Error(NEED_NET);
+    if (!cur || cur.status !== p.status || (cur.rounds || []).length !== (p.rounds || []).length || !ok(u, cur)) throw new Error(MP_GONE);
+    return patch("mob_plans", cur.id, Object.assign({ history: (cur.history || []).concat([{ at: nowIso(), by: u.id, action, note: note || "" }]) }, x), cur.plan_no + ": " + action);
+  }
+  const mpWide = (m) => { const w = m.querySelector(".modal") || m; w.classList.add("modal-wide", "fx-modal", "mp-modal"); };
+  const mpRunBtn = (fn) => async (e, el) => { if (el && el.disabled) return; if (el) el.disabled = true; try { await fn(); } catch (x) { toast((x && x.message) || String(x), true); } if (el && el.isConnected) el.disabled = false; };
+  const mpAfter = (p, msg) => { closeAllModals(); render(); successTick(); toast(msg || "Saved"); setTimeout(() => { const n = byId("mob_plans", p.id); if (n && !$("#modal")) openMob(n); }, 60); };
+  // the A3 paper on the screen and as a PDF: the same drawing. d = { plan, base, info }, trip = what came back
+  const mpNames = (info, lang) => { const o = Object.assign({}, info); if (lang === "km" && window.I18N && I18N.kmNames) { o.by = I18N.kmNames(o.by); o.checked = I18N.kmNames(o.checked); } return o; };
+  const mpTrip = (t) => (t && t.back_on ? { res: t.res, signer: t.signer, position: t.position, back_on: fmtDate(t.back_on) } : null);
+  async function mpPdf(S, B, lang, trip, name) {
+    const lib = await mpLib(); if (!window.jspdf) await loadScript(PDF_LIBS[1]); toast("Making the PDF…");
+    const jpg = await lib.pageJpeg(Object.assign({}, S, { info: mpNames(S.info, lang) }), B, { lang, trip }), doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "mm", format: "a3", compress: true });
+    doc.addImage(jpg, "JPEG", 0, 0, 420, 297); pdfDeliver(doc.output("blob"), String(name).replace(/[^\w.-]+/g, "-") + "-A3.pdf");
+  }
+  function mpView(box, d, t, opt) {
+    opt = opt || {}; let S = null, B = null, lib = null;
+    box.innerHTML = `<div class="fx-tools"><div class="seg notr"><button type="button" data-l="en">English</button><button type="button" data-l="km">ខ្មែរ</button></div><button type="button" class="btn small" data-big></button><span class="grow"></span>${opt.pdf ? '<button type="button" class="btn small" data-pdf disabled>Print or save the A3 paper</button>' : ""}</div><div class="fx-paper mp-paper notr" tabindex="0" aria-label="A3 paper"><p class="muted">…</p></div>`;
+    const pap = box.querySelector(".mp-paper"), big = box.querySelector("[data-big]"), pb = box.querySelector("[data-pdf]");
+    const draw = async () => { box.querySelectorAll("[data-l]").forEach((b) => { b.classList.toggle("on", b.dataset.l === MPV.lang); b.setAttribute("aria-pressed", b.dataset.l === MPV.lang); }); big.textContent = MPV.big ? "Whole page" : "Bigger"; pap.classList.toggle("big", MPV.big); translateNow(box);
+      try { if (!S) { lib = await mpLib(); B = await mpBase(d.base); S = lib.norm(d.plan, d.info); await lib.logo(); if (!B) throw new Error("The layout of this plan cannot be opened."); if (pb) pb.disabled = false; } pap.innerHTML = lib.sheet(Object.assign({}, S, { info: mpNames(S.info, MPV.lang) }), B, { lang: MPV.lang, trip: mpTrip(t), logo: await lib.logo() }).svg; }
+      catch (e) { console.error(e); pap.innerHTML = `<p>${esc((e && e.message) || String(e))}</p>`; translateNow(pap); } };
+    box.addEventListener("click", (e) => { const l = e.target.closest("[data-l]"); if (l) { MPV.lang = l.dataset.l; draw(); return; } if (e.target.closest("[data-big]") || e.target.closest(".mp-paper svg")) { MPV.big = !MPV.big; draw(); return; }
+      const b = e.target.closest("[data-pdf]"); if (b && !b.disabled && S) { b.disabled = true; mpPdf(S, B, MPV.lang, mpTrip(t), opt.name || S.info.no).catch((x) => toast((x && x.message) || String(x), true)).finally(() => { b.disabled = false; }); } });
+    draw();
+  }
+  // read the paper before the step: nothing is saved until this button
+  function mpReview(o) {
+    let busy = false; const under = $("#modal");
+    openModal(o.title, `<div class="fx-rv"><b>${esc(o.head)}</b><span>${esc(o.text)}</span></div><div class="mp-view"></div>${(o.files || []).length ? `<h3>Signed paper</h3>${evidenceHtml(o.files.map((f) => ({ type: f.type, name: f.name, url: f.data })))}` : ""}
+      <div class="form-actions fx-bar"><button type="button" class="btn" data-act="${act(modalBack)}">Back to edit</button><button type="button" class="btn primary" data-act="${act(async (e, el) => { if (busy) return; busy = true; if (el) { el.disabled = true; el.textContent = "Saving…"; }
+        try { UPLOAD_PROJECT = o.rec.project_id || ""; if (Store.warm) await Store.warm; if (offlineNow()) throw new Error(NEED_NET); await o.run(); if (under && under._dropDraft) under._dropDraft(); mpAfter(o.rec, o.done); } catch (x) { toast((x && x.message) || String(x), true); busy = false; if (el && el.isConnected) { el.disabled = false; el.textContent = o.label; translateNow(el.parentNode); } } })}">${esc(o.label)}</button></div>`,
+      (m) => { mpWide(m); m.dataset.keep = "1"; m._dirty = true; mpView(m.querySelector(".mp-view"), o.snap, o.trip); const b = m.querySelector(".modal-body"); if (b) b.scrollTop = 0; });
+  }
+
+  // ----- the drawing tool in a window: saved by itself a moment after every change -----
+  function mpNew(u, pid) {
+    formModal("New site mobilization plan", [{ name: "project_id", label: "Project", type: "select", options: projectOptions(u), required: true, value: pid || "" }, { name: "title", label: "Name of the plan", required: true, value: "Site mobilization plan", help: "Example: Phase 1, basement works" }],
+      async (x) => { if (!mpMine(u) || !inScope(u, x.project_id)) throw new Error(RULE_MSG.notYours); if (!x.title.trim()) throw new Error("Write a name for the plan."); setTimeout(() => mpEdit(null, { project_id: x.project_id, title: cut(x.title.trim(), 80) }), 0); }, "Next: open the layout", { noDraft: true });
+  }
+  async function mpEdit(p0, start) {
+    const u = me(); let p = p0 ? byId("mob_plans", p0.id) || p0 : null; const pid = p ? p.project_id : start.project_id, title = p ? p.title : start.title, proj = byId("projects", pid) || {};
+    try {
+      if (offlineNow()) throw new Error(NEED_NET); const lib = await mpLib();
+      if (p && Store.mode === "supabase") { const r = await Store.rowById("mob_plans", p.id); if (r.data && r.data[0]) Object.assign(p, r.data[0]); } // always start from the newest drawing
+      if (p && !mpEditable(u, p)) throw new Error(MP_GONE);
+      const base = p ? await mpBase(p.base) : null, newId = uid(), dk = "mob-" + (p ? p.id : newId), d = p ? DRAFT.get(u, dk) : null, back = d && d.v.n === p.edit_n ? d.v : null; if (d && !back) DRAFT.drop(u, dk);
+      const U = { id: p ? p.id : newId, n: p ? Number(p.edit_n) || 0 : 0, src: base && base.src, ref: p && p.base ? p.base.ref : "", tk: [], last: "", stop: false }; let ED = null;
+      const saveIt = async (x) => {
+        if (U.stop) throw new Error("Somebody else changed this plan. Close it and open it again."); if (offlineNow()) { if (p) DRAFT.put(u, dk, { n: U.n, plan: x.plan, info: x.info }); throw new Error(NEED_NET); }
+        try {
+          UPLOAD_PROJECT = pid; if (x.base.src !== U.src || !U.ref) { const ref = await storeFile(x.base.src, "mob-layout.jpg"); if (Store.mode === "supabase" && !isRef(ref)) throw new Error(NEED_NET); U.ref = ref; U.src = x.base.src; MP_PIC.set(ref, U.src); }
+          const b = { ref: U.ref, w: x.base.w, h: x.base.h, name: x.base.name, paper: x.base.paper || 0 }, tk = uid().slice(0, 8), key = JSON.stringify([b, x.plan, x.info]); if (key === U.last) return; U.tk.push(tk); const info = Object.assign({}, x.info, { tk });
+          const mineOnServer = async () => { const r = await Store.rowById("mob_plans", U.id), row = r.data && r.data[0]; return row && U.tk.includes((row.info || {}).tk) ? row : null; }; // my own save arrived, only its answer was lost
+          if (!p) {
+            try { p = await save("mob_plans", { id: U.id, plan_no: nextCode(db.mob_plans, "plan_no", "MOB-" + fxCode(proj) + "-"), project_id: pid, title, base: b, plan: x.plan, info, edit_n: 1, setup: {}, due_date: null, status: "Draft", rev: 0, answer_code: "", answer: "", rounds: [], history: [{ at: nowIso(), by: u.id, action: "Plan started", note: "" }], raised_by: u.id, checked_by: "", checked_at: null, reminded_at: null }, (r) => r.plan_no + " started"); U.n = 1; }
+            catch (e) { const row = Store.mode === "supabase" ? await mineOnServer().catch(() => null) : null; if (!row) throw e; if (!byId("mob_plans", U.id)) db.mob_plans.push(row); p = byId("mob_plans", U.id); U.n = Number(row.edit_n) || 1; }
+          } else {
+            const put = () => Store.update("mob_plans", U.id, { base: b, plan: x.plan, info, edit_n: U.n + 1 });
+            try { await put(); } catch (e) { if (!/Somebody else/.test(String(e && e.message))) throw e; const row = await mineOnServer(); if (!row) { U.stop = true; if (ED) ED.lock(`<h2>Somebody else changed this plan</h2><p>Close it and open it again, so nobody loses work.</p>`); throw e; } U.n = Number(row.edit_n); await put(); }
+            U.n++;
+          }
+          U.last = key; DRAFT.drop(u, dk);
+        } catch (e) { if (p && !U.stop) DRAFT.put(u, dk, { n: U.n, plan: x.plan, info: x.info }); if (U.told !== e.message) { U.told = e.message; toast(e.message, true); } throw e; }
+      };
+      const bad = () => (ED ? lib.check(ED.S).filter((c) => c.l === "bad").length : 0), note = () => { const n = bad(); return n ? n + (n === 1 ? " problem" : " problems") + " still on the plan" : ""; };
+      const step = (status, action, msg) => async () => { const pm = status === "Ready to hand over"; await mpMove(p, (w, c) => mpEditable(w, c) && (!pm || mpPM(w, c)), Object.assign({ status, answer_code: "", answer: "" }, pm ? { checked_by: u.id, checked_at: nowIso() } : {}), action, note()); ED.stop(); mpAfter(p, msg); };
+      const pm = mpPM(u, { project_id: pid }), st = p ? p.status : "Draft", actions = st === "Ready to hand over" ? [{ label: "Save and close", cls: "primary", run: async () => { ED.stop(); mpAfter(p, "Saved"); } }]
+        : pm ? [{ label: "It is correct, make the paper", cls: "primary", run: step("Ready to hand over", "Checked by the PM", "The paper is ready") }] : [{ label: "It is correct, send to the PM", cls: "primary", run: step("PM to check", "Sent to the PM", "Sent to the PM") }];
+      const docs = can(u, "docs", "view") ? db.documents.filter((x) => x.project_id === pid && x.file_url && x.status !== "Superseded").sort((a, b) => String(a.doc_no).localeCompare(String(b.doc_no))).map((x) => ({ id: x.id, label: `${x.doc_no} rev ${x.revision} · ${x.title}` })) : [];
+      const info = Object.assign(mpInfo(p || { project_id: pid, plan_no: nextCode(db.mob_plans, "plan_no", "MOB-" + fxCode(proj) + "-"), raised_by: u.id, status: "Draft", info: {} }), back ? back.info : p ? {} : { place: proj.location || proj.city || "" });
+      openModal((p ? mpNo(p) + " · " : "") + title, '<div id="mob-root"></div>', (m) => {
+        m.querySelector(".modal").classList.add("modal-wide", "mob-modal"); m._reopen = null;
+        Object.defineProperty(m, "_dirty", { get: () => !!(ED && !p && ED.B), set() { /* saved by itself: phone Back and a tap outside may close it, but not a new plan that is not saved yet */ } });
+        ED = lib.editor(m.querySelector("#mob-root"), { plan: back ? back.plan : p ? p.plan : null, base, info, docs, lang: MPV.lang, onLang: (l) => { MPV.lang = l; }, save: saveIt, actions, wait: window.GID_TEST_MOB_WAIT,
+          pdfjs: async () => { if (!window.pdfjsLib) await loadScript(MP_PDFJS + "pdf.min.js"); window.pdfjsLib.GlobalWorkerOptions.workerSrc = MP_PDFJS + "pdf.worker.min.js"; return window.pdfjsLib; },
+          openDoc: async (id) => { const x = byId("documents", id); if (!x) throw new Error("no file"); const r = await fetch(fileHref(await resolveRef(x.file_url))); if (!r.ok) throw new Error("no file"); const b = await r.blob(), n = String(x.file_name || x.doc_no + ".pdf"); return new File([b], n, { type: /^image\//.test(b.type) ? b.type : /\.(png|jpe?g|webp)$/i.test(n) ? "image/" + n.split(".").pop().toLowerCase().replace("jpg", "jpeg") : "application/pdf" }); },
+          pdf: (S, B, lang) => mpPdf(Object.assign({}, S), B, lang, null, info.no + "-rev-" + info.rev), fail: (e) => toast((e && e.message) || String(e), true) });
+        if (back) toast("Your changes that were not saved are back.");
+        m._beforeClose = () => { const e = ED; e.flush().then(() => { if (state.route === "mob" || state.route === "projects") render(); }).catch(() => {}).finally(() => e.stop()); };
+        if (navigator.webdriver) window.GID_TEST_MOB = ED;
+      });
+    } catch (e) { toast((e && e.message) || String(e), true); }
+  }
+
+  // ----- the paper goes out and comes back -----
+  const mpLimits = (m) => Object.entries({ name: 60, answer: 1500, signer: 60, position: 60, note: 500 }).forEach(([n, x]) => { const el = m.querySelector(`#mform [name="${n}"]`); if (el) el.maxLength = x; });
+  function mpHandOver(p) {
+    const u = me(), t0 = mpLast(p) || {};
+    formModal("Hand over the paper · " + mpNo(p), [
+      { name: "to", label: "Who gets the paper", type: "select", options: FX_TO, required: true, value: t0.to && FX_TO.includes(t0.to) ? t0.to : "Client" }, { name: "name", label: "Name of the person who takes it", required: true, value: t0.name || "" }, { name: "how", label: "How", type: "select", options: FX_HOW, value: "By hand" },
+      { name: "out_on", label: "Date", type: "date", required: true, value: today() }, { name: "back_by", label: "Paper back by", type: "date", required: true, value: isoAdd(today(), 7) }, { name: "proof", label: "Photo of the \"Received by\" signature (optional)", type: "evidence" }
+    ], async (x) => {
+      if (!x.name.trim()) throw new Error("Write the name of the person who takes it."); if (x.out_on > today()) throw new Error("The date cannot be in the future."); if (x.back_by < x.out_on) throw new Error("The paper cannot come back before it goes out.");
+      const cur = byId("mob_plans", p.id) || p, snap = mpSnap(cur), mk = (proof) => ({ n: (cur.rounds || []).length + 1, rev: cur.rev || 0, to: x.to, name: x.name.trim(), how: x.how, out_on: x.out_on, out_by: u.id, back_by: x.back_by, proof, snap });
+      mpReview({ title: "Check the hand-over · " + mpNo(p), rec: p, snap, head: "Is this the paper you hand over?", text: "Paper for " + x.name.trim() + " (" + x.to + "), back by " + fmtDate(x.back_by) + ".", label: "It is correct, paper handed over", done: p.plan_no + ": paper handed over",
+        run: async () => { const proof = await storeEvidence(x.proof || [], "mob-out"); return mpMove(cur, (w, c) => c.status === "Ready to hand over" && mpMine(w, c), { status: "Paper outside", due_date: x.back_by, reminded_at: null, rounds: (cur.rounds || []).concat([mk(proof)]) }, "Paper handed over", x.to + ", " + x.name.trim() + " · " + x.how); } });
+      return false;
+    }, "Next: check the paper", { draftId: p.id, onReady: mpLimits });
+  }
+  function mpBack(p) {
+    const u = me(), t = mpLast(p); if (!t) return;
+    formModal("The paper is back · " + mpNo(p), [
+      { name: "files", label: "Photo or scan of the signed paper", type: "evidence", required: true, requiredMsg: "Add a photo or scan of the signed paper first.", help: "Required. The whole page, flat and easy to read." },
+      { name: "res", label: "What did they tick?", type: "select", options: MP_RES.map((x) => [x[0], x[1]]), blank: "Choose", required: true }, { name: "answer", label: "What did they write?", type: "textarea", help: "Type it as it is on the paper." },
+      { name: "signer", label: "Who signed it", required: true, value: t.name }, { name: "position", label: "Position", value: "" }, { name: "back_on", label: "Date on the paper", type: "date", required: true, value: today() }
+    ], async (x) => {
+      const r = MP_RES.find((y) => y[0] === x.res); if (!r) throw new Error("Choose what they ticked."); if (r[0] !== "A" && !x.answer.trim()) throw new Error("Type what they wrote on the paper."); if (!x.signer.trim()) throw new Error("Write who signed it.");
+      if (x.back_on > today()) throw new Error("The date cannot be in the future."); if (x.back_on < t.out_on) throw new Error("The paper cannot come back before it goes out.");
+      const mk = (files) => Object.assign({}, t, { back_on: x.back_on, saved_by: u.id, res: r[0], answer: x.answer.trim(), signer: x.signer.trim(), position: x.position.trim(), files });
+      mpReview({ title: "Check the answer · " + mpNo(p), rec: p, snap: t.snap, trip: mk([]), files: x.files, head: "Is this the same as the signed paper?", text: "The blue words are what you typed. Your photo of the signed paper is below.", label: "It is the same, save the answer", done: p.plan_no + ": " + r[1],
+        run: async () => { const files = await storeEvidence(x.files, "mob-signed"), cur = byId("mob_plans", p.id) || p; return mpMove(p, (w, c) => mpOut(c) && mpMine(w, c), Object.assign({ status: r[2], answer_code: r[0], answer: x.answer.trim(), reminded_at: null, rounds: (cur.rounds || []).slice(0, -1).concat([mk(files)]) }, r[0] === "C" ? { rev: (Number(cur.rev) || 0) + 1 } : {}), "Signed paper came back: " + r[1], [x.answer.trim(), x.signer.trim()].filter(Boolean).join(" · ")); } });
+      return false;
+    }, "Next: check the answer", { draftId: p.id, onReady: mpLimits });
+  }
+
+  // ----- set up on site: every facility is ticked with a photo; the database adds the ticks of everybody together -----
+  async function mpTick(p, id, x) {
+    const cur = byId("mob_plans", p.id) || p, u = me(); if (offlineNow()) throw new Error(NEED_NET); if (!mpMine(u, cur) || !mpLive(cur)) throw new Error(RULE_MSG.notYours);
+    const one = Object.assign({}, x, { by: u.id, at: nowIso() }), all = Object.assign({}, cur.setup || {}, { [id]: one }), it = mpItems(mpLive(cur)).find((i) => i.id === id) || {}, lib = await mpLib(), nm = it.name || (lib.FAC[it.k] || {}).n || "Facility";
+    const r = await patch("mob_plans", cur.id, { setup: Store.mode === "supabase" ? { [id]: one } : all }, cur.plan_no + ": " + nm + (x.on ? " set up on site" : " not set up any more")); const row = byId("mob_plans", cur.id); if (row) row.setup = all; return r;
+  }
+  function mpSetUp(p, id, nm) {
+    const s = mpOn(p, id), u = me();
+    if (s) return openModal("Set up · " + nm, `<p><b>Set up on site</b><br><span class="muted">${esc(fmtDate(s.at))} · ${esc(staffName(s.by))}</span></p>${s.note ? `<p class="notr">${esc(s.note)}</p>` : ""}${evidenceHtml(s.photos)}${mpMine(u, p) ? `<div class="form-actions">${btn("It is not there any more", mpRunBtn(async () => { await mpTick(p, id, { on: false }); mpAfter(p, "Saved"); }), "danger")}</div>` : ""}`);
+    if (!mpMine(u, p)) return toast("The site team marks this when it is set up.");
+    formModal("Set up · " + nm, [{ name: "photos", label: "Photo on site", type: "evidence", required: true, requiredMsg: "Add a photo first." }, { name: "note", label: "Note (optional)", type: "text" }], async (x) => { UPLOAD_PROJECT = p.project_id; if (offlineNow()) throw new Error(NEED_NET); await mpTick(p, id, { on: true, note: cut(x.note.trim(), 200), photos: await storeEvidence(x.photos, "mob-setup") }); toast("Saved"); }, "It is set up", { draftId: p.id + id, onReady: mpLimits });
+  }
+
+  // ----- one plan -----
+  function mpActs(u, p) {
+    const out = [], pm = mpPM(u, p), go = (l, status, ok, x, action, cls) => out.push([l, mpRunBtn(async () => { await mpMove(p, ok, Object.assign({ status }, x()), action); mpAfter(p); }), cls || ""]);
+    const ask = (l, field, run, cls) => out.push([l, () => formModal(l + " · " + mpNo(p), [{ name: "note", label: field, type: "textarea", required: true }], async (x) => { await run(x.note.trim()); toast("Saved"); }, l, { onReady: mpLimits }), cls || ""]);
+    if (mpDraft(p) && mpMine(u, p)) out.push([p.status === "Draft" ? "Go on with the plan" : "Correct it", () => mpEdit(p), "primary"]);
+    if (p.status === "PM to check" && pm) { go("Checked, make the paper", "Ready to hand over", (w, c) => mpPM(w, c), () => ({ checked_by: u.id, checked_at: nowIso() }), "Checked by the PM", "primary"); out.push(["Change", () => mpEdit(p), ""]); ask("Give back to correct", "What must be corrected?", (note) => mpMove(p, (w, c) => mpPM(w, c), { status: "To correct", answer_code: "" }, "Given back to correct", note)); }
+    if (p.status === "Ready to hand over") { if (mpMine(u, p)) out.push(["Hand over the paper", () => mpHandOver(p), "primary"]); if (pm) out.push(["Change", () => mpEdit(p), ""]); }
+    if (mpOut(p) && mpMine(u, p)) out.push(["The paper is back", () => mpBack(p), "primary"]);
+    if (mpGood(p) && mpMine(u, p)) ask("New revision", "Why does the plan change?", async (note) => { await mpMove(p, (w, c) => mpGood(c) && mpMine(w, c), { status: "Draft", rev: (Number(p.rev) || 0) + 1, answer_code: "", answer: "", due_date: null }, "New revision", note); });
+    if (!mpGood(p) && p.status !== "Cancelled" && (pm || isDC(u) || (p.raised_by === u.id && !(p.rounds || []).length))) ask("Cancel this plan", "Why?", (note) => mpMove(p, (w, c) => !mpGood(c) && (mpPM(w, c) || isDC(w) || c.raised_by === w.id), { status: "Cancelled" }, "Cancelled", note), "danger");
+    return out;
+  }
+  function mpText(p) {
+    const t = mpLast(p), h = (p.history || [])[(p.history || []).length - 1] || {};
+    if (p.status === "Draft") return Number(p.rev) ? "A new revision is being drawn. The site keeps using the approved plan." : "The plan is not finished yet.";
+    if (p.status === "To correct") return (p.answer_code === "C" ? "The client wants changes. Correct it, then the next revision goes out." : "It must be corrected and sent to the PM again.") + (h.note ? "\n" + h.note : "");
+    if (p.status === "PM to check") return "The project manager reads the paper below, then lets it go out." + (h.note ? "\n" + h.note : "");
+    if (p.status === "Ready to hand over") return "Print the A3 paper, hand it over, and get it signed."; if (mpOut(p) && t) return `The paper is with ${t.name} (${t.to}), ${fxDaysTxt(fxDays(t))} now.`;
+    if (mpGood(p)) return "The client signed it. Mark every facility when it is set up on site." + (p.answer ? "\n" + p.answer : ""); return "";
+  }
+  function mpTrips(p) {
+    const L = p.rounds || []; if (!L.length) return '<p class="muted small">No paper has gone out yet.</p>';
+    return `<div class="fx-trips">${L.slice().reverse().map((t) => `<div class="fx-trip"><div class="fx-th"><b>Trip ${esc(t.n)}</b> <span class="muted">rev ${esc(t.rev)}</span></div><p><b>Went out ${esc(fmtDate(t.out_on))}</b><br>${esc(t.to + " · " + t.name)}<br><span class="muted small">${esc(t.how)} · ${esc(staffName(t.out_by))}</span></p>
+      <p>${t.back_on ? `<b>Came back ${esc(fmtDate(t.back_on))}</b><br>${esc((MP_RES.find((x) => x[0] === t.res) || [])[1] || "")} · ${esc(t.signer)}${t.answer ? "<br>" + esc(t.answer) : ""}` : `<b>Not back yet</b><br>${esc(fxDaysTxt(fxDays(t)))} outside${t.back_by < today() ? ' <span class="late">late</span>' : ""}`}</p>${(t.proof || []).length ? evidenceHtml(t.proof) : ""}
+      <button type="button" class="btn small" data-act="${act(() => openModal((t.back_on ? "Signed paper" : "Paper") + " · " + p.plan_no + " · trip " + t.n, ((t.files || []).length ? `<h3>Signed paper</h3>${evidenceHtml(t.files)}` : "") + '<div class="mp-view"></div>', (m) => { mpWide(m); mpView(m.querySelector(".mp-view"), t.snap || {}, t, { pdf: true, name: p.plan_no + "-rev-" + t.rev }); }))}">${t.back_on ? "See the signed paper" : "See the paper"}</button></div>`).join("")}</div>`;
+  }
+  function openMob(p0) {
+    const p = byId("mob_plans", (p0 || {}).id) || p0, u = me(); if (!p || !inScope(u, p.project_id) || !can(u, "mob", "view")) { toast(RULE_MSG.notYours, true); return; }
+    markSeen("mob_plans", p.id);
+    const t = mpLast(p), acts = mpActs(u, p), txt = mpText(p), live = mpLive(p), s = mpSetPct(p), done = !!(mpGood(p) && s && s.n === s.of), cur = p.status === "To correct" ? "Draft" : mpGood(p) ? "Approved" : p.status, showT = t && t.back_on && mpGood(p) ? t : null;
+    openModal(mpNo(p) + " · " + p.title, `${p.status === "Cancelled" ? "" : stepper(MP_FLOW, cur, done)}
+      <div class="fx-top">${badge(p.status)}${mpLate(p) ? ' <span class="late">late</span>' : ""}<span class="muted small">${esc(projLabel(p.project_id))}${mpOut(p) ? ` · <span>Paper back by</span>: <span>${esc(fmtDate(p.due_date))}</span>` : ""}</span></div>
+      ${txt || acts.length ? `<div class="fx-turn${mpTurn(u, p) ? " on" : ""}">${mpTurn(u, p) ? "<b>Your turn.</b> " : ""}${txt.split("\n").map((x) => `<span>${esc(x)}</span>`).join("<br>")}${acts.length ? `<div class="fx-acts">${acts.map(([l, fn, c]) => btn(l, fn, c)).join("")}</div>` : ""}</div>` : ""}
+      ${live && s ? `<div class="card-head"><h3>Set up on site</h3><b class="notr">${s.n} / ${s.of}</b></div>${bar(pct(s.n, s.of))}<p class="muted small">${live.ok ? "This is the plan the client approved." : "The client has not signed this plan yet."} <span>Tap a facility on the drawing or in the list.</span></p><div class="mp-site"></div><div class="mp-list"></div>` : ""}
+      <h3>A3 paper</h3><div class="mp-view"></div><h3>Paper trips</h3>${mpTrips(p)}<h3>History</h3>${histList(p.history)}`, (m) => {
+      mpWide(m); mpView(m.querySelector(".mp-view"), showT ? showT.snap : { plan: p.plan, base: p.base, info: mpInfo(p) }, showT, { pdf: true, name: p.plan_no + "-rev-" + (showT ? showT.rev : p.rev || 0) });
+      const site = m.querySelector(".mp-site"); if (!site) return;
+      (async () => { const lib = await mpLib(), S = lib.norm(live.plan, live.info), B = await mpBase(live.base), no = lib.numbers(S), nm = (i) => i.name || lib.FAC[i.k].n, tap = (id) => { const i = S.items.find((x) => x.id === id); if (i) mpSetUp(p, id, nm(i)); }; if (!m.contains(site)) return;
+        lib.view(site, S, B, { setup: p.setup || {}, tap, lang: window.I18N && I18N.lang });
+        m.querySelector(".mp-list").innerHTML = S.items.slice().sort((a, b) => no[a.k] - no[b.k]).map((i) => { const x = mpOn(p, i.id); return `<button type="button" class="mp-it${x ? " on" : ""}" data-act="${act(() => tap(i.id))}"><i class="notr" style="background:${lib.GROUPS[lib.FAC[i.k].g][1]}">${no[i.k]}</i>${i.name ? `<span class="notr">${esc(i.name)}</span>` : `<span>${esc(lib.FAC[i.k].n)}</span>`}<small>${x ? `✓ ${esc(fmtDate(x.at))}` : "Not yet"}</small></button>`; }).join(""); translateNow(m);
+      })().catch((e) => { site.innerHTML = `<p class="muted">${esc((e && e.message) || String(e))}</p>`; });
+    });
+  }
+  SCREENS.mob = (u) => {
+    const pv = state.project, all = mpAll(u).filter(byProjectFilter), open = all.filter((p) => p.status !== "Cancelled"), set = (p) => { const s = mpSetPct(p); return s ? `<span class="notr">${s.n} / ${s.of}</span>` : "—"; };
+    const rows = all.filter((p) => matchSearch(p, ["plan_no", "title"])).sort((a, b) => (a.status === "Cancelled") - (b.status === "Cancelled") || mpTurn(u, b) - mpTurn(u, a) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    return `<h1>Site mobilization plan</h1><p class="muted">Open the site layout you have. GID arranges the site office, stores, toilets, crane and truck road on it, and makes one A3 paper for the client to sign.</p>
+      ${kpis5([["Plans", String(open.length)], ["Waiting for you", String(all.filter((p) => mpTurn(u, p)).length)], ["Papers outside", String(all.filter(mpOut).length), "", all.some(mpLate) ? "r" : ""], ["Approved", String(all.filter(mpGood).length)]])}
+      ${toolbar(u, { buttons: mpMine(u) && projectOptions(u).length ? btn("New plan", () => mpNew(u, pv), "primary") : "" })}
+      ${rows.length ? table([{ label: "Number", get: (p) => `<b>${esc(mpNo(p))}</b>` }, { label: "Name", get: (p) => esc(p.title) }, { label: "Project", get: (p) => esc(projLabel(p.project_id)) }, { label: "Waiting for", get: (p) => (mpTurn(u, p) ? "<b>You</b>" : esc(mpWaiting(p))) }, { label: "Set up on site", get: set }, { label: "Status", get: (p) => badge(p.status) + (mpLate(p) ? ' <span class="late">late</span>' : "") }], rows, openMob) : empty("No site mobilization plan yet.")}`;
+  };
+  // a paper that is late: asked for again every few days until it is back (like the Site forms)
+  async function mobReminders() {
+    const u = me(); if (!u || !(isDC(u) || groupsOf(u).includes("PM")) || offlineNow()) return;
+    for (const p of (db.mob_plans || []).filter((x) => mpLate(x) && inScope(u, x.project_id) && mpMine(u, x))) {
+      if (p.reminded_at && dayIdx(today()) - dayIdx(p.reminded_at) < FX_REMIND_DAYS) continue; const t = mpLast(p), n = fxDays(t);
+      try { await patch("mob_plans", p.id, { reminded_at: today() }, p.plan_no + ": the paper is late, " + fxDaysTxt(n) + " outside");
+        if (hasTag(u, "DOC") || isPMof(u, p.project_id)) { await insertNotes([noteRow(u.id, u.id, "mob_plans", p.id, { kind: "action", ref: mpNo(p), project: projFull(p.project_id), title: mpNo(p) + " · The paper is late, " + fxDaysTxt(n) + " outside: please chase it", title_km: mpNo(p) + " · ក្រដាសយឺត បាន " + n + " ថ្ងៃនៅខាងក្រៅ៖ សូមតាមដាន", body: p.title + " · With " + t.name + " (" + t.to + ")" }, nowIso())]); updateBell(); }
+      } catch (e) { /* next time */ }
+    }
+  }
+
   // ================= PROJECT PAGE (everything about one job in one place) =================
   const PTABS = [["overview", "Overview", "projects"], ["daily", "Daily reports", "daily"], ["docs", "Documents", "docs"], ["requests", "Requests", "requests"], ["qaqc", "QA/QC", "qaqc"], ["safety", "Safety", "safety"],
-    ["forms", "Site forms", "forms"], ["vo", "Variations", "vo"], ["subs", "Subcontractors", "subs"], ["cost", "Cost", "cost"], ["handover", "Handover", "handover"], ["team", "Team", "projects"]];
+    ["mob", "Site mobilization", "mob"], ["forms", "Site forms", "forms"], ["vo", "Variations", "vo"], ["subs", "Subcontractors", "subs"], ["cost", "Cost", "cost"], ["handover", "Handover", "handover"], ["team", "Team", "projects"]];
   function embedScreen(key, u, pid) {
     const keep = state.project; state.project = pid; PROJ_VIEW = pid;
     if (key === "requests" && !state.tab.requests && LEVEL[level(u, "requests")] >= LEVEL.approve) state.tab.requests = "all";
@@ -10924,7 +11165,7 @@
   }
   function projectCounts(pid) {
     return { requests: db.requests.filter((r) => r.project_id === pid && r.status === "Pending").length, qaqc: db.defects.filter((f) => f.project_id === pid && f.status !== "Closed").length,
-      forms: fxAll(me(), pid).filter((f) => !fxDone(f)).length,
+      forms: fxAll(me(), pid).filter((f) => !fxDone(f)).length, mob: mpAll(me(), pid).filter((p) => !mpGood(p) && p.status !== "Cancelled").length,
       safety: db.safety.filter((s) => s.project_id === pid && s.status === "Open").length, vo: db.variations.filter((v) => v.project_id === pid && ["Raised", "Priced", "PM checked", "MD approved", "Sent to client"].includes(v.status)).length };
   }
   function planPct(p) { const S = scurveData(p); return S ? S.planNow : null; }   // v93: one planned % everywhere (S-curve planNow)
@@ -11866,6 +12107,7 @@
     back: '<path d="M15 18l-6-6 6-6"/>',
     schedule: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/>',
     vo: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
+    mob: '<path d="M3 21V8l9-5 9 5v13"/><path d="M3 21h18"/><rect x="6.5" y="11" width="5" height="4"/><rect x="14" y="11" width="3.5" height="3.5"/><path d="M9 21v-3h6v3"/>',
     forms: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h7M8.5 12h3"/><path d="m8.5 17 1.5 1.5L13 15.5"/><path d="M15 17h1"/>',
     subs: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6M18 14.5c1.8.9 3 2.9 3 5.5"/>',
     handover: '<path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><path d="m9 14 2 2 4-4"/>',
@@ -13884,10 +14126,10 @@
   const XLSX_LIB = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js", ZIP_LIB = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";
   const canCloseout = (u) => !!u && (hasTag(u, "MD") || hasTag(u, "SYSADMIN"));
   const CO_TABLES = ["daily_reports", "requests", "purchase_orders", "documents", "cost_lines", "claims", "invoices", "inspections", "defects", "safety", "monthly_costs",
-    "variations", "tests", "warranties", "handover_items", "events", "tasks", "project_members", "site_visits", "site_forms", "sub_contracts", "stores", "stock_moves"];
+    "variations", "tests", "warranties", "handover_items", "events", "tasks", "project_members", "site_visits", "site_forms", "mob_plans", "sub_contracts", "stores", "stock_moves"];
   const CO_NAMES = { daily_reports: "Daily reports", requests: "Requests", purchase_orders: "Purchase orders", documents: "Drawings", cost_lines: "Budget", claims: "Claims IPC",
     invoices: "Invoices", inspections: "Inspections", defects: "Defects", safety: "Safety", monthly_costs: "Monthly costs", variations: "Variations", tests: "Test sheets",
-    warranties: "Warranties", handover_items: "Handover", events: "Meetings", tasks: "Tasks", project_members: "Team", site_visits: "Site visits", site_forms: "Site forms", sub_contracts: "Subcontracts",
+    warranties: "Warranties", handover_items: "Handover", events: "Meetings", tasks: "Tasks", project_members: "Team", site_visits: "Site visits", site_forms: "Site forms", mob_plans: "Site plans", sub_contracts: "Subcontracts",
     sub_payments: "Subcontractor payments", stores: "Stores", stock_moves: "Stock moves", audit_log: "History", announcements: "Announcements", notifications: "Alerts", leave: "Leave and overtime" };
   const coDays = (d) => Math.floor((Date.parse(today()) - Date.parse(String(d).slice(0, 10))) / 864e5);
   const coReady = (p) => !!p.archived_on && !p.removed_at && coDays(p.archived_on) >= 365;
@@ -13923,7 +14165,7 @@
   }
   const coCount = (tables) => Object.entries(tables).filter(([t]) => t !== "projects").reduce((n, [, rows]) => n + rows.length, 0);
   const photosOf = (r) => [].concat(r.photos || [], r.photo ? [r.photo] : [], r.delivered_photo ? [r.delivered_photo] : [], r.file_url ? [r.file_url] : [],
-    (Array.isArray(r.evidence) ? r.evidence : []).concat(...(r.form_no && Array.isArray(r.rounds) ? r.rounds.map((t) => [].concat(t.files || [], t.proof || [], (t.snap || {}).evidence || [])) : [])).map((e) => (e && (e.url || e.src || e.data)) || e)).filter((x) => typeof x === "string" && x);
+    (Array.isArray(r.evidence) ? r.evidence : []).concat(...((r.form_no || r.plan_no) && Array.isArray(r.rounds) ? r.rounds.map((t) => [].concat(t.files || [], t.proof || [], (t.snap || {}).evidence || [], r.plan_no ? [((t.snap || {}).base || {}).ref] : [])).concat(r.plan_no ? [[(r.base || {}).ref]].concat(Object.values(r.setup || {}).map((x) => (x && x.photos) || [])) : []) : [])).map((e) => (e && (e.url || e.src || e.data)) || e)).filter((x) => typeof x === "string" && x);
   // one Excel cell per value: people by name, files by name, long text cut at Excel's limit
   function coCell(k, v) {
     if (v == null) return "";
@@ -13971,6 +14213,7 @@
         + coT(["Claim", "Claimed", "Certified", "Status"], n("sub_payments").map((x, i) => [x.pc_no || "Claim " + (i + 1), money0(x.claimed), money0(x.certified), x.status])),
       coH(9, "Drawings and documents") + coT(["No.", "Title", "Type", "Rev", "Status", "Owner"], n("documents").map((x) => [x.doc_no, x.title, x.doc_type, x.revision, x.status, staffName(x.owner_id)])),
       n("site_forms").length ? coH("9b", "Site forms") + coT(["No.", "Subject", "Raised by", "Status", "Trips", "Answer"], n("site_forms").map((x) => [fxNo(x), x.subject, staffName(x.raised_by), x.status, (x.rounds || []).length, x.answer || ""])) : "",
+      n("mob_plans").length ? coH("9c", "Site mobilization plans") + coT(["No.", "Name", "Made by", "Status", "Trips", "Set up on site"], n("mob_plans").map((x) => { const s = mpSetPct(x); return [mpNo(x), x.title, staffName(x.raised_by), x.status, (x.rounds || []).length, s ? s.n + " / " + s.of : ""]; })) : "",
       coH(10, "QA/QC") + coT(["Inspection", "Area", "Inspector", "Date", "Result"], n("inspections").map((x) => [x.title, x.area, staffName(x.inspector_id), fmtDate(x.insp_date), x.result]))
         + coT(["Defect location", "Description", "Priority", "Status"], n("defects").map((x) => [x.location, x.description, x.priority, x.status]))
         + coT(["Test", "System", "Type", "Result"], n("tests").map((x) => [x.test_no, x.system, x.test_type, x.result])),
@@ -14757,6 +15000,7 @@
     if (navVisible(u, "procurement")) db.purchase_orders.filter((p) => inScope(u, p.project_id) && hit(p, ["po_no", "description"])).forEach((p) => out.push(["PO", p.po_no + " " + p.description, () => openPO(p)]));
     if (navVisible(u, "docs")) db.documents.filter((d) => inScope(u, d.project_id) && hit(d, ["doc_no", "title"])).forEach((d) => out.push(["Document", d.doc_no + " rev " + d.revision + " " + d.title, () => openDoc(d)]));
     if (navVisible(u, "forms")) fxAll(u).filter((f) => hit(f, ["form_no", "subject"])).forEach((f) => out.push([f.form_type, fxNo(f) + " " + f.subject, () => openForm(f)]));
+    if (navVisible(u, "mob")) mpAll(u).filter((p) => hit(p, ["plan_no", "title"])).forEach((p) => out.push(["Site plan", mpNo(p) + " " + p.title, () => openMob(p)]));
     if (navVisible(u, "stock")) db.stock_items.filter((i) => hit(i, ["code", "name", "category"])).forEach((i) => out.push(["Stock", i.code + " " + i.name, () => openItem(i)]));
     staffNow().filter((s) => hit(s, ["name", "title"])).forEach((s) => out.push(["Person", s.name + " · " + s.title, () => openPerson(s)]));
     return out.slice(0, 12);
@@ -14901,7 +15145,7 @@
     if (PUSH.alerts) { PUSH.alerts = false; setTimeout(() => { if (state.user) openDrawer("mine"); }, 60); }
     pageFx(prevRoute === route ? null : prevRoute === undefined ? "up" : navDir(prevRoute, route, navItems), route); tabsFx();
     if (!document.getElementById("gidm-defs")) { const d = document.createElement("div"); d.id = "gidm-defs"; d.innerHTML = MEDAL_DEFS; document.body.appendChild(d); }
-    clearTimeout(render.mt); render.mt = setTimeout(() => { if (Store.warm) return; /* v127: runs after the newest data */ medalCheck().catch(() => {}); docReminders().catch(() => {}); formReminders().catch(() => {}); if (state.user && PUSH.started !== state.user && pushAccount(me())) { PUSH.started = state.user; pushSync(false); } }, 900);
+    clearTimeout(render.mt); render.mt = setTimeout(() => { if (Store.warm) return; /* v127: runs after the newest data */ medalCheck().catch(() => {}); docReminders().catch(() => {}); formReminders().catch(() => {}); mobReminders().catch(() => {}); if (state.user && PUSH.started !== state.user && pushAccount(me())) { PUSH.started = state.user; pushSync(false); } }, 900);
   }
   document.documentElement.dataset.skin = "glass";
 
