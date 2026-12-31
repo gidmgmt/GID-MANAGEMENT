@@ -1,0 +1,180 @@
+"""v140: the database checks who does each money and approval step (supabase/update-v140.sql, undo-v140.sql), on a throw-away Postgres.
+Never touches the live database. Run: python3 tests/test_v140_money_guard.py"""
+import json, os, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE if os.path.exists(HERE + "/pg_full.py") else "tests")
+from pg_full import PG
+SQL = os.environ.get("GID_V140") or os.path.join(HERE, "..", "supabase")
+fails = []
+def check(ok, name, more=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else "  " + str(more)[:200]))
+    if not ok: fails.append(name)
+def j(x): return "'" + json.dumps(x).replace("'", "''") + "'::jsonb"
+STAFF = {"s01": ("EXEC", "MD,SYSADMIN"), "s03": ("PM", ""), "s04": ("PM", ""), "s31": ("QS", "HEAD"), "s33": ("QS", "SYSADMIN"), "s34": ("FIN", "FINMGR"), "s35": ("FIN,ADMIN", "HR"), "s39": ("ADMIN", "PROC"), "s40": ("ADMIN", ""),
+         "s13": ("SITE", ""), "s14": ("SITE", ""), "s19": ("DESIGN", ""), "s18": ("DESIGN", "HEAD"), "s30": ("ENG", "DOC,BACKUPADMIN")}
+p = PG(upto=139)
+def steps(*r): return [{"role": x, "label": x} for x in r]
+def h(*l): return [{"at": "2026-12-26T01:00:00Z", "by": b, "action": a, "note": ""} for b, a in l]
+def do(who, sql):
+    return p.app("t-" + who, sql)
+def ok(who, sql, name): r = do(who, sql); check(r[0], name, r[2]); return r[0]
+def no(who, sql, name): r = do(who, sql); check(not r[0] and "row-level" not in r[2] and "syntax" not in r[2] and "does not exist" not in r[2], name, r); return r
+def ins(t, **k): return "insert into public.%s (%s) values (%s)" % (t, ",".join(k), ",".join(j(v) if isinstance(v, (list, dict)) else "null" if v is None else "'%s'" % v if not isinstance(v, (int, float, bool)) else str(v) for v in k.values()))
+def upd(t, id_, **k): return "update public.%s set %s where id = '%s'" % (t, ",".join("%s=%s" % (c, j(v) if isinstance(v, (list, dict)) else "'%s'" % v if isinstance(v, str) else str(v)) for c, v in k.items()), id_)
+def val(sql): return p.must(sql)
+try:
+    p.must(open(SQL + "/update-v140.sql").read())
+    p.must("delete from public.staff;" + "".join("insert into public.staff (id,name,groups,tags) values ('%s','%s','%s','%s');" % (i, i, g, t) for i, (g, t) in STAFF.items()))
+    p.must("".join("insert into private.accounts (staff_id,status,full_name,login_phone,pass_hash) values ('%s','active','%s','0%s','x');" % (i, i, i[1:]) for i in STAFF)
+           + "insert into private.sessions (token_hash,account_id,expires_at) select private.token_hash('t-'||staff_id), id, now()+interval '1 day' from private.accounts;"
+           + "insert into public.projects (id,code,name,pm_id,contract_value,status) values ('p1','GID-A-001','A','s03',100000,'Active'),('p2','GID-B-002','B','s04',100000,'Active');"
+           + "insert into public.project_members (id,project_id,staff_id,role) values ('m1','p1','s13','Site Engineer'),('m2','p2','s14','Site Engineer');")
+    it = [{"item_id": "", "name": "Pipe", "qty": 10, "from_stock": 0, "to_order": 10, "unit_cost": 40}]
+    def req(id_, who="s13", st=("PM", "QS", "PROC"), amount=400, items=it, **k): return ins("requests", **{**dict(id=id_, ref_no="REQ-" + id_, type="Material", project_id="p1", requester_id=who, title="Pipe", amount=amount, status="Pending", step_index=0, steps=steps(*st), items=items, history=h((who, "Submitted"))), **k})
+    p.must("update public.app_settings set value='{\"on\":false}' where key='price_block'")   # switched on again below
+    # watch mode: nothing refused, but written down
+    check(val("select value from private.settings where key='money_guard'") == "watch", "starts by watching only")
+    ok("s14", upd("projects", "p1", contract_value=1), "watching: the change goes through")
+    check(val("select staff_id||tbl||op from private.guard_log") == "s14projectsUPDATE", "watching: and it is written down")
+    check(not p.app("t-s01", "select * from private.guard_log")[0], "the app cannot read that list")
+    p.must("update private.settings set value='on' where key='money_guard'; update public.projects set contract_value=100000 where id='p1'")
+    # requests
+    ok("s13", req("r1"), "site engineer sends a request")
+    no("s13", req("rx", who="s14"), "not in another person's name")
+    no("s13", req("rx", st=("PROC",)), "not with steps left out")
+    no("s13", req("rx", amount=1), "not with an amount that does not match the items")
+    no("s13", req("rx", status="Approved"), "not already approved")
+    no("s13", ins("requests", id="rx", ref_no="REQ-9", type="Payment", project_id="p1", requester_id="s13", amount=900, status="Pending", step_index=0, steps=steps("PM", "QS", "FIN"), history=[]), "USD 500 needs the MD step")
+    bad = lambda **k: [dict(it[0], **k)]
+    no("s13", req("rx", items=bad(qty=1000, to_order=1), amount=40), "asked = from stock + to order")
+    no("s13", req("rx", items=it + bad(unit_cost=-30), amount=100), "no negative price that hides another one")
+    no("s13", ins("requests", id="rx", ref_no="REQ-9", type="Purchase", project_id="p1", requester_id="s13", amount=1, status="Pending", step_index=0, items=it, steps=steps("PM", "QS", "PROC"), history=[]), "a purchase with items has their amount")
+    H = h(("s13", "Submitted"))
+    nxt = lambda who, i, st="Pending", hh=H, **k: upd("requests", "r1", step_index=i, status=st, history=hh + h((who, "Approved")), **k)
+    no("s13", nxt("s13", 1), "nobody approves his own request")
+    no("s04", nxt("s04", 1), "the PM of another project cannot approve")
+    no("s31", nxt("s31", 1), "QS cannot do the PM step")
+    no("s03", nxt("s03", 3, "Approved"), "the PM cannot jump over steps")
+    no("s03", nxt("s31", 1), "an approval always carries the own name")
+    no("s03", upd("requests", "r1", step_index=1, history=h(("s13", "Changed"), ("s03", "Approved"))), "old history stays")
+    no("s03", nxt("s03", 1, amount=5), "no other amount while approving")
+    ok("s03", nxt("s03", 1), "the project's PM approves"); H += h(("s03", "Approved"))
+    it2 = [dict(it[0], unit_cost=60)]
+    no("s19", upd("requests", "r1", items=it2, amount=600, history=H + h(("s19", "Unit rates updated"))), "a designer cannot set unit rates")
+    no("s31", upd("requests", "r1", items=it2, amount=400, history=H + h(("s31", "Unit rates updated"))), "rates and amount must match")
+    no("s31", upd("requests", "r1", items=it2, amount=600, steps=steps("PM", "QS", "PROC", "MD"), history=H + h(("s31", "Unit rates updated"))), "the MD step comes before the order, not after")
+    ok("s31", upd("requests", "r1", items=it2, amount=600, steps=steps("PM", "QS", "MD", "PROC"), history=H + h(("s31", "Unit rates updated"))), "QS sets rates, the MD step is added"); H += h(("s31", "Unit rates updated"))
+    no("s31", upd("requests", "r1", steps=steps("PM", "QS", "PROC"), amount=600, history=H + h(("s31", "x"))), "the MD step cannot be taken out")
+    ok("s31", nxt("s31", 2), "QS approves"); H += h(("s31", "Approved"))
+    no("s33", nxt("s33", 3), "the System Admin cannot do the MD step")
+    ok("s01", nxt("s01", 3), "the MD approves"); H += h(("s01", "Approved"))
+    no("s13", ins("purchase_orders", id="o1", po_no="PO-1", request_id="r1", project_id="p1", amount=600, status="Ordered"), "site cannot make the order")
+    no("s39", ins("purchase_orders", id="o1", po_no="PO-1", request_id="r1", project_id="p1", amount=900, status="Ordered"), "an order is never more than approved")
+    ok("s39", ins("purchase_orders", id="o1", po_no="PO-1", request_id="r1", project_id="p1", amount=600, status="Ordered"), "Procurement orders")
+    ok("s39", ins("purchase_orders", id="o1b", po_no="PO-1b", request_id="r1", project_id="p1", amount=600, status="Ordered"), "pressing again after a lost connection does not get stuck")
+    check(val("select count(*) from public.purchase_orders where request_id='r1'") == "1", "and makes no second order")
+    ok("s39", nxt("s39", 4, "Approved", proc_status="Ordered", items=it2), "Procurement closes the step")
+    no("s40", ins("purchase_orders", id="ox", po_no="PO-2", project_id="p1", amount=600, status="Ordered"), "a direct order of USD 500 or more is refused")
+    no("s14", upd("purchase_orders", "o1", status="Delivered", delivered_by="s14"), "site of another project cannot confirm the delivery")
+    no("s13", ins("invoices", id="b1", inv_no="AP-1", direction="Payable", project_id="p1", source_type="po", source_id="o1", amount=600, status="Unpaid"), "no bill before the delivery")
+    # with the price block on the site engineer sends no amount; the database fills it in first
+    p.must("insert into public.app_settings (key,value) values ('price_block','{\"on\":true}') on conflict do nothing; update public.app_settings set value='{\"on\":true}' where key='price_block'")
+    ok("s13", upd("purchase_orders", "o1", status="Delivered", delivered_by="s13", delivered_note="ok"), "site confirms the delivery")
+    ok("s13", upd("requests", "r1", proc_status="Delivered to site"), "and the request shows it")
+    no("s13", ins("invoices", id="b1", inv_no="AP-1", direction="Payable", project_id="p1", party="Somebody", source_type="po", source_id="o1", status="Unpaid"), "the bill of an order cannot name somebody else")
+    no("s13", ins("invoices", id="b1", inv_no="AP-1", direction="Payable", project_id="p1", supplier_id="other", source_type="po", source_id="o1", status="Unpaid"), "or another supplier")
+    ok("s13", ins("invoices", id="b1", inv_no="AP-1", direction="Payable", project_id="p1", source_type="po", source_id="o1", status="Unpaid"), "the bill is made")
+    check(val("select amount::int from public.invoices where id='b1'") == "600", "with the amount of the order")
+    ok("s13", req("r9", amount=0, items=[{"item_id": "", "name": "New thing", "qty": 1, "to_order": 1}]), "site staff without prices can still ask for a new item")
+    do("s39", ins("invoices", id="b2", inv_no="AP-2", direction="Payable", project_id="p1", source_type="po", source_id="o1", amount=600, status="Unpaid"))
+    check(val("select count(*) from public.invoices where source_id='o1'") == "1", "no second bill for one order")
+    # an order from before the order status existed
+    p.must("insert into public.requests (id,ref_no,type,project_id,requester_id,status,amount,steps,step_index) values ('r0','REQ-0','Purchase','p1','s13','Approved',10,'[]',0); insert into public.purchase_orders (id,po_no,request_id,project_id,amount,status) values ('o0','PO-0','r0','p1',10,'Ordered')")
+    ok("s13", upd("purchase_orders", "o0", status="Delivered", delivered_by="s13"), "older order: delivery"); ok("s13", upd("requests", "r0", proc_status="Delivered to site"), "older order: its request too")
+    # the store turned out to be empty: the order reaches USD 500, so the MD step is added first
+    st0 = [dict(it[0], from_stock=9, to_order=1, unit_cost=60)]; stq = steps("PM", "QS", "PROC")
+    p.must("insert into public.requests (id,ref_no,type,project_id,requester_id,status,amount,steps,step_index,items,history) values ('r5','REQ-5','Material','p1','s13','Pending',60,%s,2,%s,'[]')" % (j(stq), j(st0)))
+    no("s39", ins("purchase_orders", id="o5", po_no="PO-5", request_id="r5", project_id="p1", amount=600, status="Ordered"), "no order of USD 500 or more without the MD")
+    ok("s39", upd("requests", "r5", items=[dict(it[0], unit_cost=60)], amount=600, steps=steps("PM", "QS", "MD", "PROC"), history=h(("s39", "MD approval added"))), "Procurement sends it to the MD first")
+    # paid
+    for w in ("s39", "s33", "s31", "s13", "s03"): no(w, upd("invoices", "b1", status="Paid"), w + " cannot mark a bill paid")
+    no("s34", upd("invoices", "b1", amount=6000), "Finance cannot change the amount of a bill")
+    ok("s34", upd("invoices", "b1", status="Paid", paid_at="2026-12-26"), "Finance marks it paid")
+    ok("s34", upd("purchase_orders", "o1", status="Paid"), "and the order")
+    no("s34", upd("invoices", "b1", status="Unpaid"), "paid stays paid")
+    no("s34", ins("invoices", id="b3", inv_no="AP-3", direction="Payable", project_id="p1", party="me", source_type="manual", amount=5000, status="Paid", created_by="s34"), "Finance cannot invent a bill")
+    ok("s31", ins("invoices", id="b4", inv_no="AP-4", direction="Payable", project_id="p1", party="team", source_type="manual", amount=50, status="Unpaid", created_by="s31"), "QS adds an expense")
+    no("s31", ins("invoices", id="b4n", inv_no="AP-4n", direction="Payable", project_id="p1", party="team", source_type="manual", amount="NaN", status="Unpaid", created_by="s31"), "an amount must be a number")
+    no("s31", ins("invoices", id="b4n", inv_no="AP-4n", project_id="p1", party="team", source_type="manual", amount=5, created_by="s31"), "a bill has a status and a direction")
+    # payment request → Finance
+    ok("s19", ins("requests", id="r2", ref_no="REQ-r2", type="Payment", project_id="p1", requester_id="s19", amount=90, status="Pending", step_index=0, steps=steps("PM", "QS", "FIN"), history=h(("s19", "Submitted"))), "payment request")
+    no("s34", ins("invoices", id="b5", inv_no="AP-5", direction="Payable", project_id="p1", source_type="request", source_id="r2", amount=90, status="Paid"), "not paid before it is approved")
+    p.must("update public.requests set step_index=2 where id='r2'; insert into public.requests (id,ref_no,type,project_id,requester_id,status,amount,steps,step_index) values ('r6','REQ-6','Petty cash','p1','s34','Pending',50,%s,1)" % j(steps("PM", "FIN")))
+    no("s34", ins("invoices", id="b9", inv_no="AP-9", direction="Payable", project_id="p1", source_type="request", source_id="r6", amount=50, status="Paid"), "Finance staff do not pay themselves")
+    no("s34", ins("invoices", id="b9", inv_no="AP-9", direction="Payable", project_id="p2", source_type="request", source_id="r2", amount=90, status="Paid"), "not booked to another project")
+    no("s34", ins("invoices", id="b5", inv_no="AP-5", direction="Payable", project_id="p1", source_type="request", source_id="r2", amount=900, status="Paid"), "paid only for the approved amount")
+    ok("s34", ins("invoices", id="b5", inv_no="AP-5", direction="Payable", project_id="p1", source_type="request", source_id="r2", amount=90, status="Paid"), "Finance pays it")
+    ok("s34", upd("requests", "r2", step_index=3, status="Approved", history=h(("s19", "Submitted"), ("s34", "Approved"))), "and closes the request")
+    # leave
+    ok("s19", ins("requests", id="r3", ref_no="REQ-r3", type="Leave", requester_id="s19", status="Pending", step_index=0, steps=steps("HEAD", "HR"), leave_days=1, history=h(("s19", "Submitted"))), "leave request")
+    no("s35", upd("requests", "r3", step_index=1, history=h(("s19", "Submitted"), ("s35", "Approved"))), "HR waits for the line manager")
+    ok("s18", upd("requests", "r3", step_index=1, history=h(("s19", "Submitted"), ("s18", "Approved"))), "the line manager approves leave")
+    ok("s19", upd("requests", "r3", status="Cancelled", history=h(("s19", "Submitted"), ("s18", "Approved"), ("s19", "Cancelled"))), "the person can cancel it")
+    # claims
+    no("s03", ins("claims", id="c1", project_id="p1", ipc_no=1, claimed=1000, status="Draft", history=h(("s03", "Created"))), "a PM cannot make a claim")
+    ok("s31", ins("claims", id="c1", project_id="p1", ipc_no=1, claimed=1000, certified=0, status="Draft", history=h(("s31", "Created"))), "QS makes a claim")
+    no("s34", upd("claims", "c1", status="Paid", history=h(("s31", "Created"), ("s34", "Paid"))), "no payment before the invoice")
+    ok("s31", upd("claims", "c1", status="Sent to Finance", history=h(("s31", "Created"), ("s31", "Sent to Finance"))), "QS sends it")
+    no("s31", ins("invoices", id="b6", inv_no="AR-1", direction="Receivable", project_id="p1", source_type="claim", source_id="c1", amount=1000, status="Unpaid"), "QS cannot raise the invoice")
+    ok("s34", ins("invoices", id="b6", inv_no="AR-1", direction="Receivable", project_id="p1", source_type="claim", source_id="c1", amount=1000, status="Unpaid"), "Finance raises it")
+    # variations
+    V = h(("s13", "Raised")); L = [{"item": "x", "qty": 2, "rate": 100}]
+    vo = lambda who, st, act, **k: upd("variations", "v1", status=st, history=V + h((who, act)), **k)
+    ok("s13", ins("variations", id="v1", vo_no="VO-1", project_id="p1", title="t", status="Raised", amount=0, lines=[], raised_by="s13", history=V), "site raises a variation")
+    no("s03", vo("s03", "Priced", "Priced", lines=L, markup_pct=0, amount=200), "the PM cannot price it")
+    no("s31", vo("s31", "Priced", "Priced", lines=L, markup_pct=0, amount=999), "price and lines must match")
+    ok("s31", vo("s31", "Priced", "Priced", lines=L, markup_pct=0, amount=200), "QS prices it"); V += h(("s31", "Priced"))
+    for w in ("s31", "s33", "s04"): no(w, vo(w, "PM checked", "PM checked"), w + " cannot do the PM check")
+    ok("s03", vo("s03", "PM checked", "PM checked"), "the project's PM checks"); V += h(("s03", "PM checked"))
+    for w in ("s03", "s33"): no(w, vo(w, "MD approved", "MD approved price"), w + " cannot approve the price")
+    ok("s01", vo("s01", "MD approved", "MD approved price"), "the MD approves the price"); V += h(("s01", "MD approved price"))
+    ok("s03", vo("s03", "Sent to client", "Sent to client", client_ref="Email"), "sent"); V += h(("s03", "Sent to client"))
+    no("s03", vo("s03", "Client approved", "Client approved"), "the client's copy is needed")
+    ok("s03", vo("s03", "Client approved", "Client approved", client_evidence=["gd:1"]), "client approved"); V += h(("s03", "Client approved"))
+    ok("s31", vo("s31", "In claim", "Added to claim", claim_id="c1"), "into a claim")
+    # subcontractors
+    no("s04", ins("sub_contracts", id="k1", sub_id="x", project_id="p1", contract_value=1000, retention_pct=5, status="Active"), "the PM of another project cannot add a contract")
+    ok("s03", ins("sub_contracts", id="k1", sub_id="x", project_id="p1", contract_value=1000, retention_pct=5, status="Active", retention_released=False), "the project's PM adds it")
+    ok("s31", ins("sub_payments", id="y1", contract_id="k1", pc_no="PC-01", claimed=500, certified=0, retention_amt=0, status="Claimed", history=h(("s31", "Claimed"))), "a payment claim")
+    Y = h(("s31", "Claimed")); sp = lambda who, st, **k: upd("sub_payments", "y1", status=st, history=Y + h((who, st)), **k)
+    no("s31", sp("s31", "QS checked", certified=600, retention_amt=30), "never certified above the claim")
+    no("s31", sp("s31", "QS checked", certified=400, retention_amt=0), "retention follows the contract")
+    ok("s31", sp("s31", "QS checked", certified=400, retention_amt=20), "QS certifies"); Y += h(("s31", "QS checked"))
+    no("s31", sp("s31", "PM approved"), "QS cannot do the PM step")
+    no("s03", ins("invoices", id="b7", inv_no="AP-7", direction="Payable", project_id="p1", sub_id="x", source_type="sub_payment", source_id="y1", amount=400, status="Unpaid"), "the bill is the certified amount less retention")
+    no("s03", ins("invoices", id="b7", inv_no="AP-7", direction="Payable", project_id="p1", sub_id="x", party="Friend", source_type="sub_payment", source_id="y1", amount=380, status="Unpaid"), "only the subcontractor of the contract")
+    ok("s03", ins("invoices", id="b7", inv_no="AP-7", direction="Payable", project_id="p1", sub_id="x", source_type="sub_payment", source_id="y1", amount=380, status="Unpaid"), "the bill")
+    ok("s03", sp("s03", "PM approved"), "PM approves"); Y += h(("s03", "PM approved"))
+    no("s03", sp("s03", "Paid"), "the PM cannot mark it paid"); ok("s34", sp("s34", "Paid"), "Finance pays")
+    no("s31", ins("invoices", id="b8", inv_no="AP-8", direction="Payable", project_id="p1", sub_id="x", source_type="retention", source_id="k1", amount=21, status="Unpaid"), "never more retention than kept")
+    no("s31", ins("invoices", id="b8", inv_no="AP-8", direction="Payable", project_id="p1", sub_id="x", source_type="retention", source_id="k1", amount=-100, status="Unpaid"), "and never a negative one")
+    no("s31", ins("invoices", id="b8", inv_no="AP-8", direction="Payable", project_id="p2", sub_id="x", source_type="retention", source_id="k1", amount=20, status="Unpaid"), "retention on its own project only")
+    ok("s31", ins("invoices", id="b8", inv_no="AP-8", direction="Payable", project_id="p1", sub_id="x", source_type="retention", source_id="k1", amount=20, status="Unpaid"), "retention released")
+    ok("s31", upd("sub_contracts", "k1", retention_released=True), "and marked")
+    # budgets, projects, teams
+    no("s03", ins("cost_lines", id="l1", project_id="p1", category="MEP", budget=5), "a PM cannot set the BOQ budget"); ok("s31", ins("cost_lines", id="l1", project_id="p1", category="MEP", budget=5), "QS sets it")
+    no("s34", upd("projects", "p1", contract_value=5), "Finance cannot change the contract value"); ok("s03", upd("projects", "p1", contract_value=5), "the project's PM can")
+    no("s04", upd("projects", "p1", pm_id="s04"), "a PM cannot take over a project"); ok("s33", upd("projects", "p1", pm_id="s04"), "the System Admin changes the PM")
+    p.must("update public.projects set pm_id='s03' where id='p1'")
+    no("s13", ins("projects", id="p9", code="GID-C-009", name="C", pm_id="s13", status="Active"), "site staff do not make themselves PM of a new project"); ok("s03", ins("projects", id="p9", code="GID-C-009", name="C", pm_id="s03", status="Active"), "a PM makes a new project")
+    no("s13", ins("project_members", id="m9", project_id="p2", staff_id="s13", role="Project Manager"), "nobody makes himself project manager")
+    no("s13", upd("project_members", "m1", role="Project Manager"), "also not by changing the role")
+    no("s13", "delete from public.project_members where id='m2'", "or takes others off a team")
+    ok("s03", ins("project_members", id="m9", project_id="p1", staff_id="s19", role="Designer"), "the PM manages his team"); ok("s03", "delete from public.project_members where id='m9'", "and takes people off")
+    ok("s35", "delete from public.project_members where id='m2'", "HR takes a leaver off the teams")
+    # server side and undo
+    check(p.run("update public.invoices set status='Unpaid' where id='b1'")[0], "server jobs are not limited")
+    p.must(open(SQL + "/update-v140.sql").read()); check(val("select value from private.settings where key='money_guard'") == "on", "running the file again keeps the choice")
+    p.must(open(SQL + "/undo-v140.sql").read()); ok("s13", upd("invoices", "b1", status="Paid"), "undo-v140.sql takes the checks away")
+    p.must(open(SQL + "/update-v140.sql").read()); check(True, "and it can be put back")
+finally: p.stop()
+print("\nALL PASS" if not fails else "\nFAILED: %s" % fails); sys.exit(1 if fails else 0)

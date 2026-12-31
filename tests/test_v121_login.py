@@ -87,8 +87,16 @@ async def main():
         ok("weak password refused", "At least 8 characters" in seen[2] and "3 / 5" in seen[2]); ok("different passwords refused", "not the same" in seen[4]); ok("last question", await vis(pg, "#uj") and await pg.inner_text("#gup .gate-go") == "Create account")
         ANS["gid_sign_up"] = {"ok": False, "error": "exists"}; await pg.fill("#uj", "Site"); await pg.click("#gup .gate-go"); await pg.wait_for_timeout(400)
         ok("number already used: goes back to that box", await vis(pg, "#ul") and "already has an account" in await pg.inner_text("#p-up")); await pg.screenshot(path=SHOTS + "/pc-up.png")
+        for e, t in (("many", "Try again in one hour, or ask HR."), ("busy", "GID is very busy. Try again in a moment.")):   # v156
+            ANS["gid_sign_up"] = {"ok": False, "error": e}
+            for _ in range(4):
+                if await vis(pg, "#uj"): break
+                await pg.click("#gup .gate-go")
+            await pg.click("#gup .gate-go"); await pg.wait_for_timeout(300); ok("new account refused: " + e, t in await pg.inner_text("#p-up"))
         ANS["gid_sign_up"] = {"ok": True}
-        for _ in range(4): await pg.click("#gup .gate-go")
+        for _ in range(4):
+            if "Request sent" in await pg.inner_text("#p-up"): break
+            await pg.click("#gup .gate-go"); await pg.wait_for_timeout(200)
         await pg.wait_for_timeout(400); sent = [c[1] for c in CALLS if c[0] == "gid_sign_up"][-1]
         ok("request sent with the right values", "Request sent" in await pg.inner_text("#p-up") and sent == {"p_login": "099 111 222", "p_password": "good1234", "p_name": "New Person", "p_note": "Site"})
         await pg.click("#p-up [data-goto=in]"); ok("back to sign in with the number", await pg.input_value("#li") == "099 111 222")
