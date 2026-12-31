@@ -21,7 +21,7 @@
     requests: { ref_no: "text", type: "text", project_id: "text", requester_id: "text", title: "text", details: "text",
       amount: "numeric", leave_days: "numeric", needed_by: "date", status: "text", step_index: "int", steps: "jsonb", history: "jsonb", items: "jsonb",
       cost_category: "text", pay_to: "text", proc_status: "text",
-      photos: "jsonb", received_note: "text", received_photos: "jsonb", received_by: "text", received_at: "timestamptz" },
+      photos: "jsonb", received_note: "text", received_photos: "jsonb", received_by: "text", received_at: "timestamptz", md_amount: "numeric" },
     suppliers: { name: "text", trade: "text", contact: "text", phone: "text" },
     purchase_orders: { po_no: "text", request_id: "text", project_id: "text", supplier_id: "text", description: "text",
       amount: "numeric", status: "text", delivered_note: "text", delivered_photo: "text", delivered_by: "text",
