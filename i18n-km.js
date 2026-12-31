@@ -109,6 +109,10 @@ window.GID_KM = {
   "What is it for?": "សម្រាប់អ្វី?", "What is it for? *": "សម្រាប់អ្វី? *", "Number of days": "ចំនួនថ្ងៃ", "Number of days *": "ចំនួនថ្ងៃ *", "First day": "ថ្ងៃដំបូង", "Cancel request": "លុបចោលសំណើ",
   "Rejected here": "បដិសេធនៅទីនេះ", "Approval": "ការអនុម័ត", "+ Add item": "+ បន្ថែមមុខទំនិញ", "Choose item…": "ជ្រើសរើសមុខទំនិញ…", "Other item (not in stock list)": "មុខទំនិញផ្សេង (មិនមានក្នុងបញ្ជីស្តុក)",
   "The order is USD 500 or more. The MD approves it first.": "ការបញ្ជាទិញនេះមាន 500 ដុល្លារ ឬលើសនេះ។ ត្រូវមានការអនុម័តពី MD ជាមុនសិន។",
+  "Back to the MD": "ត្រឡប់ទៅ MD វិញ", "The MD approved before": "MD បានអនុម័តពីមុន",
+  "The total is higher than the MD approved. It goes back to the MD.": "តម្លៃសរុបខ្ពស់ជាងអ្វីដែល MD បានអនុម័ត។ សំណើត្រឡប់ទៅ MD វិញ។",
+  "This order is higher than the MD approved. Confirm sends it back to the MD.": "ការបញ្ជាទិញនេះខ្ពស់ជាងអ្វីដែល MD បានអនុម័ត។ ពេលចុចបញ្ជាក់ វានឹងត្រឡប់ទៅ MD វិញ។",
+  "The total is higher than the MD approved. It goes back to the MD first: update GID and try again.": "តម្លៃសរុបខ្ពស់ជាងអ្វីដែល MD បានអនុម័ត។ ត្រូវត្រឡប់ទៅ MD ជាមុនសិន៖ សូមធ្វើបច្ចុប្បន្នភាព GID ហើយសាកម្តងទៀត។",
   "MD approval added": "បានបន្ថែមការអនុម័តពី MD",
   "This order is USD 500 or more: the MD approves it first.": "ការបញ្ជាទិញនេះមាន 500 ដុល្លារ ឬលើសនេះ៖ ត្រូវមានការអនុម័តពី MD ជាមុនសិន។",
   "This record changed. Close it, open it again and check.": "កំណត់ត្រានេះបានផ្លាស់ប្តូរ។ សូមបិទ រួចបើកម្តងទៀត ហើយពិនិត្យមើល។",
@@ -1062,6 +1066,8 @@ Object.assign(window.GID_KM, {
   window.GID_KM_PATTERNS.push(
     [/^Unit rates · (.+)$/, (m) => "តម្លៃឯកតា · " + m[1]],
     [/^(.+) · ([\d.]+) (\S*) · Unit rate \(USD\)$/, (m) => m[1] + " · " + m[2] + " " + m[3] + " · តម្លៃឯកតា (ដុល្លារ)"],
+    [/^The MD approved (\S+)\. A higher total goes back to the MD\.$/, (m) => "MD បានអនុម័ត " + m[1] + "។ បើតម្លៃសរុបខ្ពស់ជាងនេះ សំណើត្រឡប់ទៅ MD វិញ។"],
+    [/^(?:(.+) · )?total (\S+), the MD approved (\S+)$/, (m) => (m[1] ? m[1] + " · " : "") + "សរុប " + m[2] + " · MD បានអនុម័ត " + m[3]],
     [/^Order total (\S+)$/, (m) => "សរុបការបញ្ជាទិញ " + m[1]],
     [/^Unit rates saved · total (\S+)( · MD approval added)?$/, (m) => "បានរក្សាទុកតម្លៃឯកតា · សរុប " + m[1] + (m[2] ? " · បន្ថែមការអនុម័តពី MD" : "")]
   );

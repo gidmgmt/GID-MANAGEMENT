@@ -561,8 +561,8 @@
 
   async function decide(req, approve, note, extra) {
     if (Store.warm) { // v127: never decide on the saved copy: wait for the newest request and check its step is still the same
-      const seen = req.step_index + "|" + req.status; await Store.warm; req = byId("requests", req.id) || req;
-      if (seen !== req.step_index + "|" + req.status) throw new Error("This request changed. Open it to check.");
+      const seen = req.step_index + "|" + req.status + "|" + req.amount; await Store.warm; req = byId("requests", req.id) || req;
+      if (seen !== req.step_index + "|" + req.status + "|" + req.amount) throw new Error("This request changed. Open it to check.");
     }
     extra = extra || {};
     const u = me();
@@ -600,7 +600,7 @@
         supplier_id: String(req.pay_to || "").startsWith("sup:") ? req.pay_to.slice(4) : "", sub_id: String(req.pay_to || "").startsWith("sub:") ? req.pay_to.slice(4) : "" }, "Paid " + req.ref_no);
     }
     const next = req.step_index + 1;
-    await patch("requests", req.id, Object.assign({ step_index: next, status: next >= req.steps.length ? "Approved" : "Pending", history }, proc ? { proc_status: proc, items: req.items } : {}), req.ref_no + " approved: " + step.label);
+    await patch("requests", req.id, Object.assign({ step_index: next, status: next >= req.steps.length ? "Approved" : "Pending", history }, step.role === "MD" ? { md_amount: Number(req.amount) || 0 } : {}, proc ? { proc_status: proc, items: req.items } : {}), req.ref_no + " approved: " + step.label);
   }
 
   // the next number for this prefix only (AP and AR count separately). The database checks it again when saving
@@ -1090,7 +1090,7 @@
   const STEP_FIELDS = ["status", "step_index", "stage", "proc_status", "client_status"];
   const WQ_QUIET = ["audit_log", "notifications", "app_settings", "chat_members"]; // v103: chat read marks too // sent with the change they belong to, not listed on their own
   const sameVal = (a, b) => { const n = (v) => (v === "" || v === undefined ? null : v); a = n(a); b = n(b); return (a === null || typeof a !== "object") && (b === null || typeof b !== "object") ? String(a) === String(b) : JSON.stringify(a) === JSON.stringify(b); };
-  function guardOf(t, cur, p) { if (!cur || cur._pendingNew) return null; const g = {}; STEP_FIELDS.forEach((f) => { if (f in p && f in TABLES[t]) g[f] = cur[f] === undefined ? null : cur[f]; }); return Object.keys(g).length ? g : null; }
+  function guardOf(t, cur, p) { if (!cur || cur._pendingNew) return null; const g = {}; STEP_FIELDS.forEach((f) => { if (f in p && f in TABLES[t]) g[f] = cur[f] === undefined ? null : cur[f]; }); if (t === "requests" && "step_index" in p) g.amount = cur.amount === undefined ? null : cur.amount; /* v157 */ return Object.keys(g).length ? g : null; }
   const QL = { plan_versions: "Plan", requests: "Request", daily_reports: "Report", progress_snapshots: "Progress", projects: "Project", tasks: "Task", purchase_orders: "PO", variations: "Variation",
     claims: "Claim", sub_payments: "Subcontractor payment", stock_moves: "Stock", documents: "Document", defects: "Defect", inspections: "Inspection", invoices: "Bill", site_visits: "Site visit", events: "Event", weekly_reports: "Weekly report", chat_messages: "Chat message", site_forms: "Site form", mob_plans: "Site mobilization plan" };
   const recRef = (r) => (r && (r.ref_no || r.po_no || r.vo_no || r.claim_no || r.inv_no || r.doc_no || r.sa_no || r.form_no || r.plan_no || r.code || r.title || r.name || (r.week_end ? String(r.week_end).slice(0, 10) : ""))) || "";
@@ -2749,6 +2749,10 @@
             ? M(Object.assign({}, base, { kind: "action", title: `${ref} · ${typ} request waiting for your approval`, title_km: `${ref} · សំណើ${tk} រង់ចាំការអនុម័តរបស់អ្នក` }))
             : M(Object.assign({}, base, { title: `${ref} · New ${typ.toLowerCase()} request from ${staffName(r.requester_id)}`, title_km: `${ref} · សំណើ${tk}ថ្មីពី ${staffName(r.requester_id)}` })));
           if (isNew || b.step_index === r.step_index) return null; // nothing moved
+          if (r.step_index < b.step_index) return pick((to) => appr.includes(to) // v157: the total went up after the MD approved
+            ? M(Object.assign({}, base, { kind: "action", title: `${ref} · Total went up: waiting for your approval again`, title_km: `${ref} · តម្លៃសរុបកើនឡើង៖ រង់ចាំការអនុម័តរបស់អ្នកម្ដងទៀត`,
+              body: base.body + (r.md_amount ? " · You approved " + moneyRaw(r.md_amount) + ", now " + moneyRaw(r.amount) : ""), body_km: r.md_amount ? "អ្នកបានអនុម័ត " + moneyRaw(r.md_amount) + " ឥឡូវ " + moneyRaw(r.amount) : "" }))
+            : M(Object.assign({}, base, { title: `${ref} · Back to the MD: the total went up`, title_km: `${ref} · ត្រឡប់ទៅ MD វិញ៖ តម្លៃសរុបកើនឡើង` })));
           const prev = r.steps[r.step_index - 1] || {}, short = STEP_SHORT[st.role] || "approval";
           const by = `Approved by ${actor} (${STEP_DONE[prev.role] || prev.label || ""})`, byKm = `បានអនុម័តដោយ ${actor} (${STEP_DONE_KM[prev.role] || ""})`;
           return pick((to) => appr.includes(to)
@@ -4018,11 +4022,11 @@
   function swipeApprove(id) {
     const r = byId("requests", id), u = me(); if (!r) return;
     if (!canDecideReq(u, r)) { toast(RULE_MSG.notYours, true); return; }
-    const at = r.step_index, step = (r.steps || [])[at] || {}, role = step.role;
+    const at = r.step_index, step = (r.steps || [])[at] || {}, role = step.role, amt = Number(r.amount) || 0;
     if (!SWIPE_ROLES.includes(role)) { openRequest(r); return; }
     confirmAction("Approve " + r.ref_no + "?", [{ name: "note", label: "Comment", type: "textarea" }], (v) => {
       const cur = byId("requests", r.id);
-      if (!cur || cur.step_index !== at || ((cur.steps || [])[cur.step_index] || {}).role !== role || !canDecideReq(me(), cur)) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; }
+      if (!cur || cur.step_index !== at || (Number(cur.amount) || 0) !== amt || ((cur.steps || [])[cur.step_index] || {}).role !== role || !canDecideReq(me(), cur)) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; }
       return decide(cur, true, v.note, v);
     }, "Approve");
   }
@@ -5737,6 +5741,12 @@
   // (the project's PM, QS, MD or Procurement) can type or change the unit rate of the items to order. The amount is worked
   // out again; if it reaches USD 500 and the route had no MD step, the MD step is added before Procurement.
   const RATE_STEPS = ["PM", "QS", "MD", "PROC"];
+  // v157 (decided by Jack): after the MD approved, a total higher than he approved goes back to him (any increase). requests.md_amount =
+  // the total the MD approved last; the database writes it itself (update-v157.sql). The MD's own change counts as his approval.
+  const mdApproved = (r) => { const at = (r.steps || []).findIndex((st) => st.role === "MD"); return at >= 0 && at < r.step_index ? Number(r.md_amount == null || r.md_amount === "" ? r.amount : r.md_amount) || 0 : null; };
+  const overMd = (u, r, total) => { const ok = mdApproved(r); return ok != null && !boss(u) && Number(total) > ok + 0.005; };
+  const backToMd = (r, items, total, by, why) => ({ items, amount: total, step_index: r.steps.findIndex((st) => st.role === "MD"), proc_status: "",
+    history: (r.history || []).concat([{ at: nowIso(), by, action: "Back to the MD", note: (why ? why + " · " : "") + "total " + money(total) + ", the MD approved " + money(mdApproved(r)) }]) });
   const canSetRates = (u, r) => canDecideReq(u, r) && (r.items || []).some((x) => Number(x.to_order) > 0) && RATE_STEPS.includes(((r.steps || [])[r.step_index] || {}).role);
   function editRates(r, u) {
     const lines = (r.items || []).map((x, i) => ({ x, i })).filter((o) => Number(o.x.to_order) > 0);
@@ -5761,10 +5771,14 @@
         if (at >= 0) { steps.splice(at, 0, { role: "MD", label: STEP_LABEL.MD }); extra = " · USD " + APPROVAL_LIMIT + " or more: MD approval added"; }
       }
       const title = items.map((x) => x.name + " x" + x.qty).join(", ").slice(0, 90);
+      if (overMd(u, cur, amount)) {
+        await patch("requests", cur.id, Object.assign({ title }, backToMd(cur, items, amount, u.id, changes.join("; "))), cur.ref_no + " back to the MD: total " + money(amount));
+        toast("The total is higher than the MD approved. It goes back to the MD."); return;
+      }
       const history = (cur.history || []).concat([{ at: nowIso(), by: u.id, action: "Unit rates updated", note: changes.join("; ") + " · total " + money(amount) + extra }]);
-      await patch("requests", cur.id, { items, amount, steps, title, history }, cur.ref_no + " unit rates updated");
+      await patch("requests", cur.id, Object.assign({ items, amount, steps, title, history }, boss(u) && mdApproved(cur) != null ? { md_amount: amount } : {}), cur.ref_no + " unit rates updated");
       toast("Unit rates saved · total " + money(amount) + (extra ? " · MD approval added" : ""));
-    }, "Save rates");
+    }, "Save rates", mdApproved(r) != null && !boss(u) ? { extraHtml: `<p class="muted small">${esc("The MD approved " + money(mdApproved(r)) + ". A higher total goes back to the MD.")}</p>` } : null);
   }
 
   // Release the "from stock" lines: site store first, then the main store
@@ -5814,10 +5828,10 @@
     if (needNet()) return; // Jack (v95)
     const items = r.items || [];
     const rows = items.map((x, i) => { const av = x.item_id ? availableFor(x.item_id, r.project_id) : { site: 0, main: 0, total: 0 }, q = Number(x.qty) || 0, def = x.item_id ? Math.min(q, av.total) : 0;
-      return `<tr data-i="${i}" data-q="${q}" data-av="${av.total}"><td><b>${esc(x.name)}</b>${x.item_id ? "" : '<br><small class="muted">not a stock item</small>'}</td><td class="n">${esc(q)} ${esc(x.unit || "")}</td>
-        <td class="n">${x.item_id ? `<b>${av.site}</b> site · <b>${av.main}</b> main` : "—"}</td>
-        <td class="n"><input type="number" class="pw-fs" min="0" max="${Math.min(q, av.total)}" step="any" value="${def}" ${x.item_id && av.total > 0 ? "" : "disabled"} aria-label="From stock"></td><td class="n pw-to">${q - def}</td></tr>`; }).join("");
-    let pwBusy = false; const stepAt = r.step_index; // security fix: one Confirm at a time, and only for the step this window was opened on
+      return `<tr data-i="${i}" data-q="${q}" data-av="${av.total}"><td data-label="Item"><span><b>${esc(x.name)}</b>${x.item_id ? "" : '<br><small class="muted">not a stock item</small>'}</span></td><td class="n" data-label="Asked">${esc(q)} ${esc(x.unit || "")}</td>
+        <td class="n" data-label="In stock">${x.item_id ? `<span><b>${av.site}</b> site · <b>${av.main}</b> main</span>` : "—"}</td>
+        <td class="n" data-label="From stock"><input type="number" class="pw-fs" min="0" max="${Math.min(q, av.total)}" step="any" value="${def}" ${x.item_id && av.total > 0 ? "" : "disabled"} aria-label="From stock"></td><td class="n pw-to" data-label="To order">${q - def}</td></tr>`; }).join("");
+    let pwBusy = false; const stepAt = r.step_index, u0 = me(); // security fix: one Confirm at a time, and only for the step this window was opened on
     const html = `<p class="muted small">Check the stores first. What the stores have is released to the site; the rest is ordered. No supplier or price to type: the order uses the rates already approved.</p>
       ${(() => { const L = fxNotApproved(r.project_id); return L.length ? `<div class="alert fx-warn"><b>Not approved yet on this project (RFA)</b><ul>${L.slice(0, 6).map((f) => `<li>${esc(fxNo(f) + " · " + f.subject)} ${badge(f.status)}</li>`).join("")}</ul><small>Check that you do not order one of these before it is approved.</small></div>` : ""; })()}
       ${items.length ? `<div class="tscroll"><table class="list pw-t"><thead><tr><th>Item</th><th class="n">Asked</th><th class="n">In stock</th><th class="n">From stock</th><th class="n">To order</th></tr></thead><tbody>${rows}</tbody></table></div>`
@@ -5840,27 +5854,34 @@
           finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
           return;
         }
+        if (overMd(me(), cur, total)) { // v157: the order is higher than the MD approved: he approves it again, nothing is ordered or released yet
+          pwBusy = true; if (el) el.disabled = true;
+          try { await patch("requests", cur.id, backToMd(cur, items2, total, me().id, m.querySelector('[name="note"]').value.trim()), cur.ref_no + " back to the MD: total " + money(total));
+            closeAllModals(); render(); toast("The total is higher than the MD approved. It goes back to the MD."); } catch (e) { toast((e && e.message) || String(e), true); }
+          finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
+          return;
+        }
         pwBusy = true; if (el) el.disabled = true;
         try { await decide(cur, true, m.querySelector('[name="note"]').value, { split }); closeAllModals(); render(); toast("Saved"); } catch (e) { toast((e && e.message) || String(e), true); }
         finally { pwBusy = false; if (el && el.isConnected) el.disabled = false; }
       })}">Confirm</button></div>`;
     openModal("Check stock and order · " + r.ref_no, html, (m) => { { const ov0 = document.getElementById("modal"); if (ov0) ov0.dataset.keep = "1"; } /* v90: typed work survives an outside tap / phone Back */ 
-      const upd = () => { let st = 0, or = 0; m.querySelectorAll(".pw-t tbody tr").forEach((tr) => { const f = Math.max(0, Math.min(Number(tr.dataset.q), Number(tr.querySelector(".pw-fs").value) || 0)), o = Number(tr.dataset.q) - f; tr.querySelector(".pw-to").textContent = o; st += f; or += o; });
-        m.querySelector(".pw-sum").innerHTML = items.length ? `<span class="tag ok">From stock ${st}</span> <span class="tag order">To order ${or}</span> ${or > 0 ? '<span class="muted small">→ a PO is made</span>' : '<span class="muted small">→ no order needed</span>'}` : ""; };
+      const upd = () => { let st = 0, or = 0, cost = 0; m.querySelectorAll(".pw-t tbody tr").forEach((tr) => { const f = Math.max(0, Math.min(Number(tr.dataset.q), Number(tr.querySelector(".pw-fs").value) || 0)), o = Number(tr.dataset.q) - f; tr.querySelector(".pw-to").textContent = o; st += f; or += o; cost += o * (Number((items[tr.dataset.i] || {}).unit_cost) || 0); });
+        m.querySelector(".pw-sum").innerHTML = items.length ? `<span class="tag ok">From stock ${st}</span> <span class="tag order">To order ${or}</span> ${or > 0 ? '<span class="muted small">→ a PO is made</span>' : '<span class="muted small">→ no order needed</span>'}${overMd(u0, r, Math.round(cost * 100) / 100) ? '<p class="warnline">This order is higher than the MD approved. Confirm sends it back to the MD.</p>' : ""}` : ""; };
       m.querySelectorAll(".pw-fs").forEach((x) => x.addEventListener("input", upd)); upd();
     });
   }
   function openRequest(r) {
-    const u = me(); const acts = []; const r_at = r.step_index;
+    const u = me(); const acts = []; const r_at = r.step_index, r_amt = Number(r.amount) || 0; // v157: a step can come back with another total
     if (canDecideReq(u, r)) {
       const step = r.steps[r.step_index];
       const fields = [{ name: "note", label: "Comment", type: "textarea" }];
       const orders = !(r.items || []).length || r.items.some((x) => x.to_order > 0);
       void orders;
       if (step.role === "PROC" && r.proc_status !== "In progress") acts.push(btn("Mark in progress", async () => { const cur = byId("requests", r.id) || r; if (!canDecideReq(me(), cur) || ((cur.steps || [])[cur.step_index] || {}).role !== "PROC") return toast(RULE_MSG.notYours, true); await patch("requests", r.id, { proc_status: "In progress" }, r.ref_no + " procurement in progress"); closeModal(); render(); toast("Saved"); }));
-      acts.push(btn("Reject", () => confirmAction("Reject " + r.ref_no, [{ name: "note", label: "Reason (required)", type: "textarea", required: true }], (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, false, v.note); }, "Reject"), "danger"));
+      acts.push(btn("Reject", () => confirmAction("Reject " + r.ref_no, [{ name: "note", label: "Reason (required)", type: "textarea", required: true }], (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at || (Number(cur.amount) || 0) !== r_amt) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, false, v.note); }, "Reject"), "danger"));
       acts.push(btn(step.role === "PROC" ? "Check stock and order" : step.role === "STORE" ? "Release stock" : step.role === "FIN" ? "Mark paid" : step.role === "HR" ? "Record" : "Approve",
-        () => step.role === "PROC" ? procWindow(r) : confirmAction(step.label + " · " + r.ref_no, fields, (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, true, v.note, v); }, "Confirm"), "primary"));
+        () => step.role === "PROC" ? procWindow(r) : confirmAction(step.label + " · " + r.ref_no, fields, (v) => { const cur = byId("requests", r.id); if (!cur || cur.step_index !== r_at || (Number(cur.amount) || 0) !== r_amt) { closeModal(); render(); toast("This request changed. Open it to check.", true); return false; } return decide(cur, true, v.note, v); }, "Confirm"), "primary"));
     }
     if (canSetRates(u, r)) acts.unshift(btn("Unit rates", () => editRates(r, u)));
     // v70: the site confirms it received the items, with photos (an order goes through its PO delivery, which also makes the supplier bill)
@@ -5879,7 +5900,7 @@
     acts.push(chatShareBtn("requests", r, r.ref_no + " · " + r.title)); // v103
     detail(r.ref_no + " · " + r.title, [
       ["Status", badge(r.status)], ["Type", esc(r.type)], ["Project", esc(repLabel(r))], ["Requested by", esc(staffName(r.requester_id))],
-      ["Amount", reqMoney(r)], ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
+      ["Amount", reqMoney(r)], Number(r.md_amount) > 0 && Math.abs(Number(r.md_amount) - Number(r.amount)) > 0.005 ? ["The MD approved before", money(r.md_amount)] : null, ["Days", r.leave_days ? esc(r.leave_days) : ""], ["Needed by", fmtDate(r.needed_by)], ["Details", esc(r.details)],
       ["Purchase order", po ? `<a href="#" data-act="${act(() => openPO(po))}">${esc(po.po_no)} · ${badge(po.status)}</a>` : ""],
       PROC_TYPES.includes(r.type) ? ["Procurement", procTrack(r)] : null,
       r.received_at ? ["Received on site", esc(fmtDate(String(r.received_at).slice(0, 10)) + " · " + staffName(r.received_by) + (r.received_note ? " · " + r.received_note : ""))] : null

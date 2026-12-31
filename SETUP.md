@@ -168,6 +168,12 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 157
+- **A request goes back to the MD when its total goes up after he approved it** (decided by Jack: any increase). This can happen at the Procurement step: a higher unit rate, or the stores have less than expected so more must be ordered.
+- The person sees a warning before confirming. Nothing is ordered or taken from stock until the MD approves the new total. The MD gets an alert with both totals, and sees **The MD approved before** on the request.
+- A lower total goes on as before. A change made by the MD himself counts as his approval. Requests under USD 500 with no MD step stay as they are.
+- The database checks the same rule. Order: run `supabase/update-v157.sql` first, then version 157 online. No Edge Function changes. To go back: version 156 online again, then `supabase/undo-v157.sql`.
+
 ## Version 156
 - **Limits for new accounts and "Forgot password"** (asked by Jack). One internet connection can ask for at most 10 new accounts and 10 temporary passwords in an hour. New accounts also have a limit for one day, together. The MD and the admins get a Telegram warning when there are many.
 - **Wrong passwords typed by somebody else do not keep the owner out.** A phone or computer that signed in before with "Remember this device" has its own five tries.
