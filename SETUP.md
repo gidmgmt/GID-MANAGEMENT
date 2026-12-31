@@ -168,6 +168,18 @@ Publish the folder on any web host that serves plain files, for example GitHub P
 
 Each note describes the app on the day of that version, so a newer note can replace what an older one says. The newest are at the top; versions 76 and older are further down and not in strict order. Some versions have no note.
 
+## Version 156
+- **Limits for new accounts and "Forgot password"** (asked by Jack). One internet connection can ask for at most 10 new accounts and 10 temporary passwords in an hour. New accounts also have a limit for one day, together. The MD and the admins get a Telegram warning when there are many.
+- **Wrong passwords typed by somebody else do not keep the owner out.** A phone or computer that signed in before with "Remember this device" has its own five tries.
+- **Warning for a flood.** Every 5 minutes GID looks how many requests came in. With far more than on a busy morning, the MD and the admins get a Telegram message.
+- Nobody is signed out. Order: run `supabase/update-v156.sql` first, then version 156 online. No Edge Function changes. To go back: `supabase/undo-v156.sql`.
+
+## Version 155
+- **The database checks every step itself** (asked by Jack): who may approve, order, bill, pay, move stock, issue documents, review reports, give tasks and send alerts. The rules are the same as in the app, so nobody notices anything in normal work. If a save does not fit, the person sees the reason in English or Khmer and nothing is changed.
+- Database: `supabase/update-v140.sql` (money and approvals) and `supabase/update-v141.sql` (stock, documents, reports, tasks, alerts, quality).
+- Two switches in `private.settings`: `money_guard` and `records_guard`. `on` = refuse, `watch` = refuse nothing and write it in `private.guard_log`, `off` = no check. A new database starts on `watch`: set both to `on` when it is in use.
+- To go back: set the switch to `watch`. To remove everything: `supabase/undo-v141.sql` first, then `supabase/undo-v140.sql`.
+
 ## Version 154
 - **Piles in the site mobilization plan** (asked by Jack). Under **Facilities**, choose the foundation: bored pile, spun pile (pressed in), driven pile (hammer) or no piles. GID fills the building with piles, or you tap each pile on the drawing.
 - With piles the plan has **two stages**: piling, then building. GID adds what each stage needs, for example the steel cage yard, drilling fluid tanks and wet soil pit for bored piles. The office and toilets stay at the same place in both stages.
